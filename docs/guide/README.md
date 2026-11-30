@@ -44,7 +44,7 @@ Assistant answers in whatever language it is asked.
 - Before the person has written anything (the first-launch tip, an empty
   conversation), Assistant speaks the VibeHex window's language.
 - Names of panes, buttons, and settings stay as the window shows them
-  (**Labs › Meetings**, **Always record**), so they can be found on screen.
+  (**Turn on Meetings**, **Always record**), so they can be found on screen.
   That is why "Asked as" lines carry Russian phrasings while the rest of
   each article stays in English.
 

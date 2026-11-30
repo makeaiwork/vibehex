@@ -19,7 +19,7 @@ vibehex: false
 
 **Leave it off when.** Your calendar app already does this for you.
 
-**Needs.** macOS, Meetings on, and a calendar connected in Meetings › Settings › Calendar. Reminders don't need to be on.
+**Needs.** macOS, Meetings on, and a calendar connected in Meetings › Settings › When a call starts. Reminders don't need to be on.
 
 **Good to know.** It lists the same meetings reminders use, with the calendars you left out still left out. Joining from the menu doesn't start a recording, and that meeting's reminder won't pop up; an app set to Always record may still record once the call starts. A meeting without a link shows but can't be chosen. With no meetings left it reads "No upcoming meetings".
 
@@ -27,4 +27,4 @@ vibehex: false
 
 **Asked as.** "Show my next meetings in the menu bar"; "Join a call from VibeHex"; «Ближайшие встречи в строке меню»; «Подключиться к звонку из меню VibeHex».
 
-<!-- sources: src/labs/card.rs:78,281-283; src/labs/catalog.rs:286,508; src/labs/group.rs:122; src/control/settings/registry.rs:650-656,741-745; src/calendar_menu.rs:16,137-145,186-199; src/macos_rune/status_item.rs:321-324; src/rune_ui/platform_settings.rs:765-896; docs/features/labs.md:2305-2341 -->
+<!-- sources: src/rune_ui/platform_settings.rs:853-862 (calendar rows under When a call starts); src/labs/card.rs:78,281-283; src/labs/catalog.rs:286,508; src/labs/group.rs:122; src/control/settings/registry.rs:650-656,741-745; src/calendar_menu.rs:16,137-145,186-199; src/macos_rune/status_item.rs:321-324; src/rune_ui/platform_settings.rs:765-896; docs/features/labs.md:2305-2341 -->

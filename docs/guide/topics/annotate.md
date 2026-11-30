@@ -20,6 +20,8 @@ The **Shortcut** is Option-Shift-S on a Mac and F9 on Windows and Linux. Change 
 2. Hold the shortcut and move the pointer to draw. No click is needed, and on macOS and Windows holding Shift draws too. Or click the pen on the small bar, drag, and click it again or press Esc to stop.
 3. Tap the shortcut again to stop. The annotation is copied, ready to paste.
 
+Your dictation shortcut works as usual while a capture records, on every system: the words go into the app in front, and the capture keeps recording and hears them too. Dictate while annotating is no longer a lab.
+
 Your voice is transcribed with the same model you dictate with. On a Mac, **Transcription › Transcriber** can switch to Apple's recognizer.
 
 ## Permissions
@@ -28,7 +30,7 @@ On a Mac, Annotate needs **Screen Recording** (the pane has a row for it; macOS 
 
 ## Send it
 
-Paste the result anywhere, or click **Send to…** on the capsule to choose an OpenCode session. Sending needs OpenCode to be running.
+Paste the result anywhere, or click **Send to…** on the capsule to choose an OpenCode session. Sending needs OpenCode to be running. **Auto-send with Jev**, in the Auto-send rules sheet, works only through OpenCode and is not in a stable VibeHex build: only a dev build with Jev set up shows it, and a stable build never asks Jev, even if Hex left that switch on.
 
 ## Where captures go
 
@@ -38,6 +40,6 @@ Paste the result anywhere, or click **Send to…** on the capsule to choose an O
 
 Windows has no `hex annotate` command. On Linux, Wayland gives no area selection, and Shift does not draw. On a Mac, if the Scrawl app is running, it keeps the shortcut until you press **Use VibeHex for annotations**.
 
-**Asked as.** "How do I draw on my screen and send it?"; "What is the F9 key for?"; «Как записать экран с комментариями?»; «Какой хоткей у Annotate?»
+**Asked as.** "How do I draw on my screen and send it?"; "What is the F9 key for?"; «Как записать экран с комментариями?»; «Какой хоткей у Annotate?»; "Can I dictate while annotating?"; «Где Auto-send with Jev?»
 
-<!-- sources: crates/capture/src/retention.rs:91-110; upstream 71cdbd4d (annotations in Captures, docs/features/labs.md); build.rs:8-16; src/app_settings.rs:445-516, 558-565; src/app_settings/hotkeys.rs:703-719; src/rune_ui/scrawl.rs:15-130, 200-380, 380-445; src/rune_ui/sidebar.rs:121-133; src/rune_ui/platform.rs:755-790; src/capture_host/permissions.rs:1-30; crates/capture/src/handoff.rs:66-77; docs/features/capture.md:1-160 -->
+<!-- sources: upstream 338b90468 (#2908: dictation always works during a capture; Dictate while annotating graduated); src/labs/cli.rs:241-244; src/suppression/tests.rs:4829; docs/features/capture.md:274-276, 304-305; src/capture_host/routing.rs:221-236 (Jev only in dev builds); src/rune_ui/scrawl/routing_rules.rs:1-45; crates/capture/src/retention.rs:91-110; upstream 71cdbd4d (annotations in Captures, docs/features/labs.md); build.rs:8-16; src/app_settings.rs:445-516, 558-565; src/app_settings/hotkeys.rs:703-719; src/rune_ui/scrawl.rs:15-130, 200-380, 380-445; src/rune_ui/sidebar.rs:121-133; src/rune_ui/platform.rs:755-790; src/capture_host/permissions.rs:1-30; crates/capture/src/handoff.rs:66-77; docs/features/capture.md:1-160 -->

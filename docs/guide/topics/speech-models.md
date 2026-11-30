@@ -1,7 +1,7 @@
 ---
 topic: speech-models
 title: Speech models
-keys: [transcription.model, transcription.language, labs.live_text, labs.vocabulary_biasing, labs.parakeet_ultra, labs.model_in_place, labs.app_model_switching, labs.k_quant_models, keyboard_model_switching.enabled]
+keys: [transcription.model, transcription.language, labs.live_text, vocabulary_boost, labs.parakeet_ultra, labs.model_in_place, labs.app_model_switching, labs.k_quant_models, keyboard_model_switching.enabled]
 os: every OS
 ---
 
@@ -18,9 +18,15 @@ in languages, speed, size, and accuracy, so you choose.
    Fewest wrong words, Fastest, Reads your vocabulary. "N more models" opens the full list.
 3. Press **Use**, or **Download** with its size. **Delete** frees the space.
 
+The model you use always comes first: the first column in Compare, and the top
+of its group in the full list (above it, "Your model files" when it is one of
+yours). The order is fixed while the picker is open.
+
 While a model gets ready, `hex status` names the real step: downloading,
-verifying, or loading. **Labs › Switch model with keyboard language** and, on
-a Mac or Windows, **Labs › Switch model with app** change the model by themselves.
+verifying, or loading. **Labs › Switch model with keyboard language** changes
+the model by itself. Switch model with app left Labs; on a Mac or Windows,
+with its saved switch on (it stays a `hex settings` setting), a dictation mode's
+saved speech model still follows the app in front.
 
 The language is the **Language** row below. A model that doesn't speak it says
 that choosing it switches the language to one it does speak (English, or its
@@ -59,8 +65,8 @@ tuned for Norwegian by the National Library of Norway.
 - **Live text** yes means it writes while you talk, so text is ready on release.
   It needs a graphics chip (Metal on Mac, Vulkan on Linux and Windows) and
   falls back to waiting for release otherwise. Words on screen need **Labs › Live text**.
-- **Vocabulary**: "biasing" works only with **Labs › Vocabulary biasing** on;
-  "hint" always works; "no" leaves it to AI cleanup, which always reads it.
+- **Vocabulary**: "biasing" writes your terms as it transcribes, the first 128,
+  unless the vocabulary boost is Off; "hint" always works; "no" leaves it to AI cleanup, which always reads it.
   See the Vocabulary article.
 - The list is the same on every OS; no model here is tied to one system.
 
@@ -81,7 +87,7 @@ Parakeet Ultra, and Granite always hear the language from the audio, whatever th
 - **Russian with English tech terms (coding, vibe coding):** Orukeet or
   Parakeet v3 (Orukeet is its fine-tune; in Russian they score about the
   same). Both know Russian and English, hear which from the audio, and take
-  your Vocabulary with **Labs › Vocabulary biasing** on. GigaAM v3 only for
+  your Vocabulary as they transcribe. GigaAM v3 only for
   plain Russian speech.
 - **English:** Parakeet Unified English. Cohere Transcribe makes the fewest wrong words but is a big download.
 - **Norwegian:** NB-Whisper Medium (Recommended for Norwegian), with Whisper large-v3-turbo as the second choice.
@@ -97,6 +103,6 @@ Parakeet, Qwen3-ASR, Cohere, SenseVoice, or GigaAM type; Q8_0, F16, or F32). Vib
 checks and copies it. It has no live text and shows as Imported, not benchmarked. **Labs › Use model files where they are** adds **Use model file where it is…**,
 which copies nothing. On a Mac, **Labs › Smaller model files** also takes Q6_K, Q5_K and Q4_K files. Files other apps saved are listed under **Found on this computer**.
 
-**Asked as.** "Which speech model should I use?"; "Can it work offline?"; «Какую модель выбрать для русского?»; «Какая модель лучше для русского с английскими терминами?»; «Как сменить модель распознавания»; «Где скачать другую модель».
+**Asked as.** "Which speech model should I use?"; "Can it work offline?"; «Какую модель выбрать для русского?»; «Какая модель лучше для русского с английскими терминами?»; «Как сменить модель распознавания»; «Где скачать другую модель»; "Where is my current speech model in the list?"; «Своя модель распознавания для каждого приложения».
 
-<!-- sources: upstream src/transcription/models.rs:139-143 and preparation.rs (stage), desktop/host.rs:25; upstream src/labs/catalog.rs (app-model-switching, k-quant-models); src/transcription/models.rs:166-178,300-320,335-360,436-657,672-752; src/transcription/model_benchmarks.rs:183-186; src/transcription/model_details.rs:72-120; src/transcription/artifacts.rs:44-60,191-224; src/transcription/custom_models.rs:37-47; src/transcription/gguf_session.rs:237; src/rune_ui/picker/facts.rs:215-238,170-182; src/rune_ui/picker/compare.rs:22-50,89-150; src/rune_ui/picker/list.rs:268-280; src/rune_ui/picker.rs:540; src/rune_ui/general.rs:141-210; src/rune_ui/model_details.rs:1-6; docs/features/README.md:341-352; docs/features/own-models.md -->
+<!-- sources: src/rune_ui/picker.rs:116 (in_use_first), picker/list.rs:65-80, picker/compare.rs:24-35 (model in use first); src/labs/cli.rs:213-232 (vocabulary-biasing, picker-active-first, app-model-switching); src/control/settings/registry.rs:96-100 (labs.app_model_switching saved opt-in); src/transcription/app_model_switching.rs:1-14; src/dictation/vocabulary.rs:31, 258-300; upstream src/transcription/models.rs:139-143 and preparation.rs (stage), desktop/host.rs:25; upstream src/labs/catalog.rs (app-model-switching, k-quant-models); src/transcription/models.rs:166-178,300-320,335-360,436-657,672-752; src/transcription/model_benchmarks.rs:183-186; src/transcription/model_details.rs:72-120; src/transcription/artifacts.rs:44-60,191-224; src/transcription/custom_models.rs:37-47; src/transcription/gguf_session.rs:237; src/rune_ui/picker/facts.rs:215-238,170-182; src/rune_ui/picker/compare.rs:22-50,89-150; src/rune_ui/picker/list.rs:268-280; src/rune_ui/picker.rs:540; src/rune_ui/general.rs:141-210; src/rune_ui/model_details.rs:1-6; docs/features/README.md:341-352; docs/features/own-models.md -->

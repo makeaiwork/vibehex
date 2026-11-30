@@ -27,8 +27,8 @@ does not write while you talk.
 
 **Good to know.** It is experimental: VibeHex has run it only on Linux so far.
 While Ultra is your dictation model the switch cannot be turned off; choose
-another model first. With Labs › Vocabulary biasing on, your Vocabulary
-biases it like other Parakeet models. Licence: CC BY 4.0.
+another model first. Your Vocabulary biases it like other Parakeet
+models, unless the vocabulary boost is Off. Licence: CC BY 4.0.
 
 **Where.** Labs › Parakeet Ultra (`labs.parakeet_ultra`). Then pick it in
 General › Speech model.
@@ -36,4 +36,4 @@ General › Speech model.
 **Asked as.** "Where is Parakeet Ultra?"; "Why can't I turn off Parakeet
 Ultra?"; «Куда делась модель Parakeet Ultra»; «Как включить Parakeet Ultra».
 
-<!-- sources: docs/features/labs.md:495-540; src/labs.rs:266-272 (off_refusal), 525-527; src/rune_ui/labs.rs:508-526; src/transcription/models.rs:502-519, 331-343; src/transcription/artifacts.rs:5-8, 133-141 -->
+<!-- sources: src/transcription/models.rs (VocabularyUse::Bias includes ParakeetUltra); src/dictation/vocabulary.rs:258-300; docs/features/labs.md:495-540; src/labs.rs:266-272 (off_refusal), 525-527; src/rune_ui/labs.rs:508-526; src/transcription/models.rs:502-519, 331-343; src/transcription/artifacts.rs:5-8, 133-141 -->

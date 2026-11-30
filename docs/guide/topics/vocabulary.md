@@ -1,7 +1,7 @@
 ---
 topic: vocabulary
 title: Vocabulary
-keys: [vocabulary_boost, labs.vocabulary_biasing, labs.vocabulary_paste_list, labs.vocabulary_quick_add, labs.russian_vibe_coding, labs.screen_vocabulary]
+keys: [vocabulary_boost, labs.vocabulary_paste_list, labs.vocabulary_quick_add, labs.russian_vibe_coding, labs.screen_vocabulary]
 os: every OS
 ---
 
@@ -27,8 +27,9 @@ edit the same list through the running VibeHex, on macOS, Windows, and Linux.
 - **Whisper, ivrit.ai Whisper, NB-Whisper, Qwen3-ASR, and QwenCleo** read the
   first terms as a hint while transcribing (always on). Their "sounds like"
   spellings are not sent.
-- **Parakeet, Orukeet, Parakeet Ultra, Underdog Bark, and Nemotron 3.5** use it
-  only with **Labs › Vocabulary biasing** on (see that article).
+- **Parakeet, Orukeet, Parakeet Ultra, Underdog Bark, and Nemotron 3.5** write
+  your terms while they transcribe (biasing), with no switch, unless the boost
+  is Off (below).
 - **GigaAM, Granite Speech 5.0, SenseVoice, Cohere** don't use it in
   transcription. The row says so; fix words with AI cleanup or word fixes
   (Output article).
@@ -40,9 +41,9 @@ switch hands those names to AI cleanup too (a cloud engine then receives them).
 
 ## What "sounds like" does
 
-For the Parakeet-based models with biasing on, a heard word that matches one of
-your "sounds like" spellings exactly is replaced by the term after
-transcription, with no guessing. Spellings under two characters are ignored. A
+Unless the boost is Off, a heard word that matches one of your "sounds like"
+spellings exactly is replaced by the term, with no guessing: Parakeet-based
+models do it as they transcribe, Whisper and Qwen3-ASR after a whole recording. Spellings under two characters are ignored. A
 spelling that is also an ordinary word is replaced every time it is heard, so
 keep spellings distinctive. AI cleanup also sees each spelling next to its term.
 
@@ -55,8 +56,9 @@ heard is put back.
 ## Limits
 
 - What the speech model reads while it transcribes: Parakeet-based models
-  take the first 64 terms. Whisper-based models take as many terms as fit in
-  about 500 characters, and Qwen3-ASR and QwenCleo about 1,000, counting from
+  take the first 128 terms. Whisper-based models take as many terms as fit in
+  about 500 characters, and Qwen3-ASR and QwenCleo up to 24 terms in about
+  1,000, counting from
   the top of the list. When the model reads fewer terms than the list holds,
   the sheet says "This model reads the first N of M terms".
 - That limit is only the speech model's. Clean up with AI, when it is on,
@@ -69,6 +71,13 @@ heard is put back.
 - A term with spaces ("Dax Rad") matches only when said in full. If you also
   say "Dax" alone, give it its own row.
 - Short terms, under five letters, work better with a "sounds like" spelling.
+
+## How strongly it prefers your terms
+
+The boost decides how readily a Parakeet-based model swaps what it heard for
+a term that sounds like it: Off, Light, Normal (the default) or Strong. It has
+no row in the window; change it from the terminal with `hex settings`. Off
+leaves transcripts as the model heard them; AI cleanup still reads the list.
 
 ## Add many terms, or one in passing
 
@@ -90,14 +99,15 @@ shows and changes its spellings before you add it.
 
 ## Russian vibe coding
 
-**Labs › Russian vibe coding** adds a starter list of 90 terms (Claude Code, GitHub,
+**Labs › Russian vibe coding** adds a starter list of 91 terms (Claude Code, GitHub,
 MCP, Docker, and so on, with how Russian speech models hear them), plus Russian word fixes and
 cleanup instructions, and turns on Clean up with AI and the other VibeHex Labs
 features except Stop shortcut. Meeting titles and summaries use your Vocabulary
 anyway. Turning it off removes what it added and you
-didn't change; the Labs it turned on stay on. Terms with dots or slashes (file
-names) sit at the end, past what Parakeet biasing takes.
+didn't change; the Labs it turned on stay on.
 
-**Asked as.** "Why does it write the wrong spelling of my product name?"; "How do I add a word?"; «Как добавить слово в словарь»; «Почему пишет Кубер вместо Kubernetes»; «Словарь не работает».
+**Where.** General › Vocabulary. The boost: `hex settings set vocabulary_boost` with `off`, `light`, `normal` or `strong` (`vocabulary_boost`).
 
-<!-- sources: upstream docs/features/meetings.md:1672-1675 (notes vocabulary graduated); docs/features/vocabulary.md:65-80,84-96,177-183; src/rune_ui/vocabulary.rs:143-172,451-480; src/dictation/vocabulary.rs:19-26,230-258,263-296; src/dictation/processor.rs:984-1000; src/transcription/models.rs:348-375; src/transcription/gguf_session.rs:131-157; src/control/cli.rs:155-158,378-402; src/control/host.rs:236-247; src/control.rs:920-955; src/dictation/presets.rs:1-14,59-70; src/rune_ui/labs.rs:456-461,788-799; docs/vocabulary/vibe-coding-ru.txt; src/assistant/recordings/sounds.rs; src/assistant/setup/spellings.rs -->
+**Asked as.** "Why does it write the wrong spelling of my product name?"; "How do I add a word?"; «Как добавить слово в словарь»; «Почему пишет Кубер вместо Kubernetes»; «Словарь не работает, слова всё равно пишутся неправильно»; «Некоторые слова распознаются неправильно»; "Vocabulary doesn't work with Parakeet"; «Как заставить модель писать мои термины».
+
+<!-- sources: src/dictation/vocabulary.rs:31 (MAX_BIASED_TERMS 128), 85-120 (VocabularyBoost), 470-490 (MAX_QWEN_TERMS 24), 258-300, 350-368, 440-450; src/transcription/gguf_session.rs:172-183; src/rune_ui/vocabulary.rs:1-5 (no boost control); src/control/settings/registry.rs:337-340; src/labs/cli.rs:213-216 (vocabulary-biasing graduated); docs/features/vocabulary.md:73-90; upstream docs/features/meetings.md:1672-1675 (notes vocabulary graduated); docs/features/vocabulary.md:65-80,84-96,177-183; src/rune_ui/vocabulary.rs:143-172,451-480; src/dictation/vocabulary.rs:19-26,230-258,263-296; src/dictation/processor.rs:984-1000; src/transcription/models.rs:348-375; src/transcription/gguf_session.rs:131-157; src/control/cli.rs:155-158,378-402; src/control/host.rs:236-247; src/control.rs:920-955; src/dictation/presets.rs:1-14,59-70; src/rune_ui/labs.rs:456-461,788-799; docs/vocabulary/vibe-coding-ru.txt; src/assistant/recordings/sounds.rs; src/assistant/setup/spellings.rs -->

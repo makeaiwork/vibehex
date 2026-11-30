@@ -58,29 +58,26 @@ on Windows, and nothing to set on a Mac.
 
 ## Meetings
 
-Labs › Meetings (beta) is listed on macOS, Windows, and Linux. Windows and
-Linux record as a beta, with no permission prompts and no calendar. `hex labs
-on meetings` works on a Mac only; elsewhere use `hex settings set
-meetings.enabled on`. Labs › Live chapters is listed there too, but switch it
+Meetings is in the sidebar on macOS, Windows, and Linux; its pane's **Turn
+on Meetings** switches it on. Windows and Linux ask for no permissions and
+have no calendar. Labs › Live chapters is listed there too, but switch it
 in the window: `hex labs` and `hex settings` refuse it off a Mac. Stop when
-the call ends, in Meetings › Settings › Detected calls, is Mac only. See the
-Meetings article.
+the call ends, in Meetings › Settings › When a call starts › Calls, works on
+all three. See the Meetings article.
 
 ## Labs that exist on some systems only
 
 - **Mac only**: Import
   audio (dev builds), Screenshots, Annotate 15 s replay (dev builds, macOS 27),
-  ⌘Q closes Settings and Clean up with Apple Intelligence (these two dev
-  builds only), Enhanced cursor context, Files, Listen to the recording, Smart spacing, Mouse shortcuts, Caps Lock dictation, Also pause
+  Clean up with Apple Intelligence (dev builds only), Enhanced cursor context, Files, Listen to the recording, Smart spacing, Mouse shortcuts, Caps Lock dictation, Also pause
   the browser, Stop shortcut, Sided modifier chords, Double-tap on a lone
   modifier, More dictation shortcuts, Microphone key alone, Pause from menu
-  bar, Return to app, Enhanced screen vocabulary, Smaller model files, Print-only CLI
-  dictation, Upcoming meetings in menu bar,
+  bar, Return to app, Enhanced screen vocabulary, Smaller model files, Upcoming meetings in menu bar,
   Copy recent dictations, Hide menu bar icon, Notch indicator, Add to
   vocabulary from a selection, Cleanup progress, and Lower every app. Meetings'
-  calendar reminders, the Built in AI cleanup models, and Apple Intelligence
-  meeting notes are Mac only too.
-- **Mac and Windows**: Copy dictation only and Switch model with app.
+  calendar reminders, the Built in AI cleanup models, Apple Intelligence
+  meeting notes, and `hex dictation start --print` are Mac only too.
+- **Mac and Windows**: Copy dictation only.
 - **Mac and Linux**: Tap or hold and Section key alone.
 - **Linux and Windows**: Skip long pauses, Terminal paste shortcut, and
   Special keys alone (a row on Linux; on Windows turn it on with `hex labs on
@@ -97,4 +94,4 @@ Linux. A stable build keeps only an Uninstall for a driver already installed.
 **Asked as.** "Does VibeHex work on Windows?"; "Can I record calls on Linux?";
 «Есть ли версия для Windows?»; «Почему у меня нет вкладки Meetings?».
 
-<!-- sources: src/labs/vibehex.rs:61-77 (hidden from a stable build); upstream src/labs/catalog.rs (oses); upstream src/rune_ui/platform_settings.rs:975-985 (Stop when the call ends, macOS); app/Info.plist:36-37; docs/windows.md:34, 54-57; src/windows/vulkan.rs:1-40; src/rune_ui/general.rs:1240-1285; src/rune_ui/platform.rs:70-130, 809-852; src/labs.rs:279-284, 460-495; src/rune_ui/labs.rs:422-505, 520-530, 560-575, 785-880; src/rune_ui/fun.rs:285-300, 464-490; src/labs/cli.rs:104-113; src/control/settings.rs:944-956; docs/features/meetings.md:128-215; docs/features/labs.md:73, 607-640; src/rune_ui/settings.rs:221; src/app_settings/hotkeys.rs:645-655; src/transcription/cpu_floor.rs:11; src/dictation/cleanup_server/engine.rs; src/rune_ui/output/ai_cleanup.rs:188-195 -->
+<!-- sources: src/labs/vibehex.rs:61-77 (hidden from a stable build); upstream src/labs/catalog.rs (oses); src/rune_ui/calls.rs:307-358 and docs/features/meetings.md:319 (Stop when the call ends on every OS); src/rune_ui/meetings/setup.rs; src/labs/cli.rs:140-144, 205-240 (graduated and removed labs); docs/cli.md:37; app/Info.plist:36-37; docs/windows.md:34, 54-57; src/windows/vulkan.rs:1-40; src/rune_ui/general.rs:1240-1285; src/rune_ui/platform.rs:70-130, 809-852; src/labs.rs:279-284, 460-495; src/rune_ui/labs.rs:422-505, 520-530, 560-575, 785-880; src/rune_ui/fun.rs:285-300, 464-490; src/labs/cli.rs:104-113; src/control/settings.rs:944-956; docs/features/meetings.md:128-215; docs/features/labs.md:73, 607-640; src/rune_ui/settings.rs:221; src/app_settings/hotkeys.rs:645-655; src/transcription/cpu_floor.rs:11; src/dictation/cleanup_server/engine.rs; src/rune_ui/output/ai_cleanup.rs:188-195 -->

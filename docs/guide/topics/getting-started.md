@@ -77,7 +77,8 @@ From the top, the panes appear in this order:
 - **History**: past dictations to search, copy, or delete.
 - **Captures**: the screenshots and recordings Labs › Screenshots saved,
   and your annotations. It shows only while that lab is on (Mac).
-- **Meetings**: recording calls, once Labs › Meetings (beta) is on.
+- **Meetings**: recording calls; its pane offers **Turn on Meetings** until
+  you do.
 - **Files** (Mac): transcribing audio or video files, once Labs › Files is on.
 - **Annotate**: drawing on the screen while you record it and talk.
 - **Voice Filter** shows only in dev builds of VibeHex, and stays while its
@@ -86,6 +87,13 @@ From the top, the panes appear in this order:
 
 **Assistant**, the in-app helper, sits at the bottom, apart from the others,
 and is on by default. The old Modes pane is never shown.
+
+To find a setting or a lab, press ⌘K (Ctrl+K on Windows and Linux) in the
+window, or ⌘F in General, and type: "Find a setting or lab" lists matching rows
+with the pane they are in, and choosing one takes you there.
+
+Closing the window keeps VibeHex and your shortcut working; on a Mac, ⌘Q quits
+VibeHex, and dictation stops with it.
 
 The window comes in eleven languages: English, Polish, Simplified and
 Traditional Chinese, Japanese, German, Spanish, Ukrainian, Brazilian
@@ -114,6 +122,7 @@ group; **Choose with Assistant** opens them as one list to tick in Assistant.
 
 **Asked as.** "How do I start using VibeHex?"; "Why does it ask for
 Accessibility?"; «Зачем VibeHex просит универсальный доступ?»; «Как пройти
-настройку заново?».
+настройку заново?»; "How do I find a setting?"; «Поиск по настройкам»;
+«Cmd+Q выключает диктовку».
 
-<!-- sources: upstream docs/features/README.md:229-303 (story, one permission page each, practice, launch-at-login ask); docs/features/README.md:157-243; AGENTS.md:687-724; src/rune_ui/platform_settings.rs:28-131; src/rune_ui/onboarding_kit/permissions.rs:190-330; src/rune_ui/onboarding_kit/first_run.rs:505-540; src/rune_ui/onboarding_kit/landing.rs:150-210; src/rune_ui/sidebar.rs:71-147, 270-300, 440-490; src/rune_ui/labs.rs:31-48, 360-366, 610-616, 801-805; src/rune_ui/labs/store.rs:1-60, 150-250, 410-475; src/rune_ui/labs/group.rs:10-20; src/rune_ui/labs/fits.rs; src/rune_ui/general.rs:1000-1115; src/desktop/i18n.rs:26-42; src/rune_ui/files.rs:139; src/rune_ui/meetings.rs:158; src/labs.rs:460-495 -->
+<!-- sources: src/rune_ui/find_popover.rs:1-60, 120-160 (⌘K, ⌘F in General, Find a setting or lab); src/control/settings.rs:256-260; src/macos_rune/main_menu.rs:17-40 (Quit ⌘Q, Close Window ⌘W); src/labs/cli.rs:140-144, 225-240 (meetings graduated, quit-closes-window removed); src/rune_ui/meetings/setup.rs:60-90; upstream docs/features/README.md:229-303 (story, one permission page each, practice, launch-at-login ask); docs/features/README.md:157-243; AGENTS.md:687-724; src/rune_ui/platform_settings.rs:28-131; src/rune_ui/onboarding_kit/permissions.rs:190-330; src/rune_ui/onboarding_kit/first_run.rs:505-540; src/rune_ui/onboarding_kit/landing.rs:150-210; src/rune_ui/sidebar.rs:71-147, 270-300, 440-490; src/rune_ui/labs.rs:31-48, 360-366, 610-616, 801-805; src/rune_ui/labs/store.rs:1-60, 150-250, 410-475; src/rune_ui/labs/group.rs:10-20; src/rune_ui/labs/fits.rs; src/rune_ui/general.rs:1000-1115; src/desktop/i18n.rs:26-42; src/rune_ui/files.rs:139; src/rune_ui/meetings.rs:158; src/labs.rs:460-495 -->
