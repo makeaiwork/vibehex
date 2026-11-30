@@ -57,9 +57,21 @@ pub fn offered(settings: &AppSettings) -> bool {
     settings.transcription.language.trim() == "ru"
 }
 
-/// The owner's preset.
+/// The owner's preset, without the settings this VibeHex no longer has:
+/// a preset exported from an older build may carry a lab that left Labs
+/// since (Vocabulary biasing, Settings search, and the like).
 pub fn denis() -> Preset {
-    serde_json::from_str(DENIS).unwrap_or_default()
+    let mut preset: Preset = serde_json::from_str(DENIS).unwrap_or_default();
+    preset
+        .settings
+        .retain(|key, _| settings::kinds().any(|(known, ..)| known == key) || is_provider(key));
+    preset
+}
+
+/// One call service's choice (`meetings.providers.<app>.policy`), a part of
+/// a key rather than a key of its own.
+fn is_provider(key: &str) -> bool {
+    key.starts_with("meetings.providers.") && key.ends_with(".policy")
 }
 
 /// A preset as a plan, with the names of what this machine can't take.
@@ -305,7 +317,9 @@ mod tests {
             assert!(!text.contains(never), "{never}");
         }
         // Call services only as one listed app's choice, never the list.
-        let listed: Vec<String> = crate::app_settings::known_meeting_providers()
+        let listed: Vec<String> = crate::app_settings::KNOWN_MEETING_PROVIDERS
+            .into_iter()
+            .chain(crate::app_settings::MORE_MEETING_PROVIDERS)
             .map(|(key, _)| format!("meetings.providers.{key}.policy"))
             .collect();
         for key in preset
@@ -348,7 +362,7 @@ mod tests {
         ] {
             assert!(keys.contains(&key), "{key}: {keys:?}");
         }
-        if settings::unavailable(RETENTION).is_none() {
+        if settings::unavailable_to_cards(RETENTION).is_none() {
             assert!(keys.contains(&RETENTION));
         }
         // A row per term.
@@ -360,11 +374,11 @@ mod tests {
             .collect();
         assert!(terms.iter().all(|terms| terms.len() == 1));
         assert_eq!(terms.len(), denis().vocabulary.len());
-        // All 90 of the owner's terms, as they are: the rule that keeps an
+        // All 91 of the owner's terms, as they are: the rule that keeps an
         // ordinary word out of a plan's terms doesn't judge the preset's
         // (`offer`: `Origin::Preset`), so "New Session", "AskTool" and
         // "Cancel" are rows, checked. His own app is not in the file.
-        assert_eq!(terms.len(), 90);
+        assert_eq!(terms.len(), 91);
         let named: Vec<&str> = terms.iter().map(|terms| terms[0].term.as_str()).collect();
         for term in ["New Session", "AskTool", "Cancel", "Claude Code"] {
             assert!(named.contains(&term), "{term}");

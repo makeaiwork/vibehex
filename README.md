@@ -48,8 +48,8 @@ separately, so it is not an official Hex release.
   with the playing line lit.
 - **Quiet while you dictate, even on a monitor.** Music and other apps get
   quieter even when macOS can't set your display's volume.
-- **Two of Hex's Labs, reworked.** Enhanced screen vocabulary (Hex's Screen
-  vocabulary) reads names from the field you dictate into and can give them
+- **Two of Hex's Labs, reworked.** Enhanced screen vocabulary (Hex's Words
+  on screen) reads names from the field you dictate into and can give them
   to AI cleanup; Enhanced cursor context (Hex's Rewrite reads nearby text)
   works with every cleanup engine and cuts keys and tokens out.
   In Labs, a star marks what VibeHex added or reworked.
@@ -234,6 +234,34 @@ The CLI is inside the app. Link it somewhere on your `PATH` that you own:
 ```sh
 ln -s /Applications/VibeHex.app/Contents/MacOS/hex ~/.local/bin/hex
 ```
+
+## MCP server
+
+VibeHex carries Hex's built-in local Model Context Protocol (MCP) server.
+`hex mcp` speaks MCP over stdio and serves the meetings VibeHex recorded on
+this Mac, read-only. It runs against the local data without launching the
+app, needs no API key, and sends no audio or text anywhere. Its tools are:
+
+- `list_meetings`: recorded meetings, newest first
+- `search_transcripts`: stemmed, fuzzy, BM25-ranked search over transcripts and notes
+- `get_transcript`: a meeting as You/Them turns, optionally one time range or speaker
+- `get_meeting_notes`: the stored title and summary, when there is one
+- `get_chapters`: the topics a meeting moved through, when it has chapters
+
+Each meeting is also a `hex-meeting://<meeting_id>` resource holding its
+metadata, notes, and transcript as Markdown. With the CLI linked as above,
+point an MCP client at it:
+
+```json
+{
+  "mcpServers": {
+    "vibehex": { "command": "hex", "args": ["mcp"] }
+  }
+}
+```
+
+The tools share their queries with `hex meetings`; see
+[`docs/transcript-cli.md`](docs/transcript-cli.md).
 
 More docs are in [`docs/`](docs/README.md).
 

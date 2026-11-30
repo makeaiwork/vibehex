@@ -62,7 +62,9 @@ export MACOSX_DEPLOYMENT_TARGET=15.0
 # Cargo may run through a wrapper that does not forward the environment (Kit's
 # HiveMind-backed cargo), so build-time variables also travel as --config.
 env_args=()
-if [ -z "${HEX_COMMIT:-}" ] && { [ "${HEX_LOCAL_BUILD:-}" = 1 ] || [ "${HEX_TEST_BUILD:-}" = 1 ]; }; then
+if [ "${HEX_LOCAL_BUILD:-}" = 1 ]; then
+  HEX_COMMIT=$(git -C "$root" rev-parse HEAD 2>/dev/null || printf '%s' "${HEX_COMMIT:-}")
+elif [ -z "${HEX_COMMIT:-}" ] && [ "${HEX_TEST_BUILD:-}" = 1 ]; then
   HEX_COMMIT=$(git -C "$root" rev-parse --short=7 HEAD 2>/dev/null || true)
 fi
 for name in HEX_LOCAL_BUILD HEX_TEST_BUILD HEX_COMMIT HEX_BUILD_CHANNEL; do
@@ -130,6 +132,13 @@ url_scheme=hex
 /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 $url_scheme" "$bundle/Contents/Info.plist"
 # The helper mirrors a cabled iPhone as a camera; macOS asks on Hex's behalf.
 plutil -replace NSCameraUsageDescription -string "VibeHex mirrors and records a cabled iPhone's screen for a capture." "$bundle/Contents/Info.plist"
+# VibeHex: an Annotate capture keeps Hex's file type (anomaly.hex.annotation,
+# .hexannotation; the data folder is shared), and Finder names it for VibeHex.
+case "$app_name" in
+  VibeHex*)
+    plutil -replace UTExportedTypeDeclarations.0.UTTypeDescription -string "VibeHex Annotation" "$bundle/Contents/Info.plist"
+    ;;
+esac
 rm -rf "$icon_output"
 mkdir -p "$icon_output"
 xcrun actool "$root/app/AppIcon.icon" \

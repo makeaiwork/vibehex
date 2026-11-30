@@ -10,15 +10,14 @@ quick orientation and does not override it.
 
 - Branch from `dev`, open a PR to `dev`, merge it yourself once it compiles locally (don't wait on CI).
   There is no `main`; never commit to `production`. `.github/` changes need Dax.
-- Release freeze: publish no release on any OS and don't move `production` (see AGENTS.md › Current Work).
 - New or user-requested features land in Labs, off by default: a `labs::Feature`, a Labs row, and a
   `hex settings` key, gated where the work starts, not only in the UI ([docs/features/labs.md](docs/features/labs.md)).
 - Before touching a user-facing feature, read [docs/features/README.md](docs/features/README.md) and the
   relevant feature file, and update that map in the same change when behaviour changes.
 - Before touching any pane, capsule, or picker, read [docs/design-system.md](docs/design-system.md): Rune
   only, `rune-kit` + `rune_ui/controls.rs` / `rune_ui/lists.rs`, OpenCode theme tokens, no colour literals.
-- At the start of a work round, bump the Rune pin (`Cargo.toml`, `Cargo.lock`) to Rune's `dev` head and
-  update `cargoLock.outputHashes."rune-0.0.1"` in `nix/package.nix`.
+- The Rune pin (`Cargo.toml`, `Cargo.lock`, `cargoGitDependencies."rune-0.0.1"` in `nix/package.nix`)
+  follows upstream's at each sync; don't bump it at the start of a work round. `rune-kit` keeps `markdown`.
 
 ## Commands
 
@@ -51,8 +50,7 @@ git diff --check
 
 - Source files under 800 non-test lines; 1,500 hard cap (legacy exceptions in
   `scripts/file-size-exceptions.txt` only go down).
-- `x.rs` beside two or more `x_*.rs` (or three `x_*.rs` alone) moves into `x/`; folders over 40 source files
-  warn, over 60 fail. Refresh ratchets with `python3 scripts/code-shape.py --update-exceptions`.
+- Refresh the ratchet with `python3 scripts/code-shape.py --update-exceptions`.
 - Keep modules deep; add a seam only when two real adapters exist or a test needs substitution.
 
 ## Architecture in one pass

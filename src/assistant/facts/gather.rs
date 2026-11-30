@@ -49,7 +49,7 @@ pub struct Scene {
 /// The ids of the `models` this computer can run that `has` finds
 /// downloaded.
 pub fn installed(
-    models: &[&transcription_models::ModelDefinition],
+    models: &[transcription_models::ModelRef],
     has: impl Fn(&transcription_models::ModelDefinition) -> bool,
 ) -> Vec<String> {
     models

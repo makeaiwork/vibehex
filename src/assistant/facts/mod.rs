@@ -217,10 +217,10 @@ impl Model {
         let name = models::all_models()
             .iter()
             .find(|model| model.id.as_str() == id)
-            .map_or(id, |model| model.name);
+            .map_or_else(|| id.to_owned(), |model| model.name.to_string());
         Self {
             id: id.to_owned(),
-            name: name.to_owned(),
+            name,
         }
     }
 }
@@ -468,7 +468,9 @@ fn shortcuts(settings: &AppSettings) -> Vec<Shortcut> {
     };
     settings::kinds()
         .filter(|(key, kind, ..)| {
-            *kind == "shortcut" && !catalog::never(key) && settings::unavailable(key).is_none()
+            *kind == "shortcut"
+                && !catalog::never(key)
+                && settings::unavailable_to_cards(key).is_none()
         })
         .filter(|(key, ..)| {
             settings::requires(key, &Value::Bool(true))

@@ -359,7 +359,7 @@ fn blocked(card: &Card, settings: &AppSettings) -> Option<Shown> {
             };
             std::iter::once(key).chain(item.requires.iter().map(|(key, _)| key.clone()))
         })
-        .find_map(|key| settings::unavailable(&key))
+        .find_map(|key| settings::unavailable_to_cards(&key))
         .map(|error| Shown::Blocked {
             managed: error.code == "managed",
             why: error.message,

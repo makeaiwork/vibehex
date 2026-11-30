@@ -181,6 +181,18 @@ impl NotesConfig {
         (writer == "opencode" || self.server_on).then(|| self.resolve(Some(writer)))
     }
 
+    /// The name of the engine that writes the notes, as the progress line
+    /// says it: the one Notes chose, else AI cleanup's when Apple
+    /// Intelligence was left to write them on a Mac that lacks it
+    /// (`apple_left`). `None` leaves the writer to Summaries.
+    pub(crate) fn writing_name(&self, apple_left: bool) -> Option<String> {
+        if let Some(engine) = self.chosen() {
+            return Some(engine.model_name());
+        }
+        (apple_left && self.writer.is_none() && self.server_on)
+            .then(|| self.resolve(None).model_name())
+    }
+
     /// The chosen engine, then dictation's AI cleanup engine, then OpenCode
     /// while it runs, each once.
     fn engines(&self) -> Vec<Engine> {
@@ -291,6 +303,12 @@ fn apple_fallback() -> Option<String> {
     }
     #[cfg(not(target_os = "macos"))]
     None
+}
+
+/// The name of the engine writing notes now, for the finished capsule, which
+/// reads no settings of its own (see [`NotesConfig::writing_name`]).
+pub(crate) fn writing_name(apple_left: bool) -> Option<String> {
+    config().and_then(|config| config.writing_name(apple_left))
 }
 
 /// Whether finished meetings get notes, and recording ones titles,

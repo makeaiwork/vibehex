@@ -205,7 +205,7 @@ fn settings_get_tells_only_what_the_catalog_tells() {
             assert!(!ran.text.contains(secret), "{key} tells {secret}");
         }
         let line = catalog::line(&context.settings, &facts, key);
-        let refused = catalog::never(key) || settings::unavailable(key).is_some();
+        let refused = catalog::never(key) || settings::unavailable_to_cards(key).is_some();
         match line {
             Some(line) => {
                 assert!(!refused, "{key} has a line and is never shown");

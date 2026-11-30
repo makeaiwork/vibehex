@@ -11,8 +11,9 @@ pub struct PassageHit {
     /// Into the meeting; 0 for its notes.
     pub start_ms: u64,
     pub notes: bool,
-    /// `Me`, `Them`, or `Notes`.
-    pub speaker: &'static str,
+    /// What the line's speaker is called (`You`, `Them`, a name the meeting
+    /// knows), or `Notes`.
+    pub speaker: String,
     /// The meeting's transcript entries it joins; none for its notes.
     pub entries: std::ops::Range<usize>,
 }
@@ -34,7 +35,7 @@ pub fn search_passages(
             PassageHit {
                 start_ms: passage.start_ms,
                 notes: passage.kind == PassageKind::Notes,
-                speaker: passage.speaker(),
+                speaker: passage.speaker().to_owned(),
                 entries: passage.entries.clone(),
                 meeting: hit.meeting.clone(),
             }

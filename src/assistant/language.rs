@@ -18,7 +18,7 @@ pub fn spoken(settings: &AppSettings) -> Option<String> {
     if !chosen.is_empty() && chosen != AUTO_LANGUAGE {
         return Some(chosen.to_owned());
     }
-    match models::definition(selection.model).languages {
+    match &*models::definition(selection.model).languages {
         [only] if *only != "*" => Some((*only).to_owned()),
         _ => None,
     }

@@ -131,6 +131,12 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
         Home::General,
     ),
     (
+        "model_switch_hotkey",
+        "General › Shortcuts",
+        "Model switch shortcut",
+        Home::General,
+    ),
+    (
         "vocabulary_add_hotkey",
         "General › Shortcuts",
         "Add selection to vocabulary",
@@ -253,16 +259,89 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
         Home::Output,
     ),
     (
+        "typing_wpm",
+        "History › Dictation stats",
+        "Typing speed",
+        Home::History,
+    ),
+    (
+        "chinese_script",
+        "General › Language",
+        "Chinese script",
+        Home::General,
+    ),
+    (
+        "cjk_spacing",
+        "General › Language",
+        "Space between Chinese and English",
+        Home::General,
+    ),
+    (
+        "screenshots.scale_to_1x",
+        "Labs › Screenshots › Recording",
+        "Scale Retina to 1x",
+        Home::Labs("screenshots"),
+    ),
+    (
+        "screenshots.max_resolution",
+        "Labs › Screenshots › Recording",
+        "Max resolution",
+        Home::Labs("screenshots"),
+    ),
+    (
+        "screenshots.frame_rate",
+        "Labs › Screenshots › Recording",
+        "Frame rate",
+        Home::Labs("screenshots"),
+    ),
+    (
+        "screenshots.quality",
+        "Labs › Screenshots › Recording",
+        "Quality",
+        Home::Labs("screenshots"),
+    ),
+    (
+        "screenshots.export_size",
+        "Labs › Screenshots",
+        "Export size",
+        Home::Labs("screenshots"),
+    ),
+    (
+        "screenshots.record_kind",
+        "Labs › Screenshots › Recording toolbar",
+        "What to record",
+        Home::Labs("screenshots"),
+    ),
+    (
+        "screenshots.record_microphone",
+        "Labs › Screenshots › Recording toolbar",
+        "Microphone",
+        Home::Labs("screenshots"),
+    ),
+    (
+        "screenshots.record_system_audio",
+        "Labs › Screenshots › Recording toolbar",
+        "Record computer audio",
+        Home::Labs("screenshots"),
+    ),
+    (
         "history_retention",
         "History",
         "History retention",
         Home::History,
     ),
+    // Meetings left Labs in Hex 3.5: the Meetings pane turns it on.
     (
         "meetings.enabled",
-        "Labs",
         "Meetings",
-        Home::Labs("meetings"),
+        "Turn on Meetings",
+        Home::Meetings,
+    ),
+    (
+        "meetings.default_policy",
+        "Meetings › Settings › Calls",
+        "When a call starts",
+        Home::Meetings,
     ),
     (
         "meetings.summaries",
@@ -302,7 +381,7 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
     ),
     (
         "meetings.stop_when_call_ends",
-        "Meetings › Settings",
+        "Meetings › Settings › Calls",
         "Stop when the call ends",
         Home::Meetings,
     ),
@@ -483,7 +562,7 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
 pub fn place(key: &str, settings: &AppSettings) -> Option<Place> {
     if let Some(Part::Provider { label, .. }) = parts::part(key, settings) {
         return Some(Place {
-            path: "Meetings › Detected calls",
+            path: "Meetings › Settings › Calls",
             name: label,
             home: Home::Meetings,
         });
@@ -565,9 +644,9 @@ const LABELS: &[(&str, &str)] = &[
     ("codex", "Codex"),
     ("mac", "Apple Intelligence"),
     ("off", "Off"),
-    ("ask", "Ask"),
+    ("ask", "Ask each time"),
     ("always_record", "Always record"),
-    ("never_offer", "Never offer"),
+    ("never_offer", "Don't offer"),
     ("hold", "Hold"),
     ("toggle", "Toggle"),
     ("pause_media", "Pause media"),
@@ -703,7 +782,7 @@ fn model_name(key: &str, id: &str) -> Option<&'static str> {
         "transcription.model" => crate::transcription::models::MODELS
             .iter()
             .find(|model| model.id.as_str() == id)
-            .map(|model| model.name),
+            .map(|model| model.name.as_ref()),
         "dictation_processing.server.local_model" => {
             crate::dictation::cleanup_server::local_models::find(id).map(|model| model.name)
         }
@@ -765,7 +844,7 @@ pub fn normalize(settings: &AppSettings, key: &str, raw: &Value) -> Value {
             };
             crate::transcription::models::MODELS
                 .iter()
-                .find(|model| model.id.as_str() == text || squash(model.name) == squash(text))
+                .find(|model| model.id.as_str() == text || squash(&model.name) == squash(text))
                 .map_or_else(
                     || raw.clone(),
                     |model| Value::String(model.id.as_str().into()),
@@ -839,12 +918,12 @@ mod tests {
     #[test]
     fn every_changeable_key_has_a_place() {
         let settings = AppSettings::default();
-        for key in keys() {
-            if super::super::catalog::never(&key) {
-                continue;
-            }
-            assert!(place(&key, &settings).is_some(), "{key} has no place");
-        }
+        let placeless: Vec<String> = keys()
+            .into_iter()
+            .filter(|key| !super::super::catalog::never(key))
+            .filter(|key| place(key, &settings).is_none())
+            .collect();
+        assert!(placeless.is_empty(), "no place: {placeless:?}");
     }
 
     #[test]
@@ -856,7 +935,7 @@ mod tests {
         let zoom = super::place("meetings.providers.zoom.policy", &settings).unwrap();
         assert_eq!(
             (zoom.path, zoom.name.as_str()),
-            ("Meetings › Detected calls", "Zoom")
+            ("Meetings › Settings › Calls", "Zoom")
         );
     }
 

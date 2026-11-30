@@ -10,7 +10,11 @@ script does the whole pass at once:
     tr / tr_fill / tr_named that names Hex;
   - rewrites the literal in the source to say VibeHex;
   - adds the renamed string's rows to vibehex/naming.rs in every language,
-    taken from Hex's own rows with the name replaced;
+    taken from Hex's own rows with the name replaced: the six-column table
+    (Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian) and one
+    table each for French, Portuguese, Russian, Hungarian, and Turkish.
+    Traditional Chinese has no rows to write: it is converted from the
+    Simplified Chinese column (desktop/i18n/traditional_chinese.rs);
   - does the same for a literal that already says VibeHex but has no rows,
     when its Hex twin has them.
 
@@ -36,10 +40,14 @@ NAMING = I18N / "vibehex" / "naming.rs"
 KEPT_NAMES = ["Hex Microphone", "Hex Meetings", "Hex Screenshot", "Hex Recording"]
 NAME = re.compile(r"(?<![^\W\d_])Hex(?![a-z])(?! Microphone| Meetings| Screenshot| Recording)")
 STRING = re.compile(r'"((?:[^"\\]|\\.)*)"', re.S)
-SIX_COLUMN = ["desktop/i18n.rs", "desktop/i18n/meetings.rs", "desktop/i18n/labs.rs",
-              "desktop/i18n/failures.rs", "desktop/i18n/onboarding.rs", "desktop/i18n/menu.rs"]
-TWO_COLUMN = {"FRENCH": "desktop/i18n/french.rs", "PORTUGUESE": "desktop/i18n/portuguese.rs",
-              "RUSSIAN": "desktop/i18n/russian.rs"}
+# Hex's tables: src/desktop/i18n.rs and every file beside it (its feature
+# sections included: agents.rs, calls.rs, ...). A six-column table is any const
+# typed `&[(&str, [&str; 6])]`; a one-language table is a const named after its
+# language, or `TRANSLATIONS` in that language's own file.
+LANGUAGE_FILES = {"FRENCH": "french.rs", "PORTUGUESE": "portuguese.rs", "RUSSIAN": "russian.rs",
+                  "HUNGARIAN": "hungarian.rs", "TURKISH": "turkish.rs"}
+TWO_COLUMN = list(LANGUAGE_FILES)
+CONST = re.compile(r"const (\w+)\s*:\s*&\[\(&str,\s*(\[&str;\s*(\d+)\]|&str)\)\]\s*=\s*&\[")
 
 
 def names_hex(text):
@@ -85,6 +93,40 @@ def table(text, name, width):
     return rows
 
 
+def tables(text):
+    """Every table const in `text`: (name, width, rows)."""
+    found = []
+    for match in CONST.finditer(text):
+        width = int(match.group(3)) if match.group(3) else 1
+        end = text.find("\n];", match.end())
+        strings = [unescape(m.group(1)) for m in STRING.finditer(text[match.end():end])]
+        rows = {}
+        for i in range(0, len(strings) - width, width + 1):
+            rows.setdefault(strings[i], strings[i + 1:i + 1 + width])
+        found.append((match.group(1), width, rows))
+    return found
+
+
+def hex_tables():
+    """Hex's six-column rows and each language's one-column rows, merged."""
+    six = {}
+    two = {name: {} for name in TWO_COLUMN}
+    files = [SRC / "desktop" / "i18n.rs"] + sorted(I18N.glob("*.rs"))
+    for path in files:
+        text = path.read_text()
+        language = next((name for name, file in LANGUAGE_FILES.items() if path.name == file), None)
+        for name, width, rows in tables(text):
+            if width == 6:
+                for key, row in rows.items():
+                    six.setdefault(key, row)
+            elif width == 1:
+                target = name if name in two else (language if name == "TRANSLATIONS" else None)
+                if target:
+                    for key, row in rows.items():
+                        two[target].setdefault(key, row)
+    return six, two
+
+
 def without_comments(text):
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
 
@@ -92,13 +134,7 @@ def without_comments(text):
 def main():
     check = "--check" in sys.argv[1:]
 
-    six = {}
-    for relative in SIX_COLUMN:
-        for key, row in table((SRC / relative).read_text(), "TRANSLATIONS", 6).items():
-            six.setdefault(key, row)
-    # Hex's per-language files each call their table TRANSLATIONS.
-    two = {name: table((SRC / path).read_text(), "TRANSLATIONS", 1)
-           for name, path in TWO_COLUMN.items()}
+    six, two = hex_tables()
 
     naming = NAMING.read_text()
     # Whole strings where "Hex" is Hex itself, as the tests keep them.
@@ -106,12 +142,15 @@ def main():
     kept_strings = {unescape(m.group(1)) for m in STRING.finditer(kept.group(1))} if kept else set()
     ours_six = table(naming, "TRANSLATIONS", 6)
     ours_two = {name: table(naming, name, 1) for name in TWO_COLUMN}
+    # naming.rs needs a table per language before rows can go in it.
+    missing_tables = [name for name in TWO_COLUMN
+                      if not re.search(r"const %s\b[^=]*=\s*&\[" % name, naming)]
     # Every fork table counts as "has rows", so nothing is added twice.
     fork_keys = set()
     for path in (I18N / "vibehex").glob("*.rs"):
         text = path.read_text()
-        for match in re.finditer(r"const (\w+)\b[^=]*=\s*&\[", text):
-            fork_keys.update(table(text, match.group(1), 6 if match.group(1) not in TWO_COLUMN else 1))
+        for _, _, rows in tables(text):
+            fork_keys.update(rows)
         fork_keys.update(unescape(m.group(1)) for m in STRING.finditer(text))
 
     renamed, underivable, inflected = {}, [], []
@@ -179,7 +218,7 @@ def main():
 
     if not check:
         for name, rows in additions.items():
-            if not rows:
+            if not rows or name in missing_tables:
                 continue
             start = re.search(r"const %s\b[^=]*=\s*&\[" % name, naming)
             end = naming.find("\n];", start.end())
@@ -194,6 +233,9 @@ def main():
         print("\nno rows to derive these from; write them by hand:")
         for where, text in sorted(set(underivable)):
             print(f"   {where}: {text}")
+    if missing_tables and additions["TRANSLATIONS"]:
+        print("\nvibehex/naming.rs has no table for %s; add it (and wire it in) before these rows can go in"
+              % ", ".join(missing_tables))
     if inflected:
         print("\ntranslations that still say Hex (an inflected name?); check them:")
         for new, cell in inflected:

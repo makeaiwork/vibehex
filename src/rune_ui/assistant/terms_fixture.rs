@@ -47,7 +47,7 @@ fn plan(ui: &mut Ui) -> At {
     open(ui);
     // Two switches every OS has.
     ui.settings.labs.filler_words = false;
-    ui.settings.labs.vocabulary_biasing = false;
+    ui.settings.labs.vocabulary_files = false;
     let question = "Set up Vocabulary for the tools I talk about";
     let answer = turn(
         question,
@@ -57,10 +57,10 @@ fn plan(ui: &mut Ui) -> At {
     );
     let mut items = vec![
         item(
-            "labs.vocabulary_biasing",
+            "labs.vocabulary_files",
             json!(false),
             json!(true),
-            "The speech model hears your terms as you spell them",
+            "Import and export the list as a CSV file",
         ),
         item(
             "labs.filler_words",

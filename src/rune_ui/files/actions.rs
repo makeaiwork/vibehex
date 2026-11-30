@@ -379,11 +379,11 @@ pub(super) fn again_menu(ui: &Ui, p: Paint, record: &FileRecord, layer: &mut Vec
         .open(open)
         .on_close(|ui: &mut Ui| ui.open = None)
         .group_label(tr("Transcribe the audio again with"));
-    for &(model, name) in &ui.files.models {
-        let id = record.id.clone();
-        let mut item =
-            MenuItem::new(name).on_select(move |ui: &mut Ui| choose_model(ui, &id, model, name));
-        if same == Some(name) {
+    for (model, name) in &ui.files.models {
+        let (id, model, picked) = (record.id.clone(), *model, name.clone());
+        let mut item = MenuItem::new(name.to_string())
+            .on_select(move |ui: &mut Ui| choose_model(ui, &id, model, picked.clone()));
+        if same == Some(name.as_ref()) {
             item = item.badge(tr("Same model"));
         }
         menu = menu.item(item);
@@ -452,11 +452,16 @@ pub(super) fn hover_tip(
 
 /// A model chosen from Transcribe again: one that takes a language asks
 /// for it first, starting at the saved language; any other runs at once.
-fn choose_model(ui: &mut Ui, record: &str, model: TranscriptionModelId, name: &'static str) {
+fn choose_model(
+    ui: &mut Ui,
+    record: &str,
+    model: TranscriptionModelId,
+    name: std::borrow::Cow<'static, str>,
+) {
     ui.open = None;
     let Some(choices) = super::super::history::language_choices(model) else {
         ui.files.again = None;
-        transcribe_again(ui, record, model, name, None);
+        transcribe_again(ui, record, model, &name, None);
         return;
     };
     let saved = &ui.settings.transcription.language;
@@ -478,7 +483,7 @@ fn transcribe_again(
     ui: &mut Ui,
     record: &str,
     model: TranscriptionModelId,
-    name: &'static str,
+    name: &str,
     language: Option<String>,
 ) {
     let mut selection = ui.settings.transcription_for_model(model);
@@ -533,7 +538,7 @@ pub(super) fn again_row(ui: &Ui, p: Paint, again: &Again, layer: &mut Vec<El>) -
         .fill(p.k.c.layer_01)
         .border(p.hair, p.k.c.border_weak)
         .child(
-            text(again.name)
+            text(again.name.to_string())
                 .key("model")
                 .font(p.k.ty.ui)
                 .color(p.text())
@@ -555,7 +560,7 @@ pub(super) fn again_row(ui: &Ui, p: Paint, again: &Again, layer: &mut Vec<El>) -
                         ui,
                         &again.record,
                         again.model,
-                        again.name,
+                        &again.name,
                         Some(again.language),
                     );
                 }

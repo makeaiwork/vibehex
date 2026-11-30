@@ -8,10 +8,9 @@ use objc2_foundation::{MainThreadMarker, NSString};
 
 use super::MenuTarget;
 
-/// The menu bar while the window is active: Hex, File, Edit, View (with
-/// the Labs), Window.
-/// Edit's items have no target: the window's view answers them (Rune's
-/// `standard_menus`, see `rune_ui::build`) by handing its field the
+/// The menu bar while the window is active: Hex, File, Edit, Window.
+/// VibeHex: Edit's items have no target: the window's view answers them
+/// (Rune's `standard_menus`, see `rune_ui::build`) by handing its field the
 /// ⌘-key itself. AppKit matches a menu's key equivalents under any layout,
 /// so ⌘C/⌘V work with a Cyrillic layout, where the key alone reads as
 /// ⌘с/⌘м and Rune's fields would ignore it.
@@ -31,25 +30,18 @@ pub(super) fn install_main_menu(target: &MenuTarget, mtm: MainThreadMarker) {
         None,
         Some((quit.as_str(), sel!(quitHex:), "q")),
     ]);
-    let mut menus = vec![
+    let menus = [
         (name, application),
         (
             "File",
             vec![Some(("Close Window", sel!(closeWindow:), "w"))],
         ),
+        (
+            "Window",
+            vec![Some(("Minimize", sel!(minimizeWindow:), "m"))],
+        ),
     ];
     let edit_menu = edit_menu(mtm);
-    // Rune's own View › Playground item, which this menu bar replaces. A
-    // capital letter adds Shift: ⇧⌘D. It opens the playground only while
-    // Labs › Playground is on.
-    menus.push((
-        "View",
-        vec![Some(("Playground", sel!(togglePlayground:), "D"))],
-    ));
-    menus.push((
-        "Window",
-        vec![Some(("Minimize", sel!(minimizeWindow:), "m"))],
-    ));
     for (title, items) in menus {
         let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
         for item in items {

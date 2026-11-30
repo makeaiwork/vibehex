@@ -1,30 +1,34 @@
 //! Vocabulary: a sheet from General's Vocabulary row with one row per term
-//! and its "sounds like" spellings, edited in place and saved when typing
-//! pauses, like a mode's corrections. The boost has no control here; it
-//! stays a setting (`hex settings set vocabulary_boost`).
+//! ("Spell as") and its "sounds like" spellings ("Misheard as"), edited in
+//! place and saved when typing pauses, like a mode's corrections. The boost
+//! has no control here; it stays a setting
+//! (`hex settings set vocabulary_boost`).
+
+use std::path::{Path, PathBuf};
 
 use rune::tok::motion::{SETTLE, SETTLE_EXIT};
 use rune::{El, SpringPair, TextEdit, Transition, Tx, col, edit_access, el, row, text};
 use rune_kit::{ControlSize, TextArea, TextInput};
 
-use super::Ui;
 use super::controls::{
-    ButtonKind, DESCRIPTION, Paint, button, modal_scrim_transition, modal_transition, note,
+    ButtonKind, METRICS, MODAL, ModalWidth, Paint, button, modal_panel, modal_sheet, note,
 };
 use super::lists::remove_button;
+use super::{Modal, Ui};
+use crate::desktop::file_dialog::{Dialog, Filter, Pending, Target};
 use crate::desktop::i18n::{tr, tr_fill, tr_named};
+use crate::dictation::vocabulary::csv::{self, MergeSummary};
 use crate::dictation::vocabulary::{self, VocabularyEntry};
 
+// VibeHex: Labs › Add to vocabulary from a selection's card scenes.
 pub(super) mod card;
 
-const MODAL_WIDTH: f32 = 620.0;
-/// Text view's widest: wider than the rows, so long spelling lists fit on
-/// a line; a narrower window narrows it.
+/// VibeHex: Text view's widest: wider than the rows, so long spelling lists
+/// fit on a line; a narrower window narrows it.
 const TEXT_MODAL_WIDTH: f32 = 900.0;
-/// Room around Text view's sheet: it fills the window's height inside it,
-/// so a taller window shows more of the list.
+/// VibeHex: room around Text view's sheet: it fills the window's height
+/// inside it, so a taller window shows more of the list.
 const TEXT_MODAL_MARGIN: f32 = 24.0;
-const PADDING: f32 = 18.0;
 /// One term row: a regular text field and its padding.
 const ROW_HEIGHT: f32 = 36.0;
 /// The term list's fades; the bottom one is the gap before the footer at
@@ -34,9 +38,12 @@ const FADES: (f32, f32) = (0.0, 6.0);
 /// end shows no sliver of a row above.
 const ROWS_HEIGHT: f32 = 8.0 * ROW_HEIGHT + FADES.0 + FADES.1;
 /// Room beside the rows inside the list's clip, so the fields' borders
-/// aren't cut at its sides.
+/// aren't cut at its left.
 const SIDE_ROOM: f32 = 2.0;
 const TERM_WIDTH: f32 = 200.0;
+/// From the column labels to the first row; with the row's own padding,
+/// the labels sit `METRICS.label_gap` above the first field.
+const LABEL_GAP: f32 = 4.0;
 
 /// One term row: its term and "sounds like" fields, and an identity that
 /// stays with the row as rows before it are removed, so a callback built
@@ -47,7 +54,14 @@ struct TermRow {
     sounds_like: TextEdit,
 }
 
-/// The term rows, and whether the sheet is open.
+/// What the last Import or Export did, under the rows.
+struct Status {
+    message: String,
+    /// A read, parse, or write failure, shown in the danger colour.
+    failed: bool,
+}
+
+/// The term rows and the file dialogs the sheet's footer asked for.
 #[derive(Default)]
 pub(super) struct VocabularyEditor {
     rows: Vec<TermRow>,
@@ -57,12 +71,17 @@ pub(super) struct VocabularyEditor {
     /// The row Add term made last while the sheet is open: only it arrives
     /// with motion, so opening the sheet never animates its rows.
     added: Option<u64>,
-    pub(super) open: bool,
-    /// Labs › Vocabulary text view: the whole list as text while the sheet
-    /// shows it instead of its rows. Save replaces the list with it; Cancel
-    /// and Escape leave the list as it was.
+    /// Labs › Vocabulary files' last outcome, kept while the sheet stays
+    /// open.
+    status: Option<Status>,
+    /// The file dialogs Import… and Export… asked for.
+    import_chooser: Option<Pending>,
+    export_chooser: Option<Pending>,
+    /// VibeHex: Labs › Vocabulary text view: the whole list as text while
+    /// the sheet shows it instead of its rows. Save replaces the list with
+    /// it; Cancel and Escape leave the list as it was.
     text: Option<TextEdit>,
-    /// The `vocabulary-card` scenes' card, held in the window.
+    /// VibeHex: the `vocabulary-card` scenes' card, held in the window.
     pub(super) card: Option<card::Scene>,
 }
 
@@ -158,7 +177,7 @@ pub(super) fn unused_note(ui: &Ui) -> Option<String> {
     (!model.uses_vocabulary()).then(|| {
         tr_fill(
             "{} doesn't use these terms; rewriting and search still do",
-            model.name,
+            &model.name,
         )
     })
 }
@@ -183,13 +202,12 @@ pub(super) fn budget_note(ui: &Ui) -> Option<String> {
 
 /// Opens the sheet alone, with an empty row to type into when the list is
 /// empty.
-pub(super) fn open(ui: &mut Ui) {
-    super::settings::cancel_capture(ui);
-    super::picker::close(ui);
-    super::explainer::close(ui);
-    super::sound_sets::close(ui);
-    ui.open = None;
-    ui.vocabulary.open = true;
+pub(crate) fn open(ui: &mut Ui) {
+    ui.open_modal(Modal::Vocabulary);
+    ui.vocabulary.status = None;
+    // The field typed in last time keeps its focus flag after the sheet
+    // closes, so without this it reopens showing a caret nobody put there.
+    blur(ui);
     if ui.vocabulary.rows.is_empty() {
         add_row(ui);
     }
@@ -197,24 +215,29 @@ pub(super) fn open(ui: &mut Ui) {
 
 /// Saves what was typed, drops rows left blank, and closes the sheet.
 pub(super) fn close(ui: &mut Ui) {
-    if !ui.vocabulary.open {
-        return;
-    }
-    // Text view not saved changes nothing, as Escape and Cancel do.
+    ui.close_modal_if(Modal::Vocabulary);
+}
+
+pub(super) fn on_close(ui: &mut Ui) {
+    // VibeHex: Text view not saved changes nothing, as Escape and Cancel do.
     ui.vocabulary.text = None;
-    ui.vocabulary.open = false;
     ui.vocabulary.added = None;
+    ui.vocabulary.status = None;
     ui.flush_drafts();
     ui.vocabulary
         .rows
         .retain(|row| !row.term.text.trim().is_empty() || !row.sounds_like.text.trim().is_empty());
 }
 
-fn add_row(ui: &mut Ui) -> u64 {
+fn blur(ui: &mut Ui) {
     for row in &mut ui.vocabulary.rows {
         row.term.focused = false;
         row.sounds_like.focused = false;
     }
+}
+
+fn add_row(ui: &mut Ui) -> u64 {
+    blur(ui);
     let mut term = TextEdit::default();
     term.focused = true;
     ui.vocabulary.push(term, TextEdit::default())
@@ -283,6 +306,8 @@ fn save_text(ui: &mut Ui) {
 fn text_field(p: Paint, edit: &TextEdit) -> El {
     col()
         .key("text-view")
+        // On the title's rail, as the description above it is.
+        .mx(METRICS.row_px)
         .gap(8.0)
         .grow(1.0)
         .shrink()
@@ -292,7 +317,7 @@ fn text_field(p: Paint, edit: &TextEdit) -> El {
         .child(
             text(tr("One term per line: Term | sounds like, sounds like"))
                 .key("text-hint")
-                .font(DESCRIPTION)
+                .font(p.description())
                 .color(p.muted())
                 .wrap(),
         )
@@ -309,6 +334,18 @@ fn text_field(p: Paint, edit: &TextEdit) -> El {
                 .grow(1.0)
                 .shrink(),
         )
+}
+
+/// The menu bar's Add term: the sheet, with a new focused row at its end.
+/// An empty list already opens with a focused blank row, so this adds none
+/// then.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn open_new_term(ui: &mut Ui, tx: &mut Tx) {
+    let empty = ui.vocabulary.rows.is_empty();
+    open(ui);
+    if !empty {
+        add_term(ui, tx);
+    }
 }
 
 fn row_key(id: u64) -> String {
@@ -333,6 +370,282 @@ fn remove_row(ui: &mut Ui, id: u64) {
     }
 }
 
+/// Labs › Vocabulary files on: the one switch the buttons, the status line,
+/// and the dialog answers read.
+fn on(ui: &Ui) -> bool {
+    crate::labs::Feature::VocabularyFiles.on(&ui.settings)
+}
+
+/// Redraws the window once a file dialog answers.
+fn wake(ui: &Ui) -> impl Fn() + Send + 'static {
+    let waker = ui.modes.waker.clone();
+    move || {
+        if let Some(waker) = &waker {
+            waker();
+        }
+    }
+}
+
+/// Import…: one CSV or TXT file, starting where downloads usually land.
+fn choose_import(ui: &mut Ui) {
+    if ui.vocabulary.import_chooser.is_some() {
+        return;
+    }
+    ui.vocabulary.status = None;
+    ui.vocabulary.import_chooser = Some(crate::desktop::file_dialog::open(
+        Dialog {
+            title: tr("Import vocabulary").into(),
+            target: Target::File(vec![
+                Filter {
+                    label: tr("CSV files").into(),
+                    extensions: &["csv"],
+                },
+                Filter {
+                    label: tr("Text files").into(),
+                    extensions: &["txt"],
+                },
+            ]),
+            directory: crate::app_paths::downloads_dir(),
+        },
+        wake(ui),
+    ));
+}
+
+/// Export…: the whole list as one CSV file.
+fn choose_export(ui: &mut Ui) {
+    if ui.vocabulary.export_chooser.is_some() {
+        return;
+    }
+    ui.vocabulary.status = None;
+    ui.vocabulary.export_chooser = Some(crate::desktop::file_dialog::open(
+        Dialog {
+            title: tr("Export vocabulary").into(),
+            target: Target::Save {
+                filters: vec![Filter {
+                    label: tr("CSV files").into(),
+                    extensions: &["csv"],
+                }],
+                file_name: "hex-vocabulary.csv".into(),
+            },
+            directory: crate::app_paths::downloads_dir(),
+        },
+        wake(ui),
+    ));
+}
+
+/// The file dialogs' answers, since the last call. True when one changed
+/// what the sheet shows or what settings hold.
+pub(super) fn poll(ui: &mut Ui) -> bool {
+    // A closed sheet or the lab off takes no answer: a dialog that finishes
+    // after either changes nothing.
+    if !ui.is_modal(Modal::Vocabulary) || !on(ui) {
+        ui.vocabulary.import_chooser = None;
+        ui.vocabulary.export_chooser = None;
+        if !on(ui) {
+            ui.vocabulary.status = None;
+        }
+        return false;
+    }
+    let mut changed = false;
+    if let Some(choice) = ui
+        .vocabulary
+        .import_chooser
+        .as_ref()
+        .and_then(Pending::poll)
+    {
+        ui.vocabulary.import_chooser = None;
+        import_chosen(ui, choice);
+        changed = true;
+    }
+    if let Some(choice) = ui
+        .vocabulary
+        .export_chooser
+        .as_ref()
+        .and_then(Pending::poll)
+    {
+        ui.vocabulary.export_chooser = None;
+        export_chosen(ui, choice);
+        changed = true;
+    }
+    changed
+}
+
+fn import_chosen(ui: &mut Ui, choice: Result<Option<PathBuf>, String>) {
+    let path = match choice {
+        Ok(Some(path)) => path,
+        Ok(None) => return,
+        Err(error) => {
+            fail(ui, tr_fill("Couldn't import that file: {}", &error));
+            return;
+        }
+    };
+    match apply_import(ui, &path) {
+        Ok(message) => {
+            ui.vocabulary.status = Some(Status {
+                message,
+                failed: false,
+            });
+        }
+        Err(error) => import_failed(ui, error),
+    }
+}
+
+/// Every import failure in the sheet's one wording, with the fixed reasons
+/// translated and the OS's own text left as it is.
+fn import_failed(ui: &mut Ui, error: csv::ImportError) {
+    use crate::dictation::vocabulary::csv::ImportError;
+    let message = match error {
+        ImportError::TooLarge => tr_fill(
+            "Couldn't import that file: {}",
+            tr("the file is larger than 1 MB"),
+        ),
+        ImportError::NotText => tr_fill(
+            "Couldn't import that file: {}",
+            tr("the file isn't UTF-8 text"),
+        ),
+        ImportError::UnclosedQuote => tr_fill(
+            "Couldn't import that file: {}",
+            tr("a quote is never closed"),
+        ),
+        ImportError::NotFile => tr_fill(
+            "Couldn't import that file: {}",
+            tr("it isn't a regular file"),
+        ),
+        ImportError::Io(error) => tr_fill("Couldn't import that file: {}", &error),
+        ImportError::NotSaved(error) => tr_fill("Couldn't save the vocabulary: {}", &error),
+    };
+    fail(ui, message);
+}
+
+/// Merges the file's terms into the sheet's rows, then saves through the
+/// same draft path typing uses. Returns the status line.
+fn apply_import(ui: &mut Ui, path: &Path) -> Result<String, csv::ImportError> {
+    let imported = csv::read(path)?;
+    if imported.is_empty() {
+        return Ok(tr("No terms found in that file").to_string());
+    }
+    let mut entries = ui.vocabulary.project();
+    let summary = csv::merge(&mut entries, &imported);
+    ui.vocabulary.reload(&entries);
+    if !ui.flush_drafts() {
+        return Err(csv::ImportError::NotSaved(
+            ui.error.clone().unwrap_or_default(),
+        ));
+    }
+    Ok(merge_status(summary))
+}
+
+/// "Added 12 terms", "Added 3 terms, updated 2, skipped 3", "Updated 2
+/// terms", or why nothing changed.
+fn merge_status(summary: MergeSummary) -> String {
+    let (added, updated, skipped) = (summary.added, summary.updated, summary.skipped);
+    if added == 0 && updated == 0 {
+        return if skipped == 0 {
+            tr("No new terms in that file").to_string()
+        } else {
+            tr_fill("No terms added; skipped {}", &skipped.to_string())
+        };
+    }
+    let (added_text, updated_text, skipped_text) =
+        (added.to_string(), updated.to_string(), skipped.to_string());
+    if skipped > 0 {
+        return match (added, updated) {
+            (0, 1) => tr_fill("Updated 1 term, skipped {}", &skipped_text),
+            (0, _) => tr_named(
+                "Updated {updated} terms, skipped {skipped}",
+                &[("updated", &updated_text), ("skipped", &skipped_text)],
+            ),
+            (1, 0) => tr_fill("Added 1 term, skipped {}", &skipped_text),
+            (1, _) => tr_named(
+                "Added 1 term, updated {updated}, skipped {skipped}",
+                &[("updated", &updated_text), ("skipped", &skipped_text)],
+            ),
+            (_, 0) => tr_named(
+                "Added {added} terms, skipped {skipped}",
+                &[("added", &added_text), ("skipped", &skipped_text)],
+            ),
+            (_, _) => tr_named(
+                "Added {added} terms, updated {updated}, skipped {skipped}",
+                &[
+                    ("added", &added_text),
+                    ("updated", &updated_text),
+                    ("skipped", &skipped_text),
+                ],
+            ),
+        };
+    }
+    match (added, updated) {
+        (1, 0) => tr("Added 1 term").to_string(),
+        (0, 1) => tr("Updated 1 term").to_string(),
+        (0, _) => tr_fill("Updated {} terms", &updated_text),
+        (1, _) => tr_named(
+            "Added 1 term, updated {updated}",
+            &[("updated", &updated_text)],
+        ),
+        (_, 0) => tr_fill("Added {} terms", &added_text),
+        (_, _) => tr_named(
+            "Added {added} terms, updated {updated}",
+            &[("added", &added_text), ("updated", &updated_text)],
+        ),
+    }
+}
+
+/// The file to write: the chosen path, or its `.csv` name when the person
+/// left the extension off and that name is free. A name that is just
+/// `.csv` is already a CSV file, so it is never doubled.
+fn export_path(chosen: &Path) -> PathBuf {
+    if chosen.extension().is_some()
+        || chosen
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case(".csv"))
+    {
+        return chosen.to_path_buf();
+    }
+    let with_extension = chosen.with_extension("csv");
+    if with_extension.exists() {
+        chosen.to_path_buf()
+    } else {
+        with_extension
+    }
+}
+
+fn export_chosen(ui: &mut Ui, choice: Result<Option<PathBuf>, String>) {
+    let path = match choice {
+        Ok(Some(path)) => path,
+        Ok(None) => return,
+        Err(error) => {
+            fail(ui, tr_fill("Couldn't export the vocabulary: {}", &error));
+            return;
+        }
+    };
+    let path = export_path(&path);
+    let entries = ui.vocabulary.project();
+    match crate::durable::write(&path, csv::render(&entries).as_bytes()) {
+        Ok(()) => {
+            let message = if entries.len() == 1 {
+                tr("Exported 1 term").to_string()
+            } else {
+                tr_fill("Exported {} terms", &entries.len().to_string())
+            };
+            ui.vocabulary.status = Some(Status {
+                message,
+                failed: false,
+            });
+        }
+        Err(error) => fail(
+            ui,
+            tr_fill("Couldn't export the vocabulary: {}", &error.to_string()),
+        ),
+    }
+}
+
+fn fail(ui: &mut Ui, message: String) {
+    ui.vocabulary.status = Some(Status {
+        message,
+        failed: true,
+    });
+}
+
 fn term_row(p: Paint, entry: &TermRow, added: bool) -> El {
     let id = entry.id;
     let term_row = row()
@@ -342,7 +655,8 @@ fn term_row(p: Paint, entry: &TermRow, added: bool) -> El {
         .center_y()
         .child(
             TextInput::new(&entry.term)
-                .placeholder(tr("Term (e.g. cappuccino)"))
+                .label(tr("Spell as"))
+                .placeholder(tr("e.g. cappuccino"))
                 .width(Some(TERM_WIDTH))
                 .on_edit(edit_access(move |ui: &mut Ui| {
                     ui.vocabulary.field(id, false)
@@ -352,7 +666,8 @@ fn term_row(p: Paint, entry: &TermRow, added: bool) -> El {
         )
         .child(
             TextInput::new(&entry.sounds_like)
-                .placeholder(tr("Sounds like (e.g. capuchin, cap a chino)"))
+                .label(tr("Misheard as"))
+                .placeholder(tr("e.g. capuchin, cap a chino"))
                 .width(None)
                 .on_edit(edit_access(move |ui: &mut Ui| {
                     ui.vocabulary.field(id, true)
@@ -374,207 +689,239 @@ fn term_row(p: Paint, entry: &TermRow, added: bool) -> El {
     }
 }
 
-pub(super) fn modal(ui: &Ui, p: Paint) -> Option<[El; 2]> {
-    if !ui.vocabulary.open {
-        return card::scene(ui, p);
+/// The two columns' names, over the fields they name. They stay while rows
+/// are filled in, when no placeholder is left to say which column is which.
+fn column_labels(p: Paint) -> El {
+    let label = |key: &str, copy: &str, color| text(copy).key(key).font(p.label()).color(color);
+    row()
+        .key("columns")
+        .pl(SIDE_ROOM)
+        .mb(LABEL_GAP)
+        .gap(8.0)
+        .child(label("term-label", tr("Spell as"), p.muted()).w(TERM_WIDTH))
+        .child(label("sounds-like-label", tr("Misheard as"), p.muted()))
+        .child(label("optional", tr("optional"), p.faint()))
+}
+
+pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
+    // VibeHex: Labs › Vocabulary text view shows the list as text instead.
+    if let Some(edit) = ui.vocabulary.text.as_ref() {
+        return text_modal(ui, p, edit);
     }
-    let c = &p.k.c;
-    let rows = col().key("terms").px(SIDE_ROOM).children(
-        ui.vocabulary
-            .rows
-            .iter()
-            .map(|entry| term_row(p, entry, ui.vocabulary.added == Some(entry.id))),
-    );
+    let rows = col()
+        .key("terms")
+        .pl(SIDE_ROOM)
+        .pr(METRICS.row_px)
+        .children(
+            ui.vocabulary
+                .rows
+                .iter()
+                .map(|entry| term_row(p, entry, ui.vocabulary.added == Some(entry.id))),
+        );
     let height = ui.vocabulary.rows.len() as f32 * ROW_HEIGHT + FADES.0 + FADES.1;
+    // The list reaches the panel's card edge on the right, so its scroll bar
+    // sits past the remove buttons instead of over them.
     let terms = col()
         .key("term-column")
-        .h(height.min(ROWS_HEIGHT))
-        .mx(-SIDE_ROOM)
-        .child(super::faded_body(p.k, "term-scroll", rows, FADES));
-    let editing = ui.vocabulary.text.as_ref();
-    let leading = match editing {
-        Some(_) => Vec::new(),
-        None => {
-            let mut buttons = vec![button(
-                p,
-                "add-term",
-                tr("Add term"),
-                ButtonKind::Secondary,
-                add_term,
-            )];
-            if ui.settings.labs.vocabulary_paste_list {
-                buttons.push(button(
-                    p,
-                    "text-view",
-                    tr("Text view"),
-                    ButtonKind::Secondary,
-                    |ui: &mut Ui, _| open_text(ui),
-                ));
-            }
-            buttons
-        }
-    };
-    let trailing = match editing {
-        Some(_) => vec![
-            button(
-                p,
-                "cancel-text",
-                tr("Cancel"),
-                ButtonKind::Secondary,
-                |ui: &mut Ui, _| ui.vocabulary.text = None,
-            ),
-            button(
-                p,
-                "save-text",
-                tr("Save"),
-                ButtonKind::Primary,
-                |ui: &mut Ui, _| save_text(ui),
-            ),
-        ],
-        None => vec![
-            button(
-                p,
-                "close-vocabulary",
-                tr("Done"),
-                ButtonKind::Secondary,
-                |ui: &mut Ui, _| close(ui),
-            )
-            .default_button(),
-        ],
-    };
-    let footer = row()
-        .key("footer")
-        .gap(12.0)
-        .center_y()
-        .children(leading)
-        .child(el().key("spacer").grow(1.0))
-        .children(trailing);
+        .shrink()
+        .min_h(0.0)
+        .pl(METRICS.row_px - SIDE_ROOM)
+        .child(column_labels(p))
+        .child(
+            col()
+                .key("term-list")
+                .h(height.min(ROWS_HEIGHT))
+                .shrink()
+                .min_h(0.0)
+                .child(super::faded_body(p.k, "term-scroll", rows, FADES)),
+        );
+    let mut footer = vec![button(
+        p,
+        "add-term",
+        tr("Add term"),
+        ButtonKind::Secondary,
+        add_term,
+    )];
+    // VibeHex: Labs › Vocabulary text view.
+    if ui.settings.labs.vocabulary_paste_list {
+        footer.push(button(
+            p,
+            "text-view",
+            tr("Text view"),
+            ButtonKind::Secondary,
+            |ui: &mut Ui, _| open_text(ui),
+        ));
+    }
+    // Labs › Vocabulary files: two more ways to fill the list, never main
+    // actions, so both stay Secondary.
+    if on(ui) {
+        footer.push(button(
+            p,
+            "import-vocabulary",
+            tr("Import…"),
+            ButtonKind::Secondary,
+            |ui: &mut Ui, _| choose_import(ui),
+        ));
+        footer.push(button(
+            p,
+            "export-vocabulary",
+            tr("Export…"),
+            ButtonKind::Secondary,
+            |ui: &mut Ui, _| choose_export(ui),
+        ));
+    }
+    footer.push(el().key("spacer").grow(1.0));
+    footer.push(
+        button(
+            p,
+            "close-vocabulary",
+            tr("Done"),
+            ButtonKind::Secondary,
+            |ui: &mut Ui, _| close(ui),
+        )
+        .default_button(),
+    );
+    let heading = heading(ui, p);
+    let mut body = vec![heading, terms];
+    if ui.vocabulary.clamped() {
+        body.push(note(
+            "limits",
+            tr("Up to 16 spellings per term are saved, and 64 characters per term or spelling."),
+            p.danger(),
+        ));
+    }
+    if on(ui)
+        && let Some(status) = &ui.vocabulary.status
+    {
+        body.push(note(
+            "file-status",
+            &status.message,
+            if status.failed { p.danger() } else { p.muted() },
+        ));
+    }
+    let panel = modal_panel(
+        p,
+        "vocabulary",
+        tr("Vocabulary"),
+        ModalWidth::Wide,
+        body,
+        footer,
+    );
+    modal_sheet(p, "vocabulary", panel, close)
+}
+
+/// VibeHex: the `vocabulary-card` scenes' card (Labs › Add to vocabulary
+/// from a selection) over the window's backdrop, while no sheet is open.
+pub(super) fn card_scene(ui: &Ui, p: Paint) -> Option<[El; 2]> {
+    card::scene(ui, p)
+}
+
+/// The sheet's description, and what the selected model reads of the list.
+fn heading(ui: &Ui, p: Paint) -> El {
     let mut heading = col()
         .key("heading")
+        .px(METRICS.row_px)
+        .mt(4.0 - MODAL.gap)
         .gap(4.0)
         .child(
-            text(tr("Vocabulary"))
-                .key("title")
-                .font(p.k.ty.body_medium)
-                .color(p.text()),
-        )
-        .child(
             text(tr(
-                "Transcription and rewriting spell them right, and search finds them when misheard",
+                "Names and words VibeHex should spell right. Phrases match only when said in full.",
             ))
             .key("description")
-            .font(DESCRIPTION)
+            .font(p.description())
             .color(p.muted())
             .wrap(),
-        )
-        .child(
-            text(tr("Terms with spaces match only when said in full"))
-                .key("phrases")
-                .font(DESCRIPTION)
-                .color(p.muted())
-                .wrap(),
         );
-    let biases = crate::transcription::models::definition(ui.settings.transcription.model)
-        .vocabulary_use()
-        == crate::transcription::models::VocabularyUse::Bias;
-    let unused = unused_note(ui).or_else(|| {
-        (biases && !ui.settings.labs.vocabulary_biasing).then(|| {
-            tr("Transcription uses these only with Labs › Vocabulary biasing on; rewriting and search always do")
-                .to_string()
-        })
-    });
-    let unused = unused.or_else(|| budget_note(ui));
+    let unused = unused_note(ui).or_else(|| budget_note(ui));
     if let Some(unused) = unused {
         heading = heading.child(
             text(unused)
                 .key("unused")
-                .font(DESCRIPTION)
+                .font(p.description())
                 .color(p.muted())
                 .wrap(),
         );
     }
-    let panel = col()
-        .key("vocabulary")
-        .role("dialog")
-        .label(tr("Vocabulary"));
-    let mut panel = match editing {
-        Some(_) => panel.w_full().max_w(TEXT_MODAL_WIDTH).h_full(),
-        None => panel.w(MODAL_WIDTH),
+    heading
+}
+
+/// VibeHex: Labs › Vocabulary text view's sheet: as wide as the window
+/// allows up to [`TEXT_MODAL_WIDTH`] and as tall as the window, with Cancel
+/// and Save. A press outside keeps it, so a stray click never throws away an
+/// edited list; only Save, Cancel, and Escape ([`dismiss`]) leave it.
+fn text_modal(ui: &Ui, p: Paint, edit: &TextEdit) -> [El; 2] {
+    let mut body = vec![heading(ui, p), text_field(p, edit)];
+    if parsed(&edit.text).1 {
+        body.push(note(
+            "limits",
+            tr("Up to 16 spellings per term are saved, and 64 characters per term or spelling."),
+            p.danger(),
+        ));
     }
-    .pt(PADDING)
-    .px(PADDING)
-    .pb(14.0)
-    .gap(12.0)
-    .radius(p.k.radius.xl)
-    .fill(c.bg_base)
-    .border(p.hair, c.border_weak)
-    // Presses inside the panel stay inside.
-    .on_press(|_: &mut Ui| {})
-    .child(heading)
-    .child(match editing {
-        Some(edit) => text_field(p, edit),
-        None => terms,
-    });
-    let clamped = match editing {
-        Some(edit) => parsed(&edit.text).1,
-        None => ui.vocabulary.clamped(),
-    };
-    if clamped {
-        panel = panel.child(
-            note(
-                "limits",
-                tr("Up to 16 spellings per term are saved, and 64 characters per term or spelling."),
-                p.danger(),
-            )
-            .mx(-super::controls::METRICS.row_px),
-        );
-    }
-    panel = panel.child(footer);
+    let footer = vec![
+        button(
+            p,
+            "cancel-text",
+            tr("Cancel"),
+            ButtonKind::Secondary,
+            |ui: &mut Ui, _| ui.vocabulary.text = None,
+        ),
+        button(
+            p,
+            "save-text",
+            tr("Save"),
+            ButtonKind::Primary,
+            |ui: &mut Ui, _| save_text(ui),
+        ),
+    ];
+    let mut panel = modal_panel(
+        p,
+        "vocabulary",
+        tr("Vocabulary"),
+        ModalWidth::Wide,
+        body,
+        footer,
+    )
+    .w_full()
+    .max_w(TEXT_MODAL_WIDTH)
+    .h_full();
     for shadow in &p.k.elevation.overlay {
         panel = panel.box_shadow(*shadow);
     }
     let layer = |key: &str| {
-        el().key(key)
+        col()
+            .key(key)
             .role("none")
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
     };
-    // A press outside Text view keeps it, so a stray click never throws
-    // away an edited list; only Save, Cancel, and Escape leave it.
-    let outside = editing.is_none();
-    let mut layer_el = layer("vocabulary-layer").center();
-    if !outside {
-        layer_el = layer_el.padding(TEXT_MODAL_MARGIN);
-    }
-    Some([
+    let springs = SpringPair::new(p.k.motion.overlay, p.k.motion.overlay);
+    [
         layer("vocabulary-scrim")
-            .fill(c.scrim)
-            .on_press(move |ui: &mut Ui| {
-                if outside {
-                    close(ui);
-                }
-            })
-            .transition(modal_scrim_transition(p)),
-        layer_el
-            .transition(modal_transition(p))
-            // Keys stay inside, Escape (or a press outside the rows) closes
-            // or leaves Text view, and focus returns to the row's button
-            // that opened it.
-            .child(panel.modal(outside, dismiss)),
-    ])
+            .fill(p.k.c.scrim)
+            .on_press(|_: &mut Ui| {})
+            .transition(Transition::opacity().springs(springs)),
+        layer("vocabulary-layer")
+            .padding(TEXT_MODAL_MARGIN)
+            .center()
+            .transition(Transition::scale(0.96).springs(springs))
+            .child(panel.modal(false, dismiss)),
+    ]
 }
 
-/// A few terms, one with spellings, with the sheet open.
+/// A few terms, some with spellings, with the sheet open.
 pub(super) fn fixture(ui: &mut Ui, filled: bool) {
     ui.settings.vocabulary = if filled {
         let mut entries = Vec::new();
         for (term, sounds_like) in [
-            ("cappuccino", "capuchin, cap a chino"),
+            ("Claude", "clawed"),
             ("OpenCode", "open code"),
-            ("Rune", "roon"),
+            ("Hex", ""),
+            ("Rune", ""),
+            ("cappuccino", "capuchin, cap a chino"),
+            ("Scrawl", ""),
             ("Parakeet", ""),
-            ("Dax", "Dex, Docs"),
         ] {
             let _ = vocabulary::add(
                 &mut entries,
@@ -640,6 +987,31 @@ fn text_list_fixture(ui: &mut Ui, list: &str) {
 mod tests {
     use super::*;
 
+    /// A temporary file for one import or export, removed when dropped.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let directory = std::env::temp_dir().join(format!(
+                "hex-vocabulary-sheet-{}-{name}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            Self(directory)
+        }
+
+        fn path(&self, name: &str) -> std::path::PathBuf {
+            self.0.join(name)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     fn ui() -> Ui {
         Ui::with(
             crate::app_settings::AppSettings::default(),
@@ -651,10 +1023,10 @@ mod tests {
     fn the_sheet_starts_empty_lists_with_a_row_and_saves_on_close() {
         let mut ui = ui();
         open(&mut ui);
-        assert!(ui.vocabulary.open);
+        assert!(ui.is_modal(Modal::Vocabulary));
         assert_eq!(ui.vocabulary.rows.len(), 1);
         close(&mut ui);
-        assert!(!ui.vocabulary.open);
+        assert!(!ui.is_modal(Modal::Vocabulary));
         assert!(ui.vocabulary.rows.is_empty());
         assert_eq!(summary(&ui), "None");
 
@@ -703,14 +1075,14 @@ mod tests {
         assert!(shown.focused);
         assert_eq!(
             shown.text,
-            "cappuccino | capuchin, cap a chino\nOpenCode | open code\nRune | roon\nParakeet\nDax | Dex, Docs\n"
+            "Claude | clawed\nOpenCode | open code\nHex\nRune\ncappuccino | capuchin, cap a chino\nScrawl\nParakeet\n"
         );
         ui.vocabulary.text = Some(TextEdit::new(
             "cappuccino | capuchin\nRune | roon, rune engine\nClaude Code | клод код\n\nclaude code | клот код\n",
         ));
         save_text(&mut ui);
         assert!(ui.vocabulary.text.is_none());
-        assert!(ui.vocabulary.open);
+        assert!(ui.is_modal(Modal::Vocabulary));
         let saved: Vec<(&str, Vec<&str>)> = ui
             .settings
             .vocabulary
@@ -744,14 +1116,17 @@ mod tests {
         open_text(&mut ui);
         ui.vocabulary.text = Some(TextEdit::new("only this"));
         dismiss(&mut ui);
-        assert!(ui.vocabulary.open, "Escape leaves Text view, not the sheet");
+        assert!(
+            ui.is_modal(Modal::Vocabulary),
+            "Escape leaves Text view, not the sheet"
+        );
         assert!(ui.vocabulary.text.is_none());
         assert_eq!(ui.settings.vocabulary, before);
 
         open_text(&mut ui);
         ui.vocabulary.text = Some(TextEdit::new("only this"));
         close(&mut ui);
-        assert!(!ui.vocabulary.open);
+        assert!(!ui.is_modal(Modal::Vocabulary));
         assert_eq!(ui.settings.vocabulary, before);
 
         // Without the Labs switch, Text view doesn't open.
@@ -772,6 +1147,55 @@ mod tests {
         save_text(&mut ui);
         assert!(ui.settings.vocabulary.is_empty());
         assert_eq!(summary(&ui), "None");
+    }
+
+    #[test]
+    fn reopening_the_sheet_focuses_no_field() {
+        let mut ui = ui();
+        open(&mut ui);
+        ui.vocabulary.rows[0].term.text = "pure win".into();
+        ui.vocabulary.rows[0].sounds_like.focused = true;
+        ui.vocabulary.rows[0].term.focused = false;
+        close(&mut ui);
+
+        open(&mut ui);
+        assert_eq!(ui.vocabulary.rows.len(), 1);
+        assert!(!ui.vocabulary.rows[0].term.focused);
+        assert!(!ui.vocabulary.rows[0].sounds_like.focused);
+    }
+
+    #[test]
+    fn adding_a_term_from_the_menu_opens_the_sheet_with_one_blank_row_last() {
+        let mut ui = ui();
+        ui.settings.vocabulary = vec![VocabularyEntry {
+            term: "Rune".into(),
+            sounds_like: vec!["roon".into()],
+        }];
+        ui.vocabulary = VocabularyEditor::new(&ui.settings.vocabulary);
+        open_new_term(&mut ui, &mut Tx::default());
+        assert!(ui.is_modal(Modal::Vocabulary));
+        assert_eq!(terms(&ui), ["Rune", ""]);
+        let last = ui.vocabulary.rows.last().unwrap();
+        assert_eq!(ui.vocabulary.added, Some(last.id));
+        assert!(last.term.focused);
+        assert!(!last.sounds_like.focused);
+
+        // Nothing was typed, so Done saves only the term already listed.
+        close(&mut ui);
+        assert_eq!(ui.settings.vocabulary, ui.vocabulary.project());
+        assert_eq!(ui.settings.vocabulary.len(), 1);
+        assert_eq!(ui.settings.vocabulary[0].term, "Rune");
+    }
+
+    #[test]
+    fn adding_a_term_to_an_empty_list_opens_the_one_blank_row_it_made() {
+        let mut ui = ui();
+        open_new_term(&mut ui, &mut Tx::default());
+        assert!(ui.is_modal(Modal::Vocabulary));
+        assert_eq!(ui.vocabulary.rows.len(), 1);
+        assert!(ui.vocabulary.rows[0].term.focused);
+        // The row the sheet opens with never animates in.
+        assert_eq!(ui.vocabulary.added, None);
     }
 
     #[test]
@@ -917,16 +1341,167 @@ mod tests {
         );
         ui.settings.transcription.model = TranscriptionModelId::ParakeetV3;
         assert_eq!(budget_note(&ui), None);
-        for n in 52..70 {
+        for n in 52..140 {
             ui.vocabulary
                 .push(TextEdit::new(format!("Extra {n}")), TextEdit::default());
         }
         assert_eq!(
             budget_note(&ui).unwrap(),
-            "This model reads the first 64 of 70 terms"
+            "This model reads the first 128 of 140 terms"
         );
         ui.settings.transcription.model = TranscriptionModelId::SenseVoiceSmall;
         assert!(unused_note(&ui).is_some());
+    }
+
+    #[test]
+    fn an_import_merges_into_the_sheet_and_saves() {
+        let mut ui = ui();
+        open(&mut ui);
+        // Typed but not yet saved: the import merges into the draft too.
+        ui.vocabulary.rows[0].term = TextEdit::new("Rune");
+        let scratch = Scratch::new("import");
+        let path = scratch.path("terms.csv");
+        std::fs::write(
+            &path,
+            "Term (required),Sounds like\nRune,roon\n\"open code\",\n\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            apply_import(&mut ui, &path).unwrap(),
+            "Added 1 term, updated 1"
+        );
+        assert_eq!(
+            ui.settings.vocabulary,
+            [
+                VocabularyEntry {
+                    term: "Rune".into(),
+                    sounds_like: vec!["roon".into()],
+                },
+                VocabularyEntry {
+                    term: "open code".into(),
+                    sounds_like: Vec::new(),
+                },
+            ]
+        );
+        assert_eq!(terms(&ui), ["Rune", "open code"]);
+        assert_eq!(summary(&ui), "2 terms");
+    }
+
+    #[test]
+    fn an_import_with_no_terms_says_so_and_changes_nothing() {
+        let mut ui = ui();
+        let scratch = Scratch::new("empty");
+        let path = scratch.path("empty.csv");
+        std::fs::write(&path, "Term (required),Sounds like\n\n,\n").unwrap();
+        assert_eq!(
+            apply_import(&mut ui, &path).unwrap(),
+            "No terms found in that file"
+        );
+        assert!(ui.settings.vocabulary.is_empty());
+
+        std::fs::write(&path, "Term (required),Sounds like\nRune,roon\n").unwrap();
+        ui.settings.vocabulary = vec![VocabularyEntry {
+            term: "Rune".into(),
+            sounds_like: vec!["roon".into()],
+        }];
+        ui.vocabulary.reload(&ui.settings.vocabulary);
+        assert_eq!(
+            apply_import(&mut ui, &path).unwrap(),
+            "No new terms in that file"
+        );
+
+        // A new spelling for a term already listed is an update, not nothing.
+        std::fs::write(&path, "Term (required),Sounds like\nRune,\"roon, ruin\"\n").unwrap();
+        assert_eq!(apply_import(&mut ui, &path).unwrap(), "Updated 1 term");
+        assert_eq!(ui.settings.vocabulary[0].sounds_like, ["roon", "ruin"]);
+    }
+
+    #[test]
+    fn an_unreadable_import_reports_why() {
+        let scratch = Scratch::new("missing");
+        let error = csv::read(&scratch.path("missing.csv")).unwrap_err();
+        assert!(
+            matches!(&error, csv::ImportError::Io(text) if !text.is_empty()),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn an_export_writes_the_sheet_and_appends_csv() {
+        let mut ui = ui();
+        ui.vocabulary = VocabularyEditor::new(&[
+            VocabularyEntry {
+                term: "Rune".into(),
+                sounds_like: vec!["roon".into(), "ruin".into()],
+            },
+            VocabularyEntry {
+                term: "Dax, Inc.".into(),
+                sounds_like: Vec::new(),
+            },
+        ]);
+        let scratch = Scratch::new("export");
+        let path = scratch.path("hex-vocabulary");
+        export_chosen(&mut ui, Ok(Some(path.clone())));
+        assert_eq!(
+            ui.vocabulary.status.as_ref().unwrap().message,
+            "Exported 2 terms"
+        );
+        let written = scratch.path("hex-vocabulary.csv");
+        assert_eq!(
+            std::fs::read_to_string(&written).unwrap(),
+            format!("{}\nRune,\"roon, ruin\",,\n\"Dax, Inc.\",,,\n", csv::HEADER)
+        );
+        assert!(!ui.vocabulary.status.as_ref().unwrap().failed);
+    }
+
+    #[test]
+    fn an_export_keeps_a_taken_csv_name_and_a_dot_csv_file() {
+        let scratch = Scratch::new("export-names");
+        let path = scratch.path("terms");
+
+        // Free: the .csv name is added.
+        assert_eq!(export_path(&path), scratch.path("terms.csv"));
+        // Taken: the chosen name is written exactly.
+        std::fs::write(scratch.path("terms.csv"), "taken").unwrap();
+        assert_eq!(export_path(&path), path);
+        // Any extension is kept as chosen.
+        assert_eq!(
+            export_path(&scratch.path("terms.txt")),
+            scratch.path("terms.txt")
+        );
+        assert_eq!(
+            export_path(&scratch.path("terms.csv")),
+            scratch.path("terms.csv")
+        );
+        // A file named just ".csv" is already a CSV file.
+        assert_eq!(export_path(&scratch.path(".csv")), scratch.path(".csv"));
+    }
+
+    #[test]
+    fn the_import_status_names_what_changed() {
+        let status = |added, updated, skipped| {
+            merge_status(MergeSummary {
+                added,
+                updated,
+                skipped,
+            })
+        };
+        assert_eq!(status(12, 0, 3), "Added 12 terms, skipped 3");
+        assert_eq!(status(1, 0, 3), "Added 1 term, skipped 3");
+        assert_eq!(status(12, 0, 0), "Added 12 terms");
+        assert_eq!(status(1, 0, 0), "Added 1 term");
+        assert_eq!(status(0, 1, 0), "Updated 1 term");
+        assert_eq!(status(0, 2, 0), "Updated 2 terms");
+        assert_eq!(status(3, 2, 0), "Added 3 terms, updated 2");
+        assert_eq!(status(1, 2, 0), "Added 1 term, updated 2");
+        assert_eq!(status(0, 2, 1), "Updated 2 terms, skipped 1");
+        assert_eq!(status(0, 1, 1), "Updated 1 term, skipped 1");
+        assert_eq!(status(1, 2, 1), "Added 1 term, updated 2, skipped 1");
+        assert_eq!(status(3, 2, 1), "Added 3 terms, updated 2, skipped 1");
+        assert_eq!(status(3, 0, 1), "Added 3 terms, skipped 1");
+        assert_eq!(status(0, 0, 2), "No terms added; skipped 2");
+        assert_eq!(status(0, 0, 0), "No new terms in that file");
     }
 
     #[test]

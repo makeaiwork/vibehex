@@ -84,8 +84,9 @@ fn streamed(drafts: &Drafts, kind: DraftKind, before: &str) -> Streamed {
 #[derive(Clone, Debug)]
 pub enum Engine {
     Server(Server),
-    /// OpenCode with this mode's model.
-    OpenCode(DictationMode),
+    /// OpenCode with this mode's model (boxed: a mode is far larger than a
+    /// server).
+    OpenCode(Box<DictationMode>),
 }
 
 impl Engine {
@@ -125,7 +126,7 @@ impl Engine {
         };
         match chosen {
             Some(server) => Self::Server(server),
-            None => Self::OpenCode(mode.clone()),
+            None => Self::OpenCode(Box::new(mode.clone())),
         }
     }
 

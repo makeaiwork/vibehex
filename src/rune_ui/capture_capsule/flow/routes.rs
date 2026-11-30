@@ -1,37 +1,6 @@
 //! In-place routing updates preserve a search, its selection and user actions.
 use super::*;
 
-fn pending_name(route: &Route) -> Option<String> {
-    match route {
-        Route::Rule { to, .. } => Some(to.name.clone()),
-        Route::ResolvingRule { name } => Some(name.clone()),
-        _ => None,
-    }
-}
-
-pub(super) fn undoable(phase: &Phase, now: f64) -> Option<Action> {
-    if let Phase::Routed(r) = phase
-        && !r.delivered
-        && !r.sending
-        && !r.taken_back
-        && let Some(to) = pending_name(&r.route)
-    {
-        return Some(Action::Undo { to });
-    }
-    // A rule's send that went is past Undo; a pick's can still be taken
-    // back for its window.
-    let (to, at) = match phase {
-        Phase::Sent(Sent {
-            to,
-            at,
-            undoable: true,
-            ..
-        }) => (to, *at),
-        _ => return None,
-    };
-    (now - at < undo_s()).then(|| Action::Undo { to: to.clone() })
-}
-
 pub(super) fn sent_to(to: &str) -> String {
     tr_fill("Sent to {}", &short(to))
 }
@@ -49,8 +18,17 @@ pub(super) fn short(name: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-pub(super) fn refine(mut routed: Routed, route: Route, _now: f64, suggest: bool) -> Routed {
+pub(super) fn refine(
+    mut routed: Routed,
+    route: Route,
+    _now: f64,
+    suggest: bool,
+    arrows: Option<Open>,
+) -> Routed {
     let resolving = matches!(routed.route, Route::ResolvingRule { .. });
+    // Sessions to arrow through arrive for the first time: a list that was
+    // folded, or one already showing, is left as it is.
+    let listless = sections(&routed.route) == (&[][..], &[][..]);
     let selected = routed.open.as_ref().and_then(|open| {
         list(&routed.route, open)
             .rows
@@ -60,6 +38,14 @@ pub(super) fn refine(mut routed: Routed, route: Route, _now: f64, suggest: bool)
     routed.route = keep_rows(&routed.route, route);
     if resolving && suggest && matches!(routed.route, Route::Guess { .. }) {
         routed.open = Some(Open::suggesting());
+    }
+    if listless
+        && routed.open.is_none()
+        && !routed.sending
+        && !routed.delivered
+        && let Some(open) = arrows
+    {
+        routed.open = Some(open);
     }
     if let Some(open) = &mut routed.open {
         let rows = list(&routed.route, open).rows;
@@ -106,11 +92,12 @@ fn keep_rows(shown: &Route, next: Route) -> Route {
     }
     recent.extend(added);
     match next {
-        Route::Rule { to, site, .. } => Route::Rule {
+        Route::Rule { to, site, by, .. } => Route::Rule {
             to,
             suggested,
             recent,
             site,
+            by,
         },
         Route::Guess { site, .. } => Route::Guess {
             suggested,
@@ -201,6 +188,7 @@ mod tests {
             )),
             0.0,
         );
+        flow.input(Input::OpenList, 0.1);
         let shown = sessions(&flow);
         assert_eq!(shown, ["ses_board", "ses_home", "ses_hex"]);
         flow.point(1, true);
@@ -231,10 +219,9 @@ mod tests {
             "rows keep their place and take their new reason; a new one comes last"
         );
         let shown = sessions(&flow);
-        flow.input(Input::OpenList, 0.5);
-        assert_eq!(sessions(&flow), shown, "the search opens on the same rows");
-        flow.input(Input::Escape, 0.6);
-        assert_eq!(sessions(&flow), shown, "and goes back to them");
+        flow.input(Input::Escape, 0.5);
+        flow.input(Input::OpenList, 0.6);
+        assert_eq!(sessions(&flow), shown, "reopening keeps the same rows");
         flow.input(
             Input::Refined(guess_of(
                 vec![Dest::new("Rune", "mentioned").session("ses_rune")],
@@ -270,8 +257,8 @@ mod tests {
             0.0,
         );
         assert_eq!(
-            flow.undoable(10.0),
-            Some(Action::Undo { to: "board".into() })
+            flow.clone().input(Input::Undo, 10.0),
+            [Action::Undo { to: "board".into() }]
         );
         flow.input(
             Input::Refined(Route::Rule {
@@ -279,6 +266,7 @@ mod tests {
                 suggested: Vec::new(),
                 recent: Vec::new(),
                 site: None,
+                by: AutoSendBy::Rule,
             }),
             2.0,
         );

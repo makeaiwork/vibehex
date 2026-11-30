@@ -206,7 +206,8 @@ fn words() -> &'static Words {
 #[cfg(target_os = "macos")]
 pub(crate) fn terms(window: &WindowText, known: &[String]) -> Vec<String> {
     let (content, labels) = window.split();
-    let application = crate::dictation::context::frontmost_other_application();
+    let application =
+        crate::dictation::context::frontmost_other_application().map(|(name, _)| name);
     rank_near(
         &window.nearest(),
         &content,

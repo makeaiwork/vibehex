@@ -344,10 +344,12 @@ fn questions_menu(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
 }
 
 /// The prompts' language and why, and the speech model's name.
-fn language(ui: &Ui) -> (&'static str, Basis, &'static str) {
+fn language(ui: &Ui) -> (&'static str, Basis, String) {
     let selection = &ui.settings.transcription;
     let (language, basis) = prompt_defaults::prompt_language(selection);
-    let model = crate::transcription::models::definition(selection.model).name;
+    let model = crate::transcription::models::definition(selection.model)
+        .name
+        .to_string();
     (language, basis, model)
 }
 
@@ -357,7 +359,7 @@ fn prompt_row(ui: &Ui, p: Paint) -> El {
     let description = match basis {
         Basis::SpeechModel => tr_named(
             "What the notes cover and in what order. Default for {language}, the language of your speech model {model}",
-            &[("language", name), ("model", model)],
+            &[("language", name), ("model", &model)],
         ),
         Basis::Interface => tr_named(
             "What the notes cover and in what order. Default for {language}, the app's language",
@@ -412,11 +414,11 @@ pub(super) fn prompt_page(ui: &Ui, p: Paint, edit: &TextEdit) -> El {
     let note = match basis {
         Basis::SpeechModel => tr_fill(
             "The language of your speech model, {}. Pick another model or language and the prompts switch to that language's defaults",
-            model,
+            &model,
         ),
         Basis::Interface => tr_fill(
             "Your speech model, {}, isn't set to one language VibeHex writes prompts in, so they follow the app's language",
-            model,
+            &model,
         ),
     };
     let back = Button::new(format!("‹ {}", tr("Settings")))

@@ -717,7 +717,7 @@ mod tests {
     fn a_fold_kept_off_the_web_says_so() {
         use crate::assistant::agent::trace::Did;
         let trace = [Did::Settings {
-            keys: vec!["labs.meetings".into()],
+            keys: vec!["meetings.enabled".into()],
         }];
         let mut turn = Turn {
             trace: trace.to_vec(),

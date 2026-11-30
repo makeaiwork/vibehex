@@ -152,6 +152,9 @@ pub enum Source {
     Title,
     /// Words that were said.
     Speech,
+    /// Where the last capture of the same site, terminal folder or app was sent by hand (Hex's
+    /// Labs › Suggest the last session). Weighed, never obeyed: a suggestion on its own.
+    LastPick,
 }
 
 impl Source {
@@ -182,6 +185,7 @@ impl Source {
             Self::App => "app",
             Self::Title => "title",
             Self::Speech => "speech",
+            Self::LastPick => "last-pick",
         }
     }
 
@@ -196,6 +200,7 @@ impl Source {
             | Self::Page
             | Self::Port
             | Self::Publisher => 95,
+            Self::LastPick => 80,
             Self::Terminal => 70,
             Self::Viewed => 60,
             Self::App => 50,
@@ -612,8 +617,11 @@ fn newest_in(candidates: &[Candidate], folder: &Folder) -> Option<Candidate> {
         .cloned()
 }
 
+/// The home folder or a filesystem root: `/` on macOS and Linux, or `/` or a
+/// drive's root (`C:\`) on Windows. A root is a path with no parent.
 pub(crate) fn is_home_or_root(path: &Path) -> bool {
-    path == Path::new("/") || crate::user_dirs::home_dir().is_some_and(|home| path == home)
+    (path.has_root() && path.parent().is_none())
+        || crate::user_dirs::home_dir().is_some_and(|home| path == home)
 }
 
 fn in_project(candidate: &Candidate, folder: &Folder) -> bool {

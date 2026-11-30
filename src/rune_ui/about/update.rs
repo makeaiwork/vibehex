@@ -1,7 +1,7 @@
 //! About's version and updates: the version (a local or test build marks
 //! itself beside it), then Check for updates with how the person's check
 //! went, or an update to take, or why this copy doesn't update itself, and
-//! under them this build's release notes (Labs › Release notes link).
+//! under them this build's release notes.
 //!
 //! The sidebar shows only an update to take (`sidebar_update`); the menu
 //! bar's Check for Updates opens this pane to say how it went (#1120).
@@ -20,13 +20,21 @@ use crate::desktop::i18n::{tr, tr_fill};
 #[derive(Clone, Copy, PartialEq)]
 pub(in super::super) enum BuildKind {
     Release,
-    Local,
+    /// A build from a checkout: its version and commit, as upstream's shape
+    /// has it, so a scene can pin both.
+    Local {
+        version: &'static str,
+        commit: Option<&'static str>,
+    },
     Test,
 }
 
 fn build_kind() -> BuildKind {
     if crate::app_paths::is_local_build() {
-        BuildKind::Local
+        BuildKind::Local {
+            version: crate::VERSION,
+            commit: option_env!("HEX_COMMIT"),
+        }
     } else if option_env!("HEX_TEST_BUILD") == Some("1") {
         BuildKind::Test
     } else {
@@ -41,10 +49,16 @@ fn kind(ui: &Ui) -> BuildKind {
 
 /// The version; a local or test build's with its commit: main moves past a
 /// release without changing the version.
-fn version_words() -> String {
+fn version_words(kind: BuildKind) -> String {
     // Goldens render a fixed version: a local build's names its commit.
-    let version = if cfg!(test) { "0.0.0" } else { crate::VERSION };
-    match option_env!("HEX_COMMIT") {
+    let (version, commit) = match kind {
+        BuildKind::Local { version, commit } => (version, commit),
+        _ => (
+            if cfg!(test) { "0.0.0" } else { crate::VERSION },
+            option_env!("HEX_COMMIT"),
+        ),
+    };
+    match commit {
         Some(commit) => tr_fill("Version {}", &format!("{version} ({commit})")),
         None => tr_fill("Version {}", version),
     }
@@ -53,13 +67,13 @@ fn version_words() -> String {
 /// The version, and beside it a local or test build's mark: an outline pill
 /// with a dot, in muted theme tokens.
 pub(super) fn version(ui: &Ui, p: Paint) -> El {
-    let version = text(version_words())
+    let version = text(version_words(kind(ui)))
         .key("version")
         .font(DESCRIPTION)
         .color(p.muted());
     let badge = match kind(ui) {
         BuildKind::Release => return version,
-        BuildKind::Local => tr("Local"),
+        BuildKind::Local { .. } => tr("Local"),
         BuildKind::Test => tr("Test"),
     };
     let c = &p.k.c;
@@ -159,7 +173,9 @@ pub(super) fn control(ui: &Ui, p: Paint) -> Option<El> {
         }
         S::Managed => quiet(tr("Managed by your organization")),
         S::Downloading => quiet(tr("Downloading update")),
-        S::SourceBuild if kind(ui) == BuildKind::Local => quiet(tr("Local build, updates off")),
+        S::SourceBuild if matches!(kind(ui), BuildKind::Local { .. }) => {
+            quiet(tr("Local build, updates off"))
+        }
         S::SourceBuild => quiet(tr("Updated from your source checkout")),
         S::PackageManager => quiet(tr("Updated by your package manager")),
         // The command that updates it, as the package manager has it.
@@ -168,12 +184,9 @@ pub(super) fn control(ui: &Ui, p: Paint) -> Option<El> {
     }
 }
 
-/// This build's release notes, under the update check while Labs › Release
-/// notes link is on. Unlike What's new, it needs no staged update.
+/// This build's release notes, under the update check (the link left Labs
+/// upstream). Unlike What's new, it needs no staged update.
 pub(super) fn release_notes(ui: &Ui, p: Paint) -> Option<El> {
-    if !crate::labs::Feature::ReleaseNotesLink.on(&ui.settings) {
-        return None;
-    }
     // A source or test build has no published notes for its code.
     if kind(ui) != BuildKind::Release {
         return None;

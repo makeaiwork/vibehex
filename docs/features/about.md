@@ -30,7 +30,8 @@ About                                           // rune_ui::about
 │            │   organization, Downloading update, Local build, updates off,
 │            │   Updated from your source checkout, Updated by your package
 │            │   manager, or the package manager's command
-│            └── Release notes (Labs › Release notes link, a release build)
+│            └── Release notes (a release build; Hex's Release notes link
+│                left Labs in Hex 3.5, so About always shows it)
 ├── Fork     "VibeHex is a fork of Hex, the open-source dictation app…",
 │            "If VibeHex is useful to you, a star on GitHub helps others
 │            find it.", then Source code github.com/makeaiwork/vibehex with
@@ -44,7 +45,9 @@ About                                           // rune_ui::about
 Each link opens in its app through `opencode_catalog::open_url`; a failure
 shows as the window's error. Fixtures and tests open nothing. Check for
 Updates in the macOS menu bar or app menu opens the window on About
-(`Destination::About`), which then says how the check went (#1120).
+(`Destination::About`), which then says how the check went (#1120). A staged
+update's sheet, its notes and VibeHex's own update folder are in
+[vibehex.md](vibehex.md#updates).
 
 The app is called VibeHex wherever the user reads its name. One constant
 holds it, `app_paths::PRODUCT_NAME` (`brand::NAME` in the window), for the
@@ -62,7 +65,7 @@ VibeHex                                         // app_paths::PRODUCT_NAME
 │                 (VibeHex Dictation, …: recording, …), Show VibeHex,
 │                 Enable / Disable VibeHex, Quit VibeHex
 ├── Sidebar       Quit VibeHex (Windows, Linux)
-└── Sentences     every translated window string, in all nine languages:
+└── Sentences     every translated window string, in every interface language:
                   desktop/i18n/vibehex/naming.rs holds Hex's strings said
                   with VibeHex's name, keyed by the new English text; Hex's
                   own rows stay in its tables, unused, for the next merge.
@@ -99,7 +102,7 @@ the kept names and strings are that file's `KEPT_NAMES` and `KEPT_STRINGS`.
 Checks: `labs::feedback_mailto_names_the_version_in_the_subject` (the mailto link, shared with Labs › Send feedback); scenes `about`
 and `about-up-to-date` and their light and dark goldens;
 `an_asked_update_check_says_how_it_went`,
-`release_notes_link_shows_only_with_its_lab`,
+`about_shows_release_notes_for_every_published_build`,
 `the_sidebar_bottom_mirrors_the_logo`,
 `an_update_is_a_secondary_button_with_a_dot_and_its_own_label`; `the_menu_reads_meeting_then_actions_then_the_app`
 (the status item's rows, macOS) and `tray_menu_ids_round_trip_and_show_the_state`

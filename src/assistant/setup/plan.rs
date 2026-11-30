@@ -736,7 +736,7 @@ fn candidate_items(
 pub fn app_names() -> Vec<String> {
     let mut names: Vec<String> = models::MODELS
         .iter()
-        .map(|model| model.name.to_owned())
+        .map(|model| model.name.to_string())
         .collect();
     names.extend(
         [

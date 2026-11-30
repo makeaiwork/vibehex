@@ -1,4 +1,4 @@
-//! Labs › Screen vocabulary: the uncommon names and terms visible in the
+//! Labs › Words on screen: the uncommon names and terms visible in the
 //! focused window, as temporary vocabulary for one dictation.
 //!
 //! The macOS reader that collects the window's text lives in
@@ -10,9 +10,8 @@
 //! interface labels made of ordinary words out.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 #[cfg(target_os = "macos")]
 use std::thread;
 
@@ -119,15 +118,21 @@ fn candidates(text: &str, known: &[String]) -> Vec<Candidate> {
 }
 
 /// The accessible text of the focused window of the application in front,
-/// when Labs › Screen vocabulary is on. Never Hex's own window. Only the
+/// when Labs › Words on screen is on. Never Hex's own window. Only the
 /// number of terms and the read time are logged, never the text or a term.
 #[cfg(target_os = "macos")]
 pub(crate) fn from_focused_window() -> Option<Vec<String>> {
     let started = std::time::Instant::now();
+    let entries = crate::dictation::vocabulary::entries();
     let terms = crate::dictation::context::frontmost_pid()
         .and_then(crate::accessibility::focused_window_text)
-        // VibeHex: interface labels made of ordinary words are not names.
-        .map(|window| labels::terms(&window, &crate::dictation::vocabulary::terms()))
+        // VibeHex: interface labels made of ordinary words are not names;
+        // upstream's short saved terms still join (`with_short_saved`).
+        .map(|window| {
+            with_short_saved(&window.text, &entries, |known| {
+                labels::terms(&window, known)
+            })
+        })
         .unwrap_or_default();
     tracing::debug!(
         terms = terms.len(),
@@ -137,10 +142,102 @@ pub(crate) fn from_focused_window() -> Option<Vec<String>> {
     (!terms.is_empty()).then_some(terms)
 }
 
+/// Extracts screen terms for a capture, keeping MAX_TERMS slots for terms not
+/// already fully biased by entries, while also recording any 3-4 letter saved
+/// term (without explicit sounds_like) that appears verbatim in the window so
+/// Parakeet knows the active screen corroborates it. VibeHex: the macOS
+/// reader ranks with `labels::terms` inside [`with_short_saved`] instead.
+#[cfg(test)]
+pub(crate) fn extract_for_entries(
+    text: &str,
+    entries: &[crate::dictation::vocabulary::VocabularyEntry],
+) -> Vec<String> {
+    with_short_saved(text, entries, |known| extract(text, known))
+}
+
+/// [`extract_for_entries`] around any ranking of `text` (VibeHex: the
+/// fork's `labels::terms` ranks a read window): `rank` gets the saved terms
+/// to leave out, and each 3-4 letter saved term with no "sounds like" that
+/// `text` shows is added after its terms.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+pub(crate) fn with_short_saved(
+    text: &str,
+    entries: &[crate::dictation::vocabulary::VocabularyEntry],
+    rank: impl FnOnce(&[String]) -> Vec<String>,
+) -> Vec<String> {
+    let mut known = Vec::with_capacity(entries.len());
+    let mut short_saved: HashMap<String, String> = HashMap::new();
+    for entry in entries {
+        let letters = entry.term.chars().filter(|ch| ch.is_alphabetic()).count();
+        if (3..=4).contains(&letters) && entry.sounds_like.is_empty() {
+            short_saved
+                .entry(entry.term.to_lowercase())
+                .or_insert_with(|| entry.term.clone());
+        } else {
+            known.push(entry.term.clone());
+        }
+    }
+    let mut out = rank(&known);
+    if !short_saved.is_empty() {
+        for token in tokens(text) {
+            let key = token.text.to_lowercase();
+            if let Some(canonical) = short_saved.remove(&key)
+                && !out
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&canonical))
+            {
+                out.push(canonical);
+            }
+        }
+    }
+    out
+}
+
 struct Candidate {
     term: String,
     count: usize,
     first: usize,
+}
+
+/// The recording capture's terms, as soon as its read finds them, for work
+/// that runs before the capture finishes: a long dictation's pause chunks are
+/// decoded with them (`transcription::engine::PauseChunks`). Each read and
+/// each cancel starts a new generation, so a read that lands late never
+/// reaches the next capture.
+static LIVE: Mutex<Live> = Mutex::new(Live {
+    generation: 0,
+    terms: Vec::new(),
+});
+
+struct Live {
+    generation: u64,
+    terms: Vec<String>,
+}
+
+fn live_slot() -> std::sync::MutexGuard<'static, Live> {
+    LIVE.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// Starts a new generation with no terms, and returns it.
+fn renew() -> u64 {
+    let mut live = live_slot();
+    live.generation += 1;
+    live.terms.clear();
+    live.generation
+}
+
+/// Sets the terms for `generation`, unless a cancel or a newer read
+/// started since.
+fn publish(generation: u64, terms: &[String]) {
+    let mut live = live_slot();
+    if live.generation == generation {
+        live.terms = terms.to_vec();
+    }
+}
+
+/// The recording capture's terms so far: none until its read finishes.
+pub(crate) fn live() -> Vec<String> {
+    live_slot().terms.clone()
 }
 
 /// One capture's screen vocabulary read: at most one waiting result and at
@@ -166,7 +263,7 @@ impl ScreenVocabulary {
             crate::dictation::vocabulary::uses_terms(),
             crate::labs::screen_vocabulary_cleanup(),
         );
-        let Some(sender) = self.begin(pending, reading) else {
+        let Some((sender, generation)) = self.begin(pending, reading) else {
             return;
         };
         let running = self.running.clone();
@@ -182,6 +279,7 @@ impl ScreenVocabulary {
                 }
                 let _done = Done(running);
                 if let Some(terms) = from_focused_window() {
+                    publish(generation, &terms);
                     let _ = sender.send(terms);
                 }
             });
@@ -195,13 +293,13 @@ impl ScreenVocabulary {
     /// Claims the one read slot. `pending` is the capture's state and
     /// `reading` the lab and model gate; a read already waiting or a reader
     /// still running keeps this one from starting.
-    fn begin(&mut self, pending: bool, reading: bool) -> Option<mpsc::Sender<Vec<String>>> {
+    fn begin(&mut self, pending: bool, reading: bool) -> Option<(mpsc::Sender<Vec<String>>, u64)> {
         if !pending || !reading || self.read.is_some() || self.running.load(Ordering::Acquire) {
             return None;
         }
         let (sender, read) = mpsc::channel();
         self.read = Some(read);
-        Some(sender)
+        Some((sender, renew()))
     }
 
     /// VibeHex: whether this capture's read started, for History.
@@ -221,15 +319,17 @@ impl ScreenVocabulary {
     /// read is discarded instead of reaching another dictation.
     pub(crate) fn cancel(&mut self) {
         self.read = None;
+        renew();
     }
 
     /// A read that answers at once, for the sequence tests.
     #[cfg(test)]
     fn read_now(&mut self, pending: bool, reading: bool, terms: &[&str]) -> bool {
-        let Some(sender) = self.begin(pending, reading) else {
+        let Some((sender, generation)) = self.begin(pending, reading) else {
             return false;
         };
-        let terms = terms.iter().map(|term| (*term).to_string()).collect();
+        let terms: Vec<String> = terms.iter().map(|term| (*term).to_string()).collect();
+        publish(generation, &terms);
         sender.send(terms).expect("the read's receiver is held");
         true
     }
@@ -259,19 +359,44 @@ struct Token<'a> {
     negation: bool,
 }
 
-/// The words in `text`, keeping `.`, `-`, and `_` inside a word such as
-/// `Node.js`, `gpt-4o`, or `my_variable`, and trimming them at its edges.
+/// The words in `text`, keeping `.`, `-`, and `_` inside a Latin/digit word
+/// such as `Node.js`, `gpt-4o`, or `my_variable`, trimming them at its edges,
+/// and splitting on transitions between East Asian (CJK) and Latin scripts so
+/// technical identifiers inside Chinese UI text are extracted cleanly.
 fn tokens(text: &str) -> Vec<Token<'_>> {
+    use crate::transcription::cjk_spacing::is_cjk_script;
     let mut tokens = Vec::new();
     let mut begin = None;
+    let mut in_cjk = None;
     for (index, character) in text.char_indices() {
-        if is_word_char(character) {
-            begin.get_or_insert(index);
+        if character.is_alphanumeric() {
+            let curr_cjk = is_cjk_script(character);
+            if let (Some(start), Some(was_cjk)) = (begin, in_cjk)
+                && was_cjk != curr_cjk
+            {
+                push_token(&mut tokens, text, start, index);
+                begin = Some(index);
+            } else {
+                begin.get_or_insert(index);
+            }
+            in_cjk = Some(curr_cjk);
+            continue;
+        }
+        if matches!(character, '.' | '-' | '_') {
+            if in_cjk == Some(true) {
+                if let Some(start) = begin.take() {
+                    push_token(&mut tokens, text, start, index);
+                }
+                in_cjk = None;
+            } else {
+                begin.get_or_insert(index);
+            }
             continue;
         }
         if let Some(start) = begin.take() {
             push_token(&mut tokens, text, start, index);
         }
+        in_cjk = None;
     }
     if let Some(start) = begin {
         push_token(&mut tokens, text, start, text.len());
@@ -303,10 +428,6 @@ fn negation(word: &str, after: &str) -> bool {
         && !after.next().is_some_and(char::is_alphanumeric)
 }
 
-fn is_word_char(character: char) -> bool {
-    character.is_alphanumeric() || matches!(character, '.' | '-' | '_')
-}
-
 fn at_a_sentence_start(text: &str, start: usize) -> bool {
     for character in text[..start].chars().rev() {
         if matches!(character, '\n' | '\r') {
@@ -315,7 +436,7 @@ fn at_a_sentence_start(text: &str, start: usize) -> bool {
         if character.is_whitespace() {
             continue;
         }
-        return matches!(character, '.' | '!' | '?');
+        return matches!(character, '.' | '!' | '?' | '。' | '！' | '？');
     }
     true
 }
@@ -376,8 +497,128 @@ fn looks_like_a_term(token: &Token<'_>) -> bool {
     {
         return true;
     }
+    // react-query, date-fns, tree-sitter, cargo-nextest.
+    if is_technical_kebab(token.text) {
+        return true;
+    }
     // Qdrant, away from the start of a sentence.
     characters[0].is_uppercase() && !token.sentence_start
+}
+
+const KEBAB_PREFIX_STOPLIST: &[&str] = &[
+    "re", "pre", "post", "non", "sub", "co", "de", "un", "anti", "auto", "bi", "inter", "intra",
+    "macro", "micro", "mid", "mini", "multi", "over", "under", "out", "self", "cross", "semi",
+    "super", "ultra", "hyper", "meta", "pseudo", "quasi", "vice", "ex", "pro", "all", "well",
+    "ill", "high", "low", "long", "short", "full", "part", "real", "end", "one", "two", "three",
+    "four", "five", "six", "seven", "eight", "nine", "ten", "twenty", "thirty", "forty", "fifty",
+    "sixty", "seventy", "eighty", "ninety", "first", "second", "third", "next", "last", "old",
+    "new", "good", "bad", "hard", "soft", "fast", "slow", "open", "closed", "free", "read",
+    "write", "opt", "log", "sign", "check", "set", "follow", "stand", "start", "break", "roll",
+    "drop", "pick", "pop", "pull", "push", "put", "cut", "run", "hand", "hands", "side", "step",
+    "day", "year", "time", "user", "client", "server", "fine", "top", "bottom", "left", "right",
+    "front", "back", "in", "on", "up", "off", "by", "to", "for", "of", "at", "no", "so", "as",
+];
+
+const KEBAB_SUFFIX_STOPLIST: &[&str] = &[
+    "in", "out", "up", "down", "on", "off", "by", "to", "for", "of", "at", "into", "onto", "over",
+    "under", "away", "back", "through", "around", "along", "apart", "aside", "ahead", "only",
+    "free", "safe", "wise", "like", "wide", "based", "driven", "oriented", "aware", "friendly",
+    "ready", "specific", "related", "bound", "first", "last", "most", "less", "more", "known",
+    "made", "built", "born", "grown", "held", "kept", "left", "sent", "seen", "done", "gone",
+    "run", "set", "cut", "put", "led", "fed", "paid", "said", "read", "time", "term", "scale",
+    "level", "grade", "style", "type", "kind", "side", "hand", "way", "day", "days", "week",
+    "weeks", "month", "months", "year", "years", "hour", "hours", "minute", "minutes", "second",
+    "seconds", "old", "new", "offs", "ups", "ins", "outs", "ons",
+];
+
+const KEBAB_NUMBER_WORDS: &[&str] = &[
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+    "hundred",
+    "thousand",
+    "half",
+    "quarter",
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+];
+
+/// Whether text is a lowercase kebab-case technical identifier (react-query,
+/// date-fns, cargo-nextest, tree-sitter) rather than an ordinary English
+/// hyphenated modifier (well-known, up-to-date, real-time, set-up).
+pub(crate) fn is_technical_kebab(text: &str) -> bool {
+    if !(5..=MAX_CHARS).contains(&text.len()) || !text.contains('-') {
+        return false;
+    }
+    let parts: Vec<&str> = text.split('-').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return false;
+    }
+    if !parts
+        .iter()
+        .all(|part| part.len() >= 2 && part.bytes().all(|b| b.is_ascii_lowercase()))
+    {
+        return false;
+    }
+    if !parts.iter().any(|part| part.len() >= 3) {
+        return false;
+    }
+    if parts.iter().any(|part| KEBAB_NUMBER_WORDS.contains(part)) {
+        return false;
+    }
+    if KEBAB_PREFIX_STOPLIST.contains(&parts[0])
+        || KEBAB_SUFFIX_STOPLIST.contains(parts.last().expect("2..=3 parts"))
+    {
+        return false;
+    }
+    if parts.len() == 3
+        && matches!(
+            parts[1],
+            "to" | "by"
+                | "of"
+                | "in"
+                | "on"
+                | "or"
+                | "and"
+                | "for"
+                | "the"
+                | "a"
+                | "an"
+                | "as"
+                | "at"
+        )
+    {
+        return false;
+    }
+    true
 }
 
 /// Whether a token's digits look like part of a name rather than a hash,
@@ -555,12 +796,76 @@ mod tests {
     }
 
     #[test]
+    fn extracts_english_identifiers_and_acronyms_embedded_in_chinese_text() {
+        assert_eq!(
+            terms("在Cargo.toml和Node.js里修复OpenCode的PR，调用gpt-4o和tree-sitter以及Claude"),
+            [
+                "Cargo.toml",
+                "Node.js",
+                "OpenCode",
+                "PR",
+                "gpt-4o",
+                "tree-sitter",
+                "Claude",
+            ]
+        );
+    }
+
+    #[test]
     fn internal_punctuation_stays_in_the_term() {
         assert_eq!(
             terms("We run Node.js and call gpt-4o, not my_variable."),
             ["Node.js", "gpt-4o"]
         );
         assert_eq!(terms("Use Node.js."), ["Node.js"]);
+    }
+
+    #[test]
+    fn technical_kebab_case_is_kept_and_english_hyphenation_is_dropped() {
+        assert_eq!(
+            terms(
+                "Install react-query, date-fns, and tree-sitter for the well-known, up-to-date real-time set-up."
+            ),
+            ["react-query", "date-fns", "tree-sitter"]
+        );
+        for prose in [
+            "end-to-end",
+            "long-term",
+            "high-level",
+            "read-only",
+            "follow-up",
+            "twenty-five",
+            "self-hosted",
+            "non-blocking",
+            "client-side",
+            "type-safe",
+        ] {
+            assert!(terms(&format!("Use {prose} here.")).is_empty(), "{prose}");
+        }
+    }
+
+    #[test]
+    fn short_saved_terms_visible_on_screen_are_corroborated() {
+        use crate::dictation::vocabulary::VocabularyEntry;
+        let saved = vec![
+            VocabularyEntry {
+                term: "git".into(),
+                sounds_like: Vec::new(),
+            },
+            VocabularyEntry {
+                term: "Jest".into(),
+                sounds_like: Vec::new(),
+            },
+            VocabularyEntry {
+                term: "OpenCode".into(),
+                sounds_like: Vec::new(),
+            },
+        ];
+        assert_eq!(
+            extract_for_entries("Run git status and OpenCode before the Jest suite.", &saved),
+            ["Jest", "git"]
+        );
+        assert!(extract_for_entries("Everything is clean today.", &saved).is_empty());
     }
 
     #[test]
@@ -639,6 +944,29 @@ mod context_watch {
         // The next capture's own read is the only one that reaches it.
         assert!(screen.read_now(true, true, &["Rune"]));
         assert_eq!(screen.take(), ["Rune"]);
+    }
+
+    /// A long dictation's pause chunks see the terms as soon as the read
+    /// lands, and a read cancelled or replaced never reaches the next capture.
+    #[test]
+    fn the_recording_captures_terms_are_live_until_the_next_capture() {
+        let mut screen = ScreenVocabulary::default();
+        screen.cancel();
+        assert!(super::live().is_empty());
+        assert!(screen.read_now(true, true, &["Qdrant"]));
+        assert_eq!(super::live(), ["Qdrant"]);
+        // Finishing takes the read but keeps the terms for chunks sealed
+        // by the release.
+        assert_eq!(screen.take(), ["Qdrant"]);
+        assert_eq!(super::live(), ["Qdrant"]);
+        // The next press cancels them.
+        screen.cancel();
+        assert!(super::live().is_empty());
+        // A reader of an earlier generation publishes nothing.
+        let (_, stale) = screen.begin(true, true).expect("a read starts");
+        screen.cancel();
+        super::publish(stale, &["Stale".to_string()]);
+        assert!(super::live().is_empty());
     }
 
     #[test]

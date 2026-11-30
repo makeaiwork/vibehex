@@ -282,7 +282,12 @@ fn onboarding_continue_without_model() {
 #[test]
 fn without_a_model_only_the_missing_permissions_are_asked_for() {
     use crate::desktop::onboarding::PermissionState::Ready;
-    let step = |rt: &Runtime<Ui>| rt.state.first_run.as_ref().map(|s| format!("{:?}", s.step));
+    let step = |rt: &Runtime<Ui>| {
+        rt.state
+            .first_run
+            .as_ref()
+            .map(|s| format!("{:?}", s.step()))
+    };
     // Plays the run on for `secs`, a poll every quarter second, and returns
     // every step it showed.
     let play = |rt: &mut Runtime<Ui>, secs: f64| {
@@ -413,7 +418,7 @@ fn onboarding_walkthrough() {
     let installed = |ui: &Ui| {
         let selection = &ui.settings.transcription;
         crate::transcription::models::is_installed(
-            crate::transcription::models::definition(selection.model),
+            &crate::transcription::models::definition(selection.model),
             &selection.language,
         )
     };
@@ -450,7 +455,7 @@ fn onboarding_walkthrough() {
     let definition = crate::transcription::models::definition(model);
     let downloaded = std::sync::atomic::AtomicU64::new(0);
     let path = crate::transcription::models::download_with_progress(
-        definition,
+        &definition,
         &std::sync::atomic::AtomicBool::new(false),
         &downloaded,
     )
@@ -463,7 +468,7 @@ fn onboarding_walkthrough() {
     rt.state.settings.transcription = TranscriptionSelection { model, language };
     assert!(installed(&rt.state), "{} is installed", definition.name);
     assert!(
-        crate::transcription::models::is_verified(definition),
+        crate::transcription::models::is_verified(&definition),
         "{} is verified against its pin",
         definition.name
     );

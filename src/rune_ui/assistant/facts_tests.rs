@@ -94,20 +94,20 @@ fn the_models_downloaded_are_the_ones_the_picker_shows_downloaded() {
     for (name, ui) in windows() {
         let facts = facts(&ui);
         let language = &ui.settings.transcription.language;
-        let shown: Vec<&str> = models::all_models()
+        let shown: Vec<String> = models::all_models()
             .into_iter()
             .filter(|model| {
                 model.available() && ui.picker.installed(model, model.language_for(language))
             })
-            .map(|model| model.id.as_str())
+            .map(|model| model.id.as_str().to_owned())
             .collect();
-        let told: Vec<&str> = facts
+        let told: Vec<String> = facts
             .speech
             .downloaded
             .known()
             .unwrap_or_else(|| panic!("{name}: a window knows its models"))
             .iter()
-            .map(|model| model.id.as_str())
+            .map(|model| model.id.clone())
             .collect();
         assert_eq!(told, shown, "{name}");
         // And each by the picker's name for it.
@@ -271,8 +271,8 @@ fn the_terms_the_speech_model_reads_are_the_sheets_count() {
     ] {
         let mut ui = mac_fixture();
         ui.settings.transcription.model = model;
-        ui.settings.labs.vocabulary_biasing = true;
-        ui.settings.vocabulary = (0..97)
+        ui.settings.vocabulary_boost = crate::dictation::vocabulary::VocabularyBoost::Normal;
+        ui.settings.vocabulary = (0..160)
             .map(|n| crate::dictation::vocabulary::VocabularyEntry {
                 term: format!("A longer term, number {n}"),
                 sounds_like: Vec::new(),
@@ -280,7 +280,7 @@ fn the_terms_the_speech_model_reads_are_the_sheets_count() {
             .collect();
         ui.vocabulary = super::super::vocabulary::VocabularyEditor::new(&ui.settings.vocabulary);
         let facts = context(&ui).facts();
-        assert_eq!(facts.vocabulary.terms, 97);
+        assert_eq!(facts.vocabulary.terms, 160);
         let read = facts.vocabulary.speech.read();
         let note = super::super::vocabulary::budget_note(&ui);
         match facts.vocabulary.speech {
@@ -288,7 +288,7 @@ fn the_terms_the_speech_model_reads_are_the_sheets_count() {
             _ => {
                 let note = note.unwrap_or_else(|| panic!("{model:?}: the sheet says nothing"));
                 assert!(
-                    note.contains(&format!("first {read} of 97")),
+                    note.contains(&format!("first {read} of 160")),
                     "{model:?}: facts say {read}, the sheet says: {note}"
                 );
             }

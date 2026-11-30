@@ -67,7 +67,7 @@ pub(in super::super) fn conversation(ui: &mut Ui) {
         turn(
             "Can Zoom calls record by themselves, without asking?",
             "Yes. **Meetings** does it, and it's off in Labs now. Two steps:\n\n1. Turn on **Labs › Meetings**.\n2. In **Meetings › Settings › Detected calls**, set Zoom to **Always record** instead of Ask.\n\nRecordings and notes stay on this Mac. The first time, macOS asks once to allow recording system audio.",
-            &["labs/meetings", "topics/meetings"],
+            &["topics/meetings", "labs/live-chapters"],
             1,
         ),
     );
@@ -273,9 +273,13 @@ pub(in super::super) fn consent(ui: &mut Ui) {
 /// The articles the app laid out for an answer, as its trace starts.
 fn laid_out() -> Did {
     Did::Articles {
-        ids: ["labs/meetings", "labs/live-chapters", "labs/meeting-import"]
-            .map(str::to_owned)
-            .to_vec(),
+        ids: [
+            "topics/meetings",
+            "labs/live-chapters",
+            "labs/meeting-import",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
         app: true,
     }
 }
@@ -442,7 +446,7 @@ pub(in super::super) fn steps_open(ui: &mut Ui) {
                 title: "Найм бэкенда".into(),
             },
             Did::Settings {
-                keys: vec!["labs.meetings".into()],
+                keys: vec!["meetings.enabled".into()],
             },
             Did::refused(
                 "cleanup_instructions",

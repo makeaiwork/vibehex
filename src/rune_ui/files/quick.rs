@@ -25,7 +25,7 @@ pub(in super::super) struct QuickPage {
 }
 
 /// The prompts' language and why, and the speech model's name.
-fn language(ui: &Ui) -> (&'static str, Basis, &'static str) {
+fn language(ui: &Ui) -> (&'static str, Basis, String) {
     let files = &ui.settings.files;
     let dictation = &ui.settings.transcription;
     let (language, basis) = files.prompt_language(dictation);
@@ -33,7 +33,9 @@ fn language(ui: &Ui) -> (&'static str, Basis, &'static str) {
         .selection(dictation)
         .unwrap_or_else(|| dictation.clone())
         .model;
-    let model = crate::transcription::models::definition(model).name;
+    let model = crate::transcription::models::definition(model)
+        .name
+        .to_string();
     (language, basis, model)
 }
 
@@ -115,11 +117,11 @@ pub(super) fn page(ui: &Ui, p: Paint, edit: &QuickPage) -> El {
     let note = match basis {
         Basis::SpeechModel => tr_fill(
             "The language of your speech model, {}. Pick another model or language and the prompts switch to that language's defaults",
-            model,
+            &model,
         ),
         Basis::Interface => tr_fill(
             "Your speech model, {}, isn't set to one language VibeHex writes prompts in, so they follow the app's language",
-            model,
+            &model,
         ),
     };
     let back = Button::new(format!("‹ {}", tr("Settings")))

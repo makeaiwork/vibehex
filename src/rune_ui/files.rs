@@ -58,7 +58,7 @@ pub(super) enum Tab {
 pub(super) struct Again {
     pub(super) record: String,
     pub(super) model: TranscriptionModelId,
-    pub(super) name: &'static str,
+    pub(super) name: std::borrow::Cow<'static, str>,
     pub(super) language: String,
 }
 
@@ -118,7 +118,7 @@ pub(super) struct FilesPane {
     /// Transcribe again's model waiting for its language.
     pub(super) again: Option<Again>,
     /// Transcribe again's models, read when its menu opens.
-    pub(super) models: Vec<(TranscriptionModelId, &'static str)>,
+    pub(super) models: Vec<(TranscriptionModelId, std::borrow::Cow<'static, str>)>,
     /// The app that opens the file, read when the … menu opens.
     pub(super) opener: Option<String>,
     /// Clean up again's engines, read when its menu opens.
@@ -932,6 +932,7 @@ fn list_row(pane: &FilesPane, p: Paint, listed: &Listed) -> El {
             title: record.name.clone(),
             meta,
             meta_ink: ink,
+            note: None,
             time,
             hover: Vec::new(),
             selected: pane.selected.as_deref() == Some(record.id.as_str()),

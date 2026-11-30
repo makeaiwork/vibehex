@@ -415,7 +415,7 @@ fn choose_speech(
 fn prepare_model(ui: &mut Ui, to: &Value, language: Option<&str>) -> Result<(), String> {
     let model: TranscriptionModelId =
         serde_json::from_value(to.clone()).map_err(|error| error.to_string())?;
-    picker::choose_in(ui, transcription_models::definition(model), language);
+    picker::choose_in(ui, &transcription_models::definition(model), language);
     Ok(())
 }
 
@@ -853,7 +853,8 @@ mod tests {
         let reminds = plan.kept[0].companion.is_some();
         assert_eq!(
             reminds,
-            crate::control::settings::unavailable("meetings.calendar.lead_minutes").is_none()
+            crate::control::settings::unavailable_to_cards("meetings.calendar.lead_minutes")
+                .is_none()
         );
         let one = counts::Counts {
             changes: 1,

@@ -247,7 +247,7 @@ impl<'a> Gate<'a> {
 
     /// Whether this VibeHex has `key` here and this computer can use it.
     pub fn here(&self, key: &str) -> Result<(), Why> {
-        if let Some(error) = settings::unavailable(&self.whole(key)) {
+        if let Some(error) = settings::unavailable_to_cards(&self.whole(key)) {
             return Err(Why::Elsewhere(error.message));
         }
         if follow::unfit(key, &self.state.hardware) {
@@ -316,7 +316,7 @@ impl<'a> Gate<'a> {
     pub fn reachable(&self, key: &str, to: &Value) -> Result<(), Why> {
         self.here(key)?;
         for (needed, _) in self.requires(key, to) {
-            if let Some(error) = settings::unavailable(&needed) {
+            if let Some(error) = settings::unavailable_to_cards(&needed) {
                 return Err(Why::Elsewhere(error.message));
             }
         }

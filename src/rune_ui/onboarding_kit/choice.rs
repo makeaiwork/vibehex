@@ -132,12 +132,12 @@ pub(in crate::rune_ui) fn here(ui: &Ui, choice: &ModelChoice) -> Vec<Pick> {
             Pick::Model(id) => {
                 let model = models::definition(id);
                 ui.picker
-                    .installed(model, model.language_for(choice.language()))
+                    .installed(&model, model.language_for(choice.language()))
                     || (!id.is_custom()
                         && ui.found.models.iter().any(|found| {
                             found.catalog == Some(id)
                                 && !crate::transcription::found_models::is_forgotten(
-                                    model,
+                                    &model,
                                     &found.path,
                                 )
                         }))
@@ -182,7 +182,11 @@ fn row_for(
     let (name, blurb, size) = match pick {
         Pick::Model(id) => {
             let model = models::definition(id);
-            (model.name.to_owned(), line(model), picker::size_text(model))
+            (
+                model.name.to_string(),
+                line(&model),
+                picker::size_text(&model),
+            )
         }
         Pick::Found(index) => {
             let found = ui.found.models.get(index)?;
@@ -211,7 +215,10 @@ fn row_for(
         });
     let line = match (state, view.model) {
         (RowState::Idle, _) => blurb.to_owned(),
-        (RowState::Failed, _) => tr("Couldn't prepare this model").to_owned(),
+        // A pick this build can't run names why (upstream #2756).
+        (RowState::Failed, _) => {
+            refused(ui).unwrap_or_else(|| tr("Couldn't prepare this model").to_owned())
+        }
         (RowState::Ready, _) => tr("Ready").to_owned(),
         (RowState::Working, ItemStatus::Downloading(progress)) if !here && !checking => tr_fill(
             "Downloading… {}%",
@@ -253,16 +260,13 @@ fn line(model: &models::ModelDefinition) -> &'static str {
 /// The name of what the person started, for the download pill.
 pub(in crate::rune_ui) fn started_name(ui: &Ui, choice: &ModelChoice) -> Option<String> {
     Some(match choice.started()? {
-        Pick::Model(id) => models::definition(id).name.to_owned(),
+        Pick::Model(id) => models::definition(id).name.to_string(),
         Pick::Found(index) => ui.found.models.get(index)?.name.clone(),
     })
 }
 
 /// The catalog model the person started, whose bytes the pill counts.
-pub(in crate::rune_ui) fn started_model(
-    ui: &Ui,
-    choice: &ModelChoice,
-) -> Option<&'static models::ModelDefinition> {
+pub(in crate::rune_ui) fn started_model(ui: &Ui, choice: &ModelChoice) -> Option<models::ModelRef> {
     match choice.started()? {
         Pick::Model(id) => Some(models::definition(id)),
         Pick::Found(index) => ui.found.models.get(index)?.catalog.map(models::definition),
@@ -288,8 +292,27 @@ pub(in crate::rune_ui) fn press_primary(ui: &mut Ui) {
     };
     if primary != Primary::Continue {
         onboarding::input(ui, Input::Grant(SetupItem::Model));
+        // A pick this build can't run fails here, on the list, with Try
+        // again: the story never moves on to a download that won't start.
+        if refused(ui).is_some() || ui.tour.as_ref().is_some_and(|tour| tour.flow.pick_failed()) {
+            live::refresh_choice(ui);
+            return;
+        }
     }
     live::model_chosen(ui, here);
+}
+
+/// Why the started pick was refused, while the tour still reports it and
+/// nothing else is being prepared.
+fn refused(ui: &Ui) -> Option<String> {
+    let preparing = ui
+        .view
+        .as_ref()
+        .is_some_and(|view| view.transcription.preparing.is_some());
+    let failed = ui.tour.as_ref().is_some_and(|tour| tour.flow.pick_failed());
+    (failed && !preparing)
+        .then(|| super::super::model_import::pick_failure(ui))
+        .flatten()
 }
 
 /// The × on the row the person started: its download stops, and nothing is

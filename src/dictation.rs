@@ -4,16 +4,25 @@ pub(crate) mod apple_cleanup;
 pub(crate) mod audio;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod browser_page;
+pub(crate) mod cancel_confirm;
 pub(crate) mod caret_prompt;
 pub(crate) mod caret_text;
+pub(crate) mod cleanup;
 pub(crate) mod cleanup_pieces;
 pub(crate) mod cleanup_server;
+pub(crate) mod clipboard_phrase;
 #[cfg(target_os = "macos")]
 pub(crate) mod config;
 #[cfg_attr(any(target_os = "linux", target_os = "windows"), allow(dead_code))]
 pub(crate) mod context;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) mod correction_terms;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) mod correction_watch;
 #[cfg(target_os = "macos")]
 pub(crate) mod diagnostics;
+#[cfg(target_os = "macos")]
+mod environment;
 pub(crate) mod filler_words;
 #[cfg(target_os = "macos")]
 pub(crate) mod heard_before;
@@ -21,14 +30,27 @@ pub(crate) mod indicator;
 pub(crate) mod live_text;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) mod modes;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) mod neutral_voice;
+mod numbers;
+mod opening_head;
+pub(crate) mod paste_last;
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) mod paste_target;
 pub(crate) mod presets;
 #[cfg_attr(any(target_os = "linux", target_os = "windows"), allow(dead_code))]
 pub(crate) mod processor;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) mod prompt_rewrite;
+mod release_tail;
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub(crate) mod screen_vocabulary;
 pub(crate) mod service;
+pub(crate) mod signature;
 pub(crate) mod spoken_formatting;
 pub(crate) mod spoken_symbols;
+pub(crate) mod stop_phrase;
+pub(crate) mod style;
 pub(crate) mod text_replacements;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod vocabulary;
@@ -37,20 +59,32 @@ pub(crate) mod voice_prompt;
 pub(crate) mod yolo_mode;
 
 use std::collections::VecDeque;
+#[cfg(target_os = "macos")]
+use std::sync::mpsc;
 use std::time::Duration;
 
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Indexing, Resampler, WindowFunction};
 
 use crate::audio::CaptureInstant;
-use crate::transcription::engine::{LiveStream, Partial, TranscriptionEngine};
+use crate::transcription::engine::{LiveStream, Partial, PauseChunks, TranscriptionEngine};
+
+#[cfg(any(target_os = "macos", test))]
+pub use release_tail::ReleaseTail;
+#[cfg(not(target_os = "macos"))]
+pub use release_tail::ReleaseWait;
+use release_tail::VoiceTrack;
 
 #[cfg(target_os = "macos")]
-use crate::audio::recording_environment::{
-    RecordingEnvironmentController, RecordingEnvironmentSession,
-};
+use crate::audio::recording_environment::RecordingEnvironmentController;
+#[cfg(target_os = "macos")]
+use environment::RecordingEnvironmentState;
 
 const TIMELINE_BUFFER_DURATION: Duration = Duration::from_secs(10);
+/// Upper bound on warm-ring retention when an old pending input timestamp
+/// (such as a `CaptureInstant::ZERO` sentinel or a stalled consumer) sits in
+/// `pending_input`, preventing unbounded audio ring growth.
+const MAX_TIMELINE_BUFFER_DURATION: Duration = Duration::from_secs(60);
 const PRE_ROLL_DURATION: Duration = Duration::from_millis(450);
 
 /// How much audio a shortcut capture keeps from before its press. Muting,
@@ -106,16 +140,29 @@ impl DictationFlavour {
 pub const MINIMUM_HOLD_DURATION: Duration = Duration::from_millis(300);
 /// A second press of the shortcut this soon after the first's release is a
 /// double tap. Equal to the hold threshold today, but its own setting.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
-/// Audio kept after a shortcut release that finishes a capture, because a
+/// How long a modifier-only shortcut is held before a key or button joining it
+/// is meant for the app in front rather than a chord (Labs › Hold through
+/// other keys). Shared by macOS and Windows.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub const HOLD_THROUGH_KEYS_AFTER: Duration = Duration::from_secs(1);
+
+/// Whether a key or button joining a held modifier-only capture passes through
+/// to the app in front instead of discarding it (Labs › Hold through other
+/// keys).
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub fn holds_through_joining_keys(enabled: bool, toggle: bool, held_for: Duration) -> bool {
+    enabled && !toggle && held_for >= HOLD_THROUGH_KEYS_AFTER
+}
+/// Base audio kept after a shortcut release that finishes a capture, because a
 /// release often lands while the last word is still sounding.
 pub const POST_RELEASE_TAIL: Duration = Duration::from_millis(200);
 /// The longest a release tail grows while speech carries on past
 /// [`POST_RELEASE_TAIL`] (a word still being said as the shortcut goes up).
 pub const MAX_RELEASE_TAIL: Duration = Duration::from_millis(600);
+/// How long past the tail itself a finish waits for the stream to deliver it.
+pub(crate) const TAIL_DELIVERY_GRACE: Duration = Duration::from_millis(100);
 /// A step in the microphone timeline larger than this is a gap.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) const CHUNK_GAP_TOLERANCE: Duration = Duration::from_millis(50);
 /// On macOS, gaps up to this long (a Bluetooth stream's startup hiccup is
 /// ~140 ms) are filled with silence so the capture keeps going; longer ones
@@ -177,178 +224,6 @@ pub enum Finish {
     Transcribe(DictationClip),
 }
 
-/// Where a shortcut finish's tail stands, from the audio recorded so far.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReleaseTail {
-    /// More audio is needed. `growing` once speech has carried past
-    /// [`POST_RELEASE_TAIL`], so the wait is bounded by
-    /// [`MAX_RELEASE_TAIL`] rather than the base tail.
-    Waiting { growing: bool },
-    /// Finish keeping this much audio after the release.
-    Through(Duration),
-}
-
-impl ReleaseTail {
-    /// The longest tail a wait in this state may still end with.
-    pub fn bound(self) -> Duration {
-        match self {
-            Self::Waiting { growing: true } => MAX_RELEASE_TAIL,
-            Self::Waiting { growing: false } => POST_RELEASE_TAIL,
-            Self::Through(tail) => tail,
-        }
-    }
-}
-
-/// A shortcut release waiting for its tail, for capture loops that poll
-/// between microphone chunks (Linux and Windows; the macOS audio owner
-/// drains its tail directly).
-#[cfg(not(target_os = "macos"))]
-pub struct ReleaseWait {
-    ended_at: CaptureInstant,
-    started: std::time::Instant,
-    tone: Duration,
-    waits: bool,
-}
-
-#[cfg(not(target_os = "macos"))]
-impl ReleaseWait {
-    /// How long past a tail itself the loop waits for its audio.
-    const GRACE: Duration = Duration::from_millis(100);
-
-    /// A release at `ended_at`. Only one that will transcribe waits; its
-    /// stop tone (sounding from now) is never taken for speech.
-    pub fn new(capture: &DictationCapture, ended_at: CaptureInstant) -> Self {
-        let waits = capture.would_transcribe(ended_at);
-        Self {
-            ended_at,
-            started: std::time::Instant::now(),
-            tone: if waits {
-                crate::feedback::stop_tone_length()
-            } else {
-                Duration::ZERO
-            },
-            waits,
-        }
-    }
-
-    pub fn ended_at(&self) -> CaptureInstant {
-        self.ended_at
-    }
-
-    pub fn waits(&self) -> bool {
-        self.waits
-    }
-
-    /// Finishes with the audio already captured, as after a lost microphone.
-    pub fn stop_waiting(&mut self) {
-        self.waits = false;
-    }
-
-    /// The tail to finish with once it is decided, or once the wait for it
-    /// is over (the base tail plus the grace, or the longest tail plus the
-    /// grace while speech grows it); `None` while it is still coming.
-    pub fn tail(&self, capture: &DictationCapture, now: std::time::Instant) -> Option<Duration> {
-        if !self.waits {
-            return Some(POST_RELEASE_TAIL);
-        }
-        match capture.release_tail(self.ended_at, self.tone) {
-            ReleaseTail::Through(tail) => Some(tail),
-            waiting if now >= self.started + waiting.bound() + Self::GRACE => Some(waiting.bound()),
-            ReleaseTail::Waiting { .. } => None,
-        }
-    }
-}
-
-/// Speech flags of a recording's 16 kHz audio, one per 20 ms frame, against
-/// the meeting detector's adaptive noise floor. Only recent frames are kept.
-#[derive(Default)]
-struct VoiceTrack {
-    speech: crate::transcription::pause_segmenter::SpeechFrames,
-    frame: Vec<f32>,
-    /// Clip samples classified or waiting in `frame`.
-    consumed: usize,
-    flags: VecDeque<bool>,
-    /// The frame index of `flags[0]`.
-    first: usize,
-}
-
-impl VoiceTrack {
-    const FRAME: usize = crate::transcription::pause_segmenter::FRAME_SAMPLES;
-
-    fn extend(&mut self, mut samples: &[f32]) {
-        self.consumed += samples.len();
-        while !samples.is_empty() {
-            let take = samples.len().min(Self::FRAME - self.frame.len());
-            self.frame.extend_from_slice(&samples[..take]);
-            samples = &samples[take..];
-            if self.frame.len() == Self::FRAME {
-                self.flags.push_back(self.speech.is_speech(&self.frame));
-                self.frame.clear();
-                if self.flags.len() > VOICE_HISTORY_FRAMES {
-                    self.flags.pop_front();
-                    self.first += 1;
-                }
-            }
-        }
-    }
-
-    /// Frames classified so far.
-    fn frames(&self) -> usize {
-        self.first + self.flags.len()
-    }
-
-    fn is_speech(&self, frame: usize) -> bool {
-        frame
-            .checked_sub(self.first)
-            .and_then(|index| self.flags.get(index))
-            .copied()
-            .unwrap_or(false)
-    }
-
-    /// Whether speech runs up to frame `end` (exclusive): its last speech
-    /// frame is within a syllable gap of `end`, and at least
-    /// [`TAIL_SPEECH_FRAMES`] speech frames, none before `from`, lead up to
-    /// it with no gap longer than a syllable's.
-    fn talking_until(&self, end: usize, from: usize) -> bool {
-        let mut speech = 0;
-        let mut gap = 0;
-        let mut frame = end;
-        while frame > from.max(self.first) {
-            frame -= 1;
-            if self.is_speech(frame) {
-                speech += 1;
-                gap = 0;
-                if speech >= TAIL_SPEECH_FRAMES {
-                    return true;
-                }
-            } else {
-                gap += 1;
-                if gap > TAIL_SPEECH_GAP_FRAMES {
-                    return false;
-                }
-            }
-        }
-        false
-    }
-
-    /// The first frame at or after `from`, before `end`, that ends
-    /// [`TAIL_QUIET_FRAMES`] quiet frames in a row.
-    fn quiet_end(&self, from: usize, end: usize) -> Option<usize> {
-        let mut quiet = 0;
-        for frame in from..end {
-            if self.is_speech(frame) {
-                quiet = 0;
-            } else {
-                quiet += 1;
-                if quiet == TAIL_QUIET_FRAMES {
-                    return Some(frame + 1);
-                }
-            }
-        }
-        None
-    }
-}
-
 /// How the dictation shortcut controls a capture.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -358,6 +233,11 @@ pub enum ShortcutMode {
     Hold,
     /// Press once to start and again to finish.
     Toggle,
+}
+
+#[cfg(test)]
+impl ShortcutMode {
+    pub const ALL: [Self; 2] = [Self::Hold, Self::Toggle];
 }
 
 /// Where a clip's audio came from, filled in by the audio owner so a
@@ -411,6 +291,9 @@ pub struct DictationClip {
     source: Option<Box<ClipSource>>,
     /// The live stream fed with this clip's audio during capture, if any.
     stream: Option<LiveStream>,
+    /// Background pause-chunk encoder active during capture when no live
+    /// stream ran, if any.
+    pause_chunks: Option<Box<PauseChunks>>,
     /// Keeps background work deferring until the clip is submitted.
     #[cfg(target_os = "macos")]
     capture: Option<crate::audio::recording_environment::CaptureMarker>,
@@ -421,20 +304,14 @@ impl DictationClip {
         self.samples.len() as u64 * 1_000 / u64::from(PARAKEET_SAMPLE_RATE)
     }
 
-    /// How long the shortcut was held: the audio from the press to the
-    /// release, without the pre-roll before it or the release tail after.
-    pub fn held_ms(&self) -> u64 {
-        let held = self
-            .samples
-            .len()
-            .saturating_sub(self.press_samples)
-            .saturating_sub(self.tail_samples);
-        held as u64 * 1_000 / u64::from(PARAKEET_SAMPLE_RATE)
-    }
-
     /// Takes the clip's live stream; finish it with the complete clip.
     pub fn take_stream(&mut self) -> Option<LiveStream> {
         self.stream.take()
+    }
+
+    /// Takes the clip's background pause-chunk encoder, if one ran.
+    pub fn take_pause_chunks(&mut self) -> Option<PauseChunks> {
+        self.pause_chunks.take().map(|chunks| *chunks)
     }
 
     /// Takes the marker that defers background work; hold it until the clip
@@ -464,6 +341,7 @@ impl DictationClip {
             timeline: ClipTimeline::default(),
             source: None,
             stream: None,
+            pause_chunks: None,
             #[cfg(target_os = "macos")]
             capture: None,
         }
@@ -602,6 +480,17 @@ impl DictationClip {
     }
 
     pub fn into_transcription_samples(self) -> Vec<f32> {
+        self.samples
+    }
+
+    /// A cancel keeps neither warm pre-roll nor a live stream that may have
+    /// heard beyond the physical key event. Never hand it to normal output.
+    #[cfg(all(target_os = "macos", hex_capture))]
+    fn into_cancel_samples(mut self) -> Vec<f32> {
+        self.samples
+            .truncate(self.samples.len().saturating_sub(self.tail_samples));
+        self.samples
+            .drain(..self.press_samples.min(self.samples.len()));
         self.samples
     }
 }
@@ -857,6 +746,10 @@ struct Recording {
     recorded_through: Option<CaptureInstant>,
     /// How much of the recording precedes the press.
     pre_press: Duration,
+    /// Clip samples through which Hex's output suppression has actually
+    /// reached the microphone, as the environment reported it. Zero when
+    /// nothing was suppressed or the report has not arrived.
+    output_suppression_through: usize,
     /// Source samples still to arrive that precede the pre-roll, dropped as
     /// they come (a press ahead of the newest audio).
     skip_samples: usize,
@@ -865,6 +758,11 @@ struct Recording {
     input_buffer: Vec<f32>,
     resampler: Option<Fft<f32>>,
     stream: Option<LiveStream>,
+    pause_chunks: Option<Box<PauseChunks>>,
+    /// Clip samples a live stream may hear once a finish begins. The clip is
+    /// authoritative; audio fed before the finish can still sit past its end,
+    /// which the engine's overfeed tolerance covers.
+    feed_limit: Option<usize>,
     /// This capture already logged why it has no live stream, so the retry
     /// on every audio chunk never repeats it.
     stream_refusal_logged: bool,
@@ -878,32 +776,17 @@ struct Recording {
     live_text: Option<crate::dictation::live_text::Publisher>,
     #[cfg(target_os = "macos")]
     environment: RecordingEnvironmentState,
+    /// Moments "While dictating" actually changed the environment, from its
+    /// own thread. Kept after the environment ends, so a report that lands
+    /// during the release tail still reaches the finish.
+    #[cfg(target_os = "macos")]
+    suppression_reports: Option<mpsc::Receiver<CaptureInstant>>,
     #[cfg(target_os = "macos")]
     capture: Option<crate::audio::recording_environment::CaptureMarker>,
     /// Filters Hex Microphone from the hold threshold until the recording
     /// ends (macOS follows its recording environment instead).
     #[cfg(target_os = "linux")]
     voice_filter: Option<crate::audio::hex_microphone::Dictation>,
-}
-
-#[cfg(target_os = "macos")]
-enum RecordingEnvironmentState {
-    Disabled,
-    Pending(RecordingEnvironmentController),
-    Active {
-        _session: RecordingEnvironmentSession,
-    },
-}
-
-#[cfg(target_os = "macos")]
-impl RecordingEnvironmentState {
-    fn activate(&mut self) {
-        if let Self::Pending(controller) = self {
-            *self = Self::Active {
-                _session: controller.begin(),
-            };
-        }
-    }
 }
 
 impl Recording {
@@ -939,18 +822,23 @@ impl Recording {
             source_rate,
             recorded_through: None,
             pre_press: Duration::ZERO,
+            output_suppression_through: 0,
             skip_samples: 0,
             press_lead_ms: None,
             max_chunk_gap: Duration::ZERO,
             input_buffer: Vec::with_capacity(Self::CHUNK_SIZE),
             resampler,
             stream: None,
+            pause_chunks: None,
+            feed_limit: None,
             stream_refusal_logged: false,
             show_live_text: false,
             voice: VoiceTrack::default(),
             live_text: None,
             #[cfg(target_os = "macos")]
             environment: RecordingEnvironmentState::Disabled,
+            #[cfg(target_os = "macos")]
+            suppression_reports: None,
             #[cfg(target_os = "macos")]
             capture: None,
             #[cfg(target_os = "linux")]
@@ -1002,6 +890,47 @@ impl Recording {
         self.voice.extend(fresh);
     }
 
+    /// Clip samples recorded so far, past the resampler's output delay.
+    fn recorded_samples(&self) -> usize {
+        let delay = self.resampler.as_ref().map_or(0, Fft::output_delay);
+        self.samples.len().saturating_sub(delay)
+    }
+
+    /// Counts this recording as intentional, starting the environment that
+    /// may report output suppression later.
+    fn become_intentional(&mut self) -> bool {
+        if self.intentional {
+            return false;
+        }
+        self.intentional = true;
+        #[cfg(target_os = "macos")]
+        self.environment.activate(&mut self.suppression_reports);
+        #[cfg(target_os = "linux")]
+        {
+            self.voice_filter = Some(crate::audio::hex_microphone::Dictation::begin());
+        }
+        true
+    }
+
+    /// Raises the head for the moment output suppression actually took
+    /// effect, mapped onto the recorded timeline. Returns the head a stream
+    /// should now ignore, or `None` when the report does not move it.
+    fn note_suppression_through(&mut self, at: CaptureInstant) -> Option<usize> {
+        let through =
+            opening_head::effective_through(self.recorded_samples(), self.recorded_through, at);
+        if through <= self.output_suppression_through {
+            return None;
+        }
+        self.output_suppression_through = through;
+        Some(self.head_ignored())
+    }
+
+    /// Clip samples of Hex's own audio at the capture's head, which a stream
+    /// that hears it has not lost any speech over.
+    fn head_ignored(&self) -> usize {
+        opening_head::ignored_head(self.pre_press, self.output_suppression_through)
+    }
+
     /// The 20 ms clip frame `at` falls in.
     fn frame_at(&self, at: CaptureInstant) -> usize {
         let from_start = self.pre_press + at.duration_since(self.started_at);
@@ -1016,17 +945,23 @@ impl Recording {
         offset.saturating_sub(self.pre_press + ended_at.duration_since(self.started_at))
     }
 
-    /// Hands the stream every complete block of audio it has not seen, in
-    /// final-clip coordinates (after the resampler delay).
+    /// Hands the stream (or background pause-chunk encoder) every complete
+    /// block of audio it has not seen, in final-clip coordinates (after the
+    /// resampler delay), and never past the clip a finish will keep: the limit
+    /// is in those same coordinates.
     fn feed_stream(&mut self) {
         let delay = self.resampler.as_ref().map_or(0, Fft::output_delay);
-        let Some(stream) = &mut self.stream else {
-            return;
-        };
         let recorded = &self.samples[delay.min(self.samples.len())..];
-        let fresh = &recorded[stream.fed().min(recorded.len())..];
-        if fresh.len() >= STREAM_FEED_SAMPLES {
-            stream.feed(fresh);
+        let available = self
+            .feed_limit
+            .map_or(recorded.len(), |limit| limit.min(recorded.len()));
+        if let Some(stream) = &mut self.stream {
+            let fresh = &recorded[stream.fed().min(available)..available];
+            if fresh.len() >= STREAM_FEED_SAMPLES {
+                stream.feed(fresh);
+            }
+        } else if let Some(chunks) = &mut self.pause_chunks {
+            chunks.observe(&recorded[..available]);
         }
     }
 
@@ -1119,6 +1054,16 @@ impl DictationCapture {
         self.recording.is_some()
     }
 
+    /// Applies a report that "While dictating" output suppression actually
+    /// took effect, raising the live stream's ignored head if it already
+    /// opened. macOS only: the recording environment is there.
+    #[cfg(target_os = "macos")]
+    pub fn apply_suppression_report(&mut self) {
+        if let Some(recording) = &mut self.recording {
+            recording.apply_suppression_report();
+        }
+    }
+
     #[cfg(any(test, target_os = "linux"))]
     pub fn start(&mut self, now: CaptureInstant) {
         self.start_with_pre_roll(now, PRE_ROLL_DURATION, false);
@@ -1196,13 +1141,20 @@ impl DictationCapture {
         }
         #[cfg(target_os = "macos")]
         {
-            recording.environment = match &self.recording_environment {
-                Some(controller) if intentional => RecordingEnvironmentState::Active {
-                    _session: controller.begin(),
-                },
-                Some(controller) => RecordingEnvironmentState::Pending(controller.clone()),
-                None => RecordingEnvironmentState::Disabled,
+            let (environment, reports) = match &self.recording_environment {
+                Some(controller) if intentional => {
+                    let (report, reports) = mpsc::channel();
+                    let session = controller.begin_reporting(report);
+                    (
+                        RecordingEnvironmentState::Active { _session: session },
+                        Some(reports),
+                    )
+                }
+                Some(controller) => (RecordingEnvironmentState::Pending(controller.clone()), None),
+                None => (RecordingEnvironmentState::Disabled, None),
             };
+            recording.environment = environment;
+            recording.suppression_reports = reports;
             recording.capture = self
                 .recording_environment
                 .is_some()
@@ -1250,7 +1202,7 @@ impl DictationCapture {
                 captured_through
                     .duration_since(pending)
                     .saturating_add(PRE_ROLL_DURATION)
-                    .max(TIMELINE_BUFFER_DURATION)
+                    .clamp(TIMELINE_BUFFER_DURATION, MAX_TIMELINE_BUFFER_DURATION)
             })
             .unwrap_or(TIMELINE_BUFFER_DURATION);
         self.keep_warm_for(samples, retention);
@@ -1261,30 +1213,18 @@ impl DictationCapture {
         let Some(recording) = &mut self.recording else {
             return false;
         };
-        let became_intentional = !recording.intentional
-            && now.duration_since(recording.started_at) >= MINIMUM_HOLD_DURATION;
-        recording.intentional |= became_intentional;
-        #[cfg(target_os = "macos")]
-        if became_intentional {
-            recording.environment.activate();
+        if now.duration_since(recording.started_at) < MINIMUM_HOLD_DURATION {
+            return false;
         }
-        #[cfg(target_os = "linux")]
-        if became_intentional {
-            recording.voice_filter = Some(crate::audio::hex_microphone::Dictation::begin());
-        }
-        became_intentional
+        recording.become_intentional()
     }
 
     /// Counts the active recording as intentional now, whatever its length.
     pub fn mark_intentional(&mut self) -> bool {
-        let Some(started_at) = self
-            .recording
-            .as_ref()
-            .map(|recording| recording.started_at)
-        else {
+        let Some(recording) = &mut self.recording else {
             return false;
         };
-        self.become_intentional(started_at + MINIMUM_HOLD_DURATION)
+        recording.become_intentional()
     }
 
     /// Ends the active recording's environment (mute, paused media, idle-sleep
@@ -1358,8 +1298,10 @@ impl DictationCapture {
     }
 
     /// The active recording's text so far when its live stream published a
-    /// change since the last call: only with live text on, and only for
-    /// display. The finished clip's transcript replaces it.
+    /// change since the last call: only while something asks the engine for
+    /// partials (Labs › Live text, Live typing, a `/dictations` client, the
+    /// first run's practice, or Stop phrase), and only for display or Stop
+    /// phrase's matching. The finished clip's transcript replaces it.
     pub fn take_partial(&mut self) -> Option<Partial> {
         self.recording.as_mut()?.stream.as_mut()?.take_partial()
     }
@@ -1368,9 +1310,10 @@ impl DictationCapture {
     /// (or the first run's practice) wants it, and logs at debug how far it
     /// has got: word counts against the audio fed, never the words (the
     /// engine logs each stream's count of changes). Every OS's capture loop
-    /// calls it after ingesting audio; it does nothing without live text. The
-    /// change is also returned, so a host can send it to Live typing's input
-    /// method or a `/dictations` client without showing the plate.
+    /// calls it after ingesting audio; it takes nothing without a live stream.
+    /// The change is also returned, so a host can send it to Live typing's
+    /// input method, a `/dictations` client, or Stop phrase's matching, without
+    /// showing the plate.
     pub fn report_live_text(&mut self) -> Option<Partial> {
         let partial = self.take_partial()?;
         let recording = self.recording.as_mut()?;
@@ -1400,10 +1343,10 @@ impl DictationCapture {
         let Some(recording) = &mut self.recording else {
             return;
         };
-        if recording.stream.is_some() {
+        if recording.stream.is_some() || recording.pause_chunks.is_some() {
             return;
         }
-        recording.stream = engine.begin();
+        recording.stream = engine.begin_ignoring_head(recording.head_ignored());
         // The capture retries the stream on each audio chunk; say once, and
         // only when it would have shown live words, why there is none.
         if recording.stream.is_none()
@@ -1417,6 +1360,9 @@ impl DictationCapture {
                     .unwrap_or("no live stream is available"),
                 "no live stream has opened yet; provisional words show only if one opens later"
             );
+        }
+        if recording.stream.is_none() {
+            recording.pause_chunks = engine.begin_pause_chunks().map(Box::new);
         }
         recording.show_live_text = recording.stream.is_some()
             && (crate::labs::live_text() || crate::dictation::live_text::board_demanded());
@@ -1437,58 +1383,20 @@ impl DictationCapture {
         })
     }
 
-    /// The tail a shortcut finish at `ended_at` keeps, judged on the audio
-    /// recorded so far: [`POST_RELEASE_TAIL`], or, while speech carries on
-    /// past it, until [`TAIL_QUIET_FRAMES`] of quiet or [`MAX_RELEASE_TAIL`].
-    /// Only sustained speech grows it, never a key click, and never the
-    /// stop tone of `tone` length that sounds from the release: speech must
-    /// also be heard after the tone could have reached the microphone.
-    pub fn release_tail(&self, ended_at: CaptureInstant, tone: Duration) -> ReleaseTail {
-        let Some(recording) = &self.recording else {
-            return ReleaseTail::Through(POST_RELEASE_TAIL);
+    /// Caps the live stream at the audio this finish keeps: everything through
+    /// the shortest possible tail, in final-clip coordinates. A longer tail, and audio
+    /// captured while the tail decides, arrive from the finished clip instead,
+    /// so the stream is never fed past the clip from here on. What it heard
+    /// before the finish can still sit past the clip's end, which the engine's
+    /// overfeed tolerance covers.
+    pub fn limit_stream_to(&mut self, ended_at: CaptureInstant, tail: Duration) {
+        let Some(recording) = &mut self.recording else {
+            return;
         };
-        let through = recording.recorded_through.unwrap_or(ended_at);
-        if through < ended_at + POST_RELEASE_TAIL {
-            return ReleaseTail::Waiting { growing: false };
-        }
-        let voice = &recording.voice;
-        let heard = voice.frames();
-        let capped = through >= ended_at + MAX_RELEASE_TAIL;
-        let base = recording.frame_at(ended_at + POST_RELEASE_TAIL).min(heard);
-        if !voice.talking_until(base, 0) {
-            return ReleaseTail::Through(POST_RELEASE_TAIL);
-        }
-        // What runs into the base tail's end may be the tone; speech must
-        // carry on once it is over.
-        let after_tone = if tone.is_zero() {
-            0
-        } else {
-            recording.frame_at(ended_at + tone + STOP_TONE_MARGIN)
-        };
-        let decision = base.max(after_tone + TAIL_SPEECH_FRAMES);
-        if decision > recording.frame_at(ended_at + MAX_RELEASE_TAIL) {
-            return ReleaseTail::Through(POST_RELEASE_TAIL);
-        }
-        if heard < decision {
-            return if capped {
-                ReleaseTail::Through(POST_RELEASE_TAIL)
-            } else {
-                ReleaseTail::Waiting { growing: true }
-            };
-        }
-        if !voice.talking_until(decision, after_tone) {
-            return ReleaseTail::Through(POST_RELEASE_TAIL);
-        }
-        let tail = |frame| {
-            recording
-                .after(ended_at, frame)
-                .clamp(POST_RELEASE_TAIL, MAX_RELEASE_TAIL)
-        };
-        match voice.quiet_end(decision, heard) {
-            Some(end) => ReleaseTail::Through(tail(end)),
-            None if capped => ReleaseTail::Through(MAX_RELEASE_TAIL),
-            None => ReleaseTail::Waiting { growing: true },
-        }
+        let through = recording.pre_press
+            + ended_at.duration_since(recording.started_at)
+            + tail.min(release_tail::MIN_RELEASE_TAIL);
+        recording.feed_limit = Some(samples_for(through, PARAKEET_SAMPLE_RATE));
     }
 
     /// Finishes at the exact `ended_at` event, keeping audio through
@@ -1503,6 +1411,7 @@ impl DictationCapture {
         };
 
         let stream = recording.stream.take();
+        let pause_chunks = recording.pause_chunks.take();
         let kept_tail = recording
             .recorded_through
             .and_then(|through| through.checked_duration_since(ended_at))
@@ -1526,6 +1435,7 @@ impl DictationCapture {
             source: None,
             samples,
             stream,
+            pause_chunks,
             #[cfg(target_os = "macos")]
             capture,
         })
@@ -2039,6 +1949,33 @@ mod tests {
     }
 
     #[test]
+    fn a_reported_effect_raises_the_head_from_the_recorded_timeline() {
+        let origin = capture_time();
+        let mut capture = DictationCapture::new(16_000);
+        capture.start_hotkey_at(origin, Duration::ZERO);
+        capture.ingest(&[0.0; 8_000], origin + Duration::from_millis(500));
+        let recording = capture.recording.as_mut().unwrap();
+
+        // The effect landed 400 ms into the clip: 6,400 samples plus the
+        // 40 ms speaker-to-microphone margin.
+        let head = recording
+            .note_suppression_through(origin + Duration::from_millis(400))
+            .expect("the head grows");
+        assert_eq!(recording.output_suppression_through, 7_040);
+        assert_eq!(head, opening_head::ignored_head(Duration::ZERO, 7_040));
+        // A report at or behind it changes nothing.
+        assert_eq!(
+            recording.note_suppression_through(origin + Duration::from_millis(400)),
+            None
+        );
+        // A report handled before its audio arrived projects forward (bounded).
+        assert_eq!(
+            recording.note_suppression_through(origin + Duration::from_millis(600)),
+            Some(opening_head::ignored_head(Duration::ZERO, 10_240))
+        );
+    }
+
+    #[test]
     fn delayed_release_removes_audio_captured_after_the_physical_release() {
         let mut capture = DictationCapture::new(16_000);
         let origin = capture_time();
@@ -2082,7 +2019,60 @@ mod tests {
         assert!(!clip.samples.contains(&13.0));
         assert_eq!(clip.tail_samples, 3_200);
         // Press to release: no pre-roll, no tail.
-        assert_eq!(clip.held_ms(), 1_000);
+    }
+
+    #[test]
+    fn a_long_release_tail_never_feeds_the_stream_past_the_clip() {
+        // A release whose last word runs into the tail makes the audio owner
+        // wait for the stop tone plus speech after it before it keeps the base
+        // tail (the default Classic stop sound is 428 ms). Everything captured
+        // meanwhile is audio the clip trims, so the stream must not hear it:
+        // the engine refuses a stream fed well past the clip and transcribes
+        // the whole clip instead.
+        let (engine, commands) = TranscriptionEngine::for_test();
+        let origin = capture_time();
+        let mut capture = DictationCapture::new(16_000);
+        capture.ingest(&vec![0.0; 16_000], origin);
+        capture.start_at(origin);
+        let released = origin + Duration::from_secs(1);
+        let mut through = origin;
+        while through < released {
+            through = through + Duration::from_millis(20);
+            capture.ingest(&tone(0.3, 320).collect::<Vec<_>>(), through);
+        }
+        assert!(capture.become_intentional(origin + MINIMUM_HOLD_DURATION));
+        capture.begin_stream(&engine);
+        // The finish begins here, as the audio owner's does.
+        capture.limit_stream_to(released, POST_RELEASE_TAIL);
+        let stop_tone = Duration::from_millis(428);
+        while through < released + stop_tone {
+            through = through + Duration::from_millis(20);
+            capture.ingest(&tone(0.3, 320).collect::<Vec<_>>(), through);
+        }
+        let mut tail = None;
+        while through < released + MAX_RELEASE_TAIL {
+            if let ReleaseTail::Through(kept) = capture.release_tail(released, stop_tone) {
+                tail = Some(kept);
+                break;
+            }
+            through = through + Duration::from_millis(20);
+            capture.ingest(&vec![0.0; 320], through);
+        }
+        // Speech ran into the tail, and the tail still settled on its base
+        // once the tone was over.
+        assert_eq!(tail, Some(POST_RELEASE_TAIL));
+        let Finish::Transcribe(clip) = capture.finish_with_tail(released, POST_RELEASE_TAIL) else {
+            panic!("expected transcription")
+        };
+        assert_eq!(clip.duration_ms(), 1_650);
+        let (fed, begun, _) = stream_traffic(&commands);
+        assert_eq!(begun, 1);
+        assert!(
+            fed.len() <= clip.samples.len(),
+            "the stream heard {} samples but the clip keeps {}",
+            fed.len(),
+            clip.samples.len()
+        );
     }
 
     /// Records `sound(ms)` (milliseconds from the release, which is 1 s after
@@ -2162,6 +2152,155 @@ mod tests {
         assert_eq!(tail, POST_RELEASE_TAIL);
         assert_eq!(waited, POST_RELEASE_TAIL);
         assert_eq!(clip.duration_ms(), 1_650);
+    }
+
+    #[test]
+    fn a_quiet_release_saves_at_least_120_ms_of_tail_wait() {
+        let (tail, waited, clip) = release_tail_for(voice(-800.0, -220.0), Duration::ZERO);
+        assert_eq!(tail, Duration::from_millis(40));
+        assert!(waited <= Duration::from_millis(80), "{waited:?}");
+        assert_eq!(clip.duration_ms(), 1_490);
+        // The last voiced samples remain in the finished clip.
+        assert!(
+            clip.samples[(450 + 760) * 16..(450 + 780) * 16]
+                .iter()
+                .any(|sample| sample.abs() > 0.1)
+        );
+    }
+
+    /// Deterministic latency benchmark: elapsed microphone time, not build
+    /// time or scheduler jitter. End-to-end paste latency is a separate bench.
+    #[test]
+    fn release_tail_latency_budget() {
+        let mut waits = Vec::new();
+        for pause_ms in [180.0, 200.0, 220.0, 250.0, 300.0] {
+            let (tail, waited, _) = release_tail_for(voice(-800.0, -pause_ms), Duration::ZERO);
+            assert_eq!(tail, Duration::from_millis(40));
+            waits.push(waited);
+        }
+        waits.sort();
+        assert!(waits[waits.len() / 2] <= Duration::from_millis(80));
+        assert!(POST_RELEASE_TAIL - waits[waits.len() - 1] >= Duration::from_millis(120));
+    }
+
+    #[test]
+    fn a_short_release_tail_never_feeds_the_stream_past_the_clip() {
+        let (engine, commands) = TranscriptionEngine::for_test();
+        let origin = capture_time();
+        let released = origin + Duration::from_secs(1);
+        let mut capture = DictationCapture::new(16_000);
+        capture.ingest(&vec![0.0; 16_000], origin);
+        capture.start_at(origin);
+        for chunk in 1..=50_u64 {
+            let samples: Vec<_> = ((chunk - 1) * 320..chunk * 320)
+                .map(|index| voice(-800.0, -220.0)(index as f64 / 16.0 - 1_000.0))
+                .collect();
+            capture.ingest(&samples, origin + Duration::from_millis(chunk * 20));
+        }
+        assert!(capture.become_intentional(origin + MINIMUM_HOLD_DURATION));
+        capture.begin_stream(&engine);
+        capture.limit_stream_to(released, POST_RELEASE_TAIL);
+        // A whole 200 ms callback arrives at once. The stream must stop
+        // at the shortest possible tail even before the decision is made.
+        capture.ingest(&[0.0; 3_200], released + POST_RELEASE_TAIL);
+        let ReleaseTail::Through(tail) = capture.release_tail(released, Duration::ZERO) else {
+            panic!("quiet tail should be decided");
+        };
+        assert_eq!(tail, Duration::from_millis(40));
+        let Finish::Transcribe(clip) = capture.finish_with_tail(released, tail) else {
+            panic!("expected transcription");
+        };
+        let (fed, begun, _) = stream_traffic(&commands);
+        assert_eq!(begun, 1);
+        assert!(fed.len() <= clip.samples.len());
+        assert_eq!(clip.duration_ms(), 1_490);
+    }
+
+    #[test]
+    fn a_short_pause_only_receives_its_measured_silence_credit() {
+        let (tail, waited, _) = release_tail_for(voice(-800.0, -120.0), Duration::ZERO);
+        assert!((Duration::from_millis(80)..=Duration::from_millis(120)).contains(&tail));
+        assert!(waited >= tail && waited <= tail + Duration::from_millis(40));
+    }
+
+    #[test]
+    fn renewed_energy_after_key_up_cancels_the_short_tail() {
+        let (tail, _, clip) = release_tail_for(
+            |ms| voice(-800.0, -220.0)(ms) + voice(20.0, 170.0)(ms),
+            Duration::ZERO,
+        );
+        assert!(tail >= POST_RELEASE_TAIL);
+        assert!(
+            clip.samples[(450 + 1_140) * 16..(450 + 1_160) * 16]
+                .iter()
+                .any(|sample| sample.abs() > 0.1)
+        );
+    }
+
+    #[test]
+    fn low_snr_trailing_consonants_are_not_treated_as_quiet() {
+        // Room at -78 dBFS, trailing energy at -67 dBFS: below the speech
+        // cutoff, but clearly above the stricter quiet threshold.
+        let oscillation = |ms: f64, db: f64, hz: f64| {
+            (10_f64.powf(db / 20.0)
+                * 2_f64.sqrt()
+                * (2.0 * std::f64::consts::PI * hz * ms / 1_000.0).sin()) as f32
+        };
+        for onset in [-80.0, 0.0, 20.0] {
+            let (tail, waited, clip) = release_tail_for(
+                |ms| {
+                    oscillation(ms, -78.0, 90.0)
+                        + voice(-800.0, -220.0)(ms)
+                        + if (onset..170.0).contains(&ms) {
+                            oscillation(ms, -67.0, 2_400.0)
+                        } else {
+                            0.0
+                        }
+                },
+                Duration::ZERO,
+            );
+            assert_eq!(tail, POST_RELEASE_TAIL, "onset {onset}");
+            assert!(waited >= POST_RELEASE_TAIL);
+            assert!(
+                clip.samples[(450 + 1_140) * 16..(450 + 1_160) * 16]
+                    .iter()
+                    .any(|sample| sample.abs() > 0.0004)
+            );
+        }
+    }
+
+    #[test]
+    fn quiet_tail_waits_for_classified_audio_at_every_input_rate() {
+        for rate in [8_000, 16_000, 44_100, 48_000] {
+            let mut capture = DictationCapture::new(rate);
+            let origin = capture_time();
+            capture.start_at(origin);
+            let released = origin + Duration::from_secs(1);
+            let mut decided = None;
+            for chunk in 1..=65_u64 {
+                let frames = rate as u64 / 50;
+                let samples: Vec<_> = ((chunk - 1) * frames..chunk * frames)
+                    .map(|index| {
+                        voice(-800.0, -220.0)(index as f64 * 1_000.0 / rate as f64 - 1_000.0)
+                    })
+                    .collect();
+                let through = origin + Duration::from_millis(chunk * 20);
+                capture.ingest(&samples, through);
+                if through >= released
+                    && let ReleaseTail::Through(tail) =
+                        capture.release_tail(released, Duration::ZERO)
+                {
+                    decided = Some((tail, through.duration_since(released)));
+                    break;
+                }
+            }
+            let (tail, waited) = decided.expect("resampled quiet audio settles");
+            assert_eq!(tail, Duration::from_millis(40), "rate {rate}");
+            assert!(
+                waited <= Duration::from_millis(160),
+                "rate {rate}: {waited:?}"
+            );
+        }
     }
 
     #[test]
@@ -2288,6 +2427,27 @@ mod tests {
         };
         assert_eq!(clip.duration_ms(), 30_450);
         assert_eq!(clip.samples.first(), Some(&0.25));
+    }
+
+    #[test]
+    fn pending_zero_sentinel_caps_warm_ring_retention() {
+        let mut capture = DictationCapture::new(16_000);
+        // Simulate hours of machine uptime with a CaptureInstant::ZERO sentinel
+        // (e.g. from TapDisabled) sitting in oldest_pending.
+        let uptime = CaptureInstant::from_nanos(10 * 3_600 * 1_000_000_000);
+        for second in 0..75 {
+            capture.ingest_with_pending(
+                &vec![second as f32; 16_000],
+                uptime + Duration::from_secs(second),
+                Some(CaptureInstant::ZERO),
+            );
+        }
+        assert_eq!(
+            capture.ring.len(),
+            samples_for(MAX_TIMELINE_BUFFER_DURATION, 16_000)
+        );
+        assert_eq!(capture.ring.front(), Some(&15.0));
+        assert_eq!(capture.ring.back(), Some(&74.0));
     }
 
     #[test]
@@ -2614,6 +2774,75 @@ mod tests {
             panic!("expected transcription")
         };
         assert!(clip.take_stream().is_none());
+        assert!(clip.take_pause_chunks().is_none());
         assert!(commands.try_iter().next().is_none());
+    }
+
+    #[test]
+    fn unified_english_without_live_text_uses_pause_chunks_only_for_long_captures() {
+        use crate::transcription::engine::Command;
+        use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection};
+        use crate::transcription::pause_segmenter::tests::utterance;
+
+        let (engine, commands) = TranscriptionEngine::for_test_with_selection(
+            TranscriptionSelection {
+                model: TranscriptionModelId::ParakeetUnifiedEnglish,
+                language: "en".into(),
+            },
+            true,
+        );
+        let start = capture_time();
+
+        // Short capture (~6 s): PauseChunks attaches, sends ZERO commands,
+        // and clip finishes on the single-clip path.
+        let mut capture = DictationCapture::new(16_000);
+        capture.start(start);
+        assert!(capture.become_intentional(start + MINIMUM_HOLD_DURATION));
+        capture.begin_stream(&engine);
+        assert!(!capture.is_streaming());
+        let short_audio = utterance(&[(3_000, 600), (2_500, 0)], -70.0);
+        let mut through = start;
+        for chunk in short_audio.chunks(1_600) {
+            through = through + Duration::from_millis(100);
+            capture.ingest(chunk, through);
+        }
+        assert!(
+            commands.try_iter().next().is_none(),
+            "short dictation must send zero commands before release"
+        );
+        let Finish::Transcribe(mut clip) = capture.finish(through) else {
+            panic!("expected transcription")
+        };
+        assert!(clip.take_stream().is_none());
+        let short_chunks = clip.take_pause_chunks().expect("pause chunks handle");
+        assert_eq!(short_chunks.submitted_chunks(), 0);
+        drop(short_chunks);
+        assert!(
+            commands.try_iter().next().is_none(),
+            "dropping unused pause chunks sends no CancelChunks"
+        );
+
+        // Long capture (~14 s with a 600 ms pause after 11 s): seals 1 chunk
+        // while recording and respects limit_stream_to on release.
+        capture.start(through + Duration::from_secs(1));
+        let long_start = through + Duration::from_secs(1);
+        assert!(capture.become_intentional(long_start + MINIMUM_HOLD_DURATION));
+        capture.begin_stream(&engine);
+        let long_audio = utterance(&[(11_000, 600), (2_500, 0)], -70.0);
+        let mut through = long_start;
+        for chunk in long_audio.chunks(1_600) {
+            through = through + Duration::from_millis(100);
+            capture.ingest(chunk, through);
+        }
+        let queued: Vec<_> = commands.try_iter().collect();
+        assert_eq!(queued.len(), 1);
+        assert!(matches!(queued[0], Command::PreEncodeChunk(_)));
+
+        // Cancelling a long capture aborts and notifies the engine cleanly.
+        capture.cancel();
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::CancelChunks { .. })
+        ));
     }
 }

@@ -13,7 +13,7 @@ use super::*;
 
 const SIZE: (f32, f32) = (980.0, 760.0);
 
-fn runtime(scene: &str) -> Runtime<Ui> {
+pub(super) fn runtime(scene: &str) -> Runtime<Ui> {
     let mut state = Ui::with(AppSettings::default(), Service::Fixture(Vec::new()));
     let (_, apply) = SCENES
         .iter()
@@ -154,6 +154,34 @@ fn the_pane_title_is_its_heading() {
     assert_eq!(name(&title), "History");
 }
 
+/// VibeHex: the version lives in About, not a sidebar footer: a local
+/// build reads "Version X (commit)" beside a Local mark, no middle dot.
+#[test]
+fn the_local_build_shows_its_commit_in_about() {
+    let rt = runtime("mac-local-build");
+    let version = node(&rt, "version");
+    assert_eq!(name(&version), "Version 3.4.0 (fc837db)");
+    assert!(rt.find("build-badge").is_some());
+    assert!(!name(&version).contains('·'));
+}
+
+/// The stats dialog's daily chart is one image, and its name carries today's
+/// count and the busiest day's.
+#[test]
+fn the_stats_chart_names_todays_and_the_busiest_days_counts() {
+    let rt = runtime("history-stats");
+    let tree = rt.accessibility_json();
+    let chart = nodes(&tree)
+        .into_iter()
+        .find(|(path, node)| path.ends_with("/bars") && node["role"] == "image")
+        .map(|(_, node)| node)
+        .expect("the daily chart");
+    assert_eq!(
+        name(chart),
+        "Dictations per day: 5 today, 9 on the busiest day"
+    );
+}
+
 /// The sidebar is a list whose shown pane is selected, and choosing
 /// another through accessibility switches to it, as a click does.
 #[test]
@@ -241,6 +269,30 @@ fn choices_name_what_they_choose_and_read_their_value() {
     assert!(microphone["value"].as_str().is_some_and(|v| !v.is_empty()));
 }
 
+/// The Sounds sheet's volume reads as a percent, and each set's play
+/// button is named inside the set's row.
+#[test]
+fn the_sounds_sheet_names_its_slider_and_play_buttons() {
+    let mut rt = runtime("sound-sets");
+    rt.state.settings.sound_effect_volume = 0.35;
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    let all = nodes(&tree);
+    let slider = all
+        .iter()
+        .find(|(path, node)| path.contains("sound-volume-slider") && node["role"] == "slider")
+        .map(|(_, node)| *node)
+        .expect("the volume slider");
+    assert_eq!(name(slider), "Sound volume");
+    assert_eq!(slider["value"].as_str(), Some("35%"));
+    let plays: Vec<_> = all
+        .iter()
+        .filter(|(path, node)| path.contains("set-") && node["key"] == "play")
+        .collect();
+    assert_eq!(plays.len(), crate::feedback::SoundSet::ALL.len());
+    assert!(plays.iter().all(|(_, node)| name(node) == "Play"));
+}
+
 /// The model picker is a dialog named by its title, the only part of the
 /// window a screen reader reaches while it is open.
 #[test]
@@ -248,7 +300,7 @@ fn the_model_picker_is_a_named_modal_dialog() {
     let mut rt = runtime("portal");
     assert!(rt.accessibility_action("transcription-control", Action::Click, None));
     settle(&mut rt);
-    assert!(rt.state.picker.open);
+    assert!(rt.state.is_modal(Modal::Picker));
     let picker = node(&rt, "transcription-picker");
     assert_eq!(picker["role"], "dialog");
     assert!(!name(&picker).is_empty());

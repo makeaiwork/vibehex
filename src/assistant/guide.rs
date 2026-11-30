@@ -238,10 +238,12 @@ mod tests {
     }
 
     /// Codex gets the whole guide in its prompt, so it has to stay small.
+    /// Raised from 50k to 55k with Hex 3.5's 40 new labs (2026-11-30): the
+    /// articles are already short; small models read by search, not whole.
     #[test]
-    fn the_whole_guide_stays_under_50k_tokens() {
+    fn the_whole_guide_stays_under_55k_tokens() {
         let chars: usize = articles().iter().map(|article| article.body.len()).sum();
-        assert!(chars / 4 < 50_000, "about {} tokens", chars / 4);
+        assert!(chars / 4 < 55_000, "about {} tokens", chars / 4);
     }
 
     /// Every prompt carries the table of contents, small models included.

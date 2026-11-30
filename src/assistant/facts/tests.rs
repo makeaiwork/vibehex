@@ -203,7 +203,7 @@ fn a_shortcut_is_listed_with_its_keycaps_while_its_feature_is_on() {
     assert!(keys.contains(&"dictation_hotkey"), "{keys:?}");
     // Add to vocabulary from a selection is a Mac feature: elsewhere its
     // shortcut isn't one the person has.
-    let here = |key: &str| crate::control::settings::unavailable(key).is_none();
+    let here = |key: &str| crate::control::settings::unavailable_to_cards(key).is_none();
     let quick_add = here("labs.vocabulary_quick_add") && here("vocabulary_add_hotkey");
     assert_eq!(
         keys.contains(&"vocabulary_add_hotkey"),
@@ -288,14 +288,14 @@ fn labs_and_vocabulary_are_counted_from_the_settings() {
 fn the_vocabulary_line_says_what_the_model_and_cleanup_each_read() {
     use crate::transcription::models::TranscriptionModelId;
     let mut settings = sent();
-    settings.vocabulary = (0..97)
+    settings.vocabulary = (0..160)
         .map(|n| VocabularyEntry {
             term: format!("Term {n}"),
             sounds_like: Vec::new(),
         })
         .collect();
     settings.transcription.model = TranscriptionModelId::Orukeet;
-    settings.labs.vocabulary_biasing = true;
+    settings.vocabulary_boost = crate::dictation::vocabulary::VocabularyBoost::Normal;
     let cleanup = |settings: &mut AppSettings, on: bool| {
         settings
             .dictation_processing
@@ -315,13 +315,13 @@ fn the_vocabulary_line_says_what_the_model_and_cleanup_each_read() {
     let facts = Facts::of(&settings, &State::default());
     // The number the Vocabulary sheet shows for this model.
     let read = crate::dictation::vocabulary::terms_read(&settings.vocabulary, "parakeet");
-    assert_eq!(read, 64);
+    assert_eq!(read, 128);
     assert_eq!(facts.vocabulary.speech, Reads::Bias { read, on: true });
     assert_eq!(facts.vocabulary.unused(), 0);
     assert_eq!(
         line(&settings),
-        "Vocabulary: 97 terms; while transcribing, Orukeet is biased toward only the first 64 \
-         (Labs › Vocabulary biasing is on); AI cleanup is on and reads all 97 with their \
+        "Vocabulary: 160 terms; while transcribing, Orukeet is biased toward only the first 128 \
+         (the vocabulary boost is on); AI cleanup is on and reads all 160 with their \
          sounds-like spellings, so every term is still corrected after transcription; before \
          cleanup the app itself writes each exact sounds-like spelling heard as its term, for \
          the whole list, and a term cleanup writes is kept only when what was heard sounds \
@@ -332,27 +332,30 @@ fn the_vocabulary_line_says_what_the_model_and_cleanup_each_read() {
     cleanup(&mut settings, false);
     assert_eq!(
         Facts::of(&settings, &State::default()).vocabulary.unused(),
-        33
+        32
     );
     let off = line(&settings);
-    assert!(off.contains("only the first 64"), "{off}");
+    assert!(off.contains("only the first 128"), "{off}");
     assert!(
-        off.ends_with("AI cleanup is off, so the other 33 are not used in dictation"),
+        off.ends_with("AI cleanup is off, so the other 32 are not used in dictation"),
         "{off}"
     );
 
-    // Biasing off: a Parakeet-family model takes none.
-    settings.labs.vocabulary_biasing = false;
+    // The boost Off: a Parakeet-family model takes none.
+    settings.vocabulary_boost = crate::dictation::vocabulary::VocabularyBoost::Off;
     let unbiased = line(&settings);
     assert!(
-        unbiased.contains("Orukeet uses none of them (Labs › Vocabulary biasing is off"),
+        unbiased.contains("Orukeet uses none of them (the vocabulary boost is Off"),
         "{unbiased}"
     );
-    assert!(unbiased.contains("the other 97 are not used"), "{unbiased}");
+    assert!(
+        unbiased.contains("the other 160 are not used"),
+        "{unbiased}"
+    );
 
     // A short list fits whole; Whisper reads a hint with no switch; GigaAM
     // reads nothing.
-    settings.labs.vocabulary_biasing = true;
+    settings.vocabulary_boost = crate::dictation::vocabulary::VocabularyBoost::Normal;
     settings.vocabulary.truncate(10);
     let short = line(&settings);
     assert!(short.contains("biased toward all of them"), "{short}");

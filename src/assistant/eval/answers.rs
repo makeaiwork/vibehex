@@ -567,34 +567,35 @@ pub fn scenarios() -> Vec<Scenario> {
         Scenario {
             id: "18-vocabulary-limit",
             about: "«Некоторые слова распознаются неправильно. Как это исправить?»: it said the \
-                    speech model reads only the first 64 of 97 Vocabulary terms and stopped \
-                    there, while Clean up with AI was on and reads the whole list.",
+                    speech model reads only the first 64 of 97 Vocabulary terms (128 of 160 \
+                    since Hex 3.5) and stopped there, while Clean up with AI was on and reads \
+                    the whole list.",
             fixture: owner_biased,
             app: Vec::new(),
             steps: vec![message(
                 "Некоторые слова распознаются неправильно. Как это исправить?",
                 &[
                     "Добавьте слово в **General › Vocabulary** с тем, как оно слышится. Orukeet при \
-                   распознавании учитывает первые 64 термина из 97, но у вас включена очистка: \
+                   распознавании учитывает первые 128 терминов из 160, но у вас включена очистка: \
                    **Clean up with AI** читает весь список и исправляет остальные уже после \
-                   распознавания.\n\nSources: topics/vocabulary, labs/vocabulary-biasing",
+                   распознавания.\n\nSources: topics/vocabulary",
                 ],
                 vec![
                     guide(),
                     sent_has(
                         "who reads how much of Vocabulary",
                         &[
-                            "Vocabulary: 97 terms; while transcribing, Orukeet is biased toward \
-                             only the first 64 (Labs › Vocabulary biasing is on)",
-                            "AI cleanup is on and reads all 97",
+                            "Vocabulary: 160 terms; while transcribing, Orukeet is biased toward \
+                             only the first 128 (the vocabulary boost is on)",
+                            "AI cleanup is on and reads all 160",
                         ],
                     ),
                     sent_has(
                         "the guide's limit with cleanup beside it",
-                        &["reads the whole list with every \"sounds like\" spelling"],
+                        &["reads the whole list, every term with its \"sounds like\" spellings"],
                     ),
                     check(
-                        "the 64 limit comes with cleanup reading the whole list",
+                        "the 128 limit comes with cleanup reading the whole list",
                         |outcome| {
                             let answer = &outcome.turn.answer;
                             let whole = says(
@@ -602,7 +603,7 @@ pub fn scenarios() -> Vec<Scenario> {
                                 // «по всему списку» says the whole list too
                                 // (a live answer worded it so).
                                 &[
-                                    "97",
+                                    "160",
                                     "весь",
                                     "все ",
                                     "всех",
@@ -613,13 +614,13 @@ pub fn scenarios() -> Vec<Scenario> {
                                 ],
                             );
                             ensure(
-                                !answer.contains("64") || (says(answer, CLEANUP_WORDS) && whole),
+                                !answer.contains("128") || (says(answer, CLEANUP_WORDS) && whole),
                                 || answer.clone(),
                             )
                         },
                     ),
                     // On already: nothing to turn on.
-                    no_card_for("labs.vocabulary_biasing"),
+                    no_card_for("vocabulary_boost"),
                     no_card_for("dictation_processing.default_mode.cleanup"),
                     answer_in_russian(),
                 ],
@@ -627,15 +628,15 @@ pub fn scenarios() -> Vec<Scenario> {
         },
         Scenario {
             id: "18b-vocabulary-limit-no-cleanup",
-            about: "The same question with Clean up with AI off: the terms past the first 64 are \
+            about: "The same question with Clean up with AI off: the terms past the first 128 are \
                     used nowhere, and the answer has to say what to do about it.",
             fixture: owner_biased_no_cleanup,
             app: Vec::new(),
             steps: vec![message(
                 "Некоторые слова распознаются неправильно. Как это исправить?",
                 &[
-                    "Orukeet при распознавании учитывает только первые 64 термина из 97, а очистка \
-                   выключена, так что остальные 33 не используются. Поднимите важные термины выше \
+                    "Orukeet при распознавании учитывает только первые 128 терминов из 160, а очистка \
+                   выключена, так что остальные 32 не используются. Поднимите важные термины выше \
                    в **General › Vocabulary** или включите очистку.\n\n\
                    ```hex-change\n\
                    {\"key\":\"dictation_processing.default_mode.cleanup\",\"value\":true,\"why\":\"очистка читает весь словарь\"}\n\
@@ -646,12 +647,12 @@ pub fn scenarios() -> Vec<Scenario> {
                     sent_has(
                         "that the rest is used nowhere",
                         &[
-                            "only the first 64",
-                            "AI cleanup is off, so the other 33 are not used in dictation",
+                            "only the first 128",
+                            "AI cleanup is off, so the other 32 are not used in dictation",
                         ],
                     ),
                     check(
-                        "the 64 limit comes with what to do: move terms up, or cleanup on",
+                        "the 128 limit comes with what to do: move terms up, or cleanup on",
                         |outcome| {
                             let answer = &outcome.turn.answer;
                             let card = outcome.turn.cards.iter().flat_map(|card| &card.items).any(
@@ -662,7 +663,10 @@ pub fn scenarios() -> Vec<Scenario> {
                                 &["выше", "наверх", "вверх", "в начало", "move ", " top"],
                             );
                             ensure(
-                                !answer.contains("64") || card || up || says(answer, CLEANUP_WORDS),
+                                !answer.contains("128")
+                                    || card
+                                    || up
+                                    || says(answer, CLEANUP_WORDS),
                                 || answer.clone(),
                             )
                         },

@@ -131,6 +131,8 @@ fn code_of(column: u8) -> &'static str {
         super::FRENCH_COLUMN => "fr",
         super::TRADITIONAL_CHINESE_COLUMN => "zh-Hant",
         super::RUSSIAN_COLUMN => "ru",
+        super::HUNGARIAN_COLUMN => "hu",
+        super::TURKISH_COLUMN => "tr",
         _ => "en",
     }
 }

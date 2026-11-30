@@ -48,7 +48,7 @@ fn mac() -> State {
 
 /// Whether this OS and build take `key`: the tests hold on every OS.
 fn here(key: &str) -> bool {
-    settings::unavailable(key).is_none()
+    settings::unavailable_to_cards(key).is_none()
 }
 
 #[test]

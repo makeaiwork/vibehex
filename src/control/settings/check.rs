@@ -34,6 +34,12 @@ pub fn check_one(
     apply(settings, name, raw, shortcuts)
 }
 
+/// The speech model and its language: `hex settings set` refuses them (read
+/// only there, `hex model use` changes them), but a change of several keys
+/// takes them through [`apply_all`]'s model path, as `hex settings apply`
+/// does, and Assistant's cards change the model that way.
+pub(super) const MODEL_KEYS: [&str; 2] = ["transcription.model", "transcription.language"];
+
 fn check_under(
     settings: &AppSettings,
     values: &Map<String, Value>,
@@ -44,6 +50,7 @@ fn check_under(
     // asking.
     if let Some(error) = values
         .keys()
+        .filter(|name| !MODEL_KEYS.contains(&name.as_str()))
         .find_map(|name| unavailable_under(name, policy))
     {
         return Err(error);
@@ -81,7 +88,8 @@ pub fn kinds() -> impl Iterator<Item = (&'static str, &'static str, Vec<&'static
             super::Kind::Choice(choices) | super::Kind::NumberChoice(choices) => choices.to_vec(),
             _ => Vec::new(),
         };
-        (key.key, key.kind.name(), choices, key.read_only.is_none())
+        let writable = key.read_only.is_none() || MODEL_KEYS.contains(&key.key);
+        (key.key, key.kind.name(), choices, writable)
     })
 }
 

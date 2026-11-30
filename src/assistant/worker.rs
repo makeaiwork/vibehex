@@ -1071,7 +1071,8 @@ mod tests {
         let elsewhere = crate::control::settings::kinds()
             .map(|(key, ..)| key)
             .find(|key| {
-                key.starts_with("labs.") && crate::control::settings::unavailable(key).is_some()
+                key.starts_with("labs.")
+                    && crate::control::settings::unavailable_to_cards(key).is_some()
             });
         let Some(key) = elsewhere else {
             return;
@@ -1410,7 +1411,7 @@ mod tests {
             assert!(instructions.contains("Sources:"));
             assert!(input.contains("earlier answer") && input.contains("Zoom"));
             streamed.unwrap()(5, "Yes.\nSour");
-            Ok("Yes.\n\nSources: labs/meetings".into())
+            Ok("Yes.\n\nSources: topics/meetings".into())
         });
         assert!(start(
             question("Zoom?"),
@@ -1422,7 +1423,7 @@ mod tests {
         let (conversation, turn) = finished();
         assert_eq!(conversation, 7);
         assert_eq!(turn.answer, "Yes.");
-        assert_eq!(turn.sources, ["labs/meetings"]);
+        assert_eq!(turn.sources, ["topics/meetings"]);
         assert_eq!((turn.model.as_str(), turn.stopped), ("GPT", false));
         assert!(answering().is_none());
     }

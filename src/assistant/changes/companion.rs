@@ -32,7 +32,7 @@ pub struct Pair {
 }
 
 /// Every switch with a companion.
-pub const PAIRS: [Pair; 5] = [
+pub const PAIRS: [Pair; 4] = [
     Pair {
         switch: "labs.unload_idle",
         value: "labs.unload_idle_minutes",
@@ -47,11 +47,6 @@ pub const PAIRS: [Pair; 5] = [
         switch: "labs.caps_lock_dictation",
         value: "labs.caps_lock_light",
         says: "light {}",
-    },
-    Pair {
-        switch: "labs.yolo_mode",
-        value: "labs.yolo_mode_seconds",
-        says: "longer than {}",
     },
     Pair {
         switch: "experimental.hex_microphone",
@@ -95,7 +90,9 @@ pub fn of(settings: &AppSettings, key: &str, to: &Value) -> Option<Companion> {
         return None;
     }
     let pair = PAIRS.iter().find(|pair| pair.switch == key)?;
-    settings::unavailable(pair.value).is_none().then_some(())?;
+    settings::unavailable_to_cards(pair.value)
+        .is_none()
+        .then_some(())?;
     let (_, _, choices, writable) = settings::kinds().find(|(known, ..)| *known == pair.value)?;
     let from = current(settings, pair.value)?;
     let options: Vec<Value> = choices
@@ -191,7 +188,7 @@ mod tests {
             assert!(!super::super::catalog::never(pair.value));
             // A pair this OS lacks (calendar reminders off macOS) is never
             // offered here, and a save would refuse it.
-            if settings::unavailable(pair.value).is_some() {
+            if settings::unavailable_to_cards(pair.value).is_some() {
                 assert!(of(&settings, pair.switch, &json!(true)).is_none());
                 continue;
             }
@@ -228,7 +225,7 @@ mod tests {
         assert!(of(&settings, "labs.smart_spacing", &json!(true)).is_none());
         // Calendar reminders are macOS's: elsewhere the switch has none.
         let lead = of(&settings, "meetings.calendar.remind", &json!(true));
-        match settings::unavailable("meetings.calendar.lead_minutes") {
+        match settings::unavailable_to_cards("meetings.calendar.lead_minutes") {
             None => assert_eq!(lead.unwrap().from, json!("1")),
             Some(_) => assert!(lead.is_none()),
         }
@@ -253,20 +250,6 @@ mod tests {
         assert_eq!((before.as_str(), after.as_str()), ("after", ""));
         let (before, after) = around(&PAIRS[1]);
         assert_eq!((before.as_str(), after.as_str()), ("remind me", ""));
-        // YOLO mode's "Longer than", its seconds as its Labs card names
-        // them.
-        assert_eq!(label("labs.yolo_mode_seconds", &json!("2")), "2 s");
-        let yolo = PAIRS
-            .iter()
-            .find(|pair| pair.switch == "labs.yolo_mode")
-            .unwrap();
-        let (before, after) = around(yolo);
-        assert_eq!((before.as_str(), after.as_str()), ("longer than", ""));
-        let mut settings = AppSettings::default();
-        settings.labs.yolo_mode_seconds = 3;
-        let companion = of(&settings, "labs.yolo_mode", &json!(true)).unwrap();
-        assert_eq!(companion.from, json!("3"));
-        assert_eq!(companion.options.len(), 5);
     }
 
     /// A follow-up's Yes to Unload model when idle is a row that carries its

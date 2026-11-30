@@ -262,7 +262,7 @@ mod tests {
     fn the_starter_list_is_the_presets_vocabulary() {
         let starter = starter();
         // The count the Labs row, the guide, and docs/features state.
-        assert_eq!(starter.len(), 90);
+        assert_eq!(starter.len(), 91);
         let mut settings = AppSettings::default();
         russian_vibe_coding(&mut settings, true);
         assert_eq!(settings.vocabulary, starter);
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(terms(&settings), ["Trello", "Kit"]);
 
         russian_vibe_coding(&mut settings, true);
-        assert_eq!(settings.vocabulary.len(), 92);
+        assert_eq!(settings.vocabulary.len(), 93);
         for term in ["Trello", "Kit", "Claude Code", "New Session", "AskTool"] {
             assert!(vocabulary::contains(&settings.vocabulary, term), "{term}");
         }
@@ -328,7 +328,7 @@ mod tests {
                 settings.vocabulary.push(entry);
             }
         }
-        assert_eq!(settings.vocabulary.len(), 80 + 1 + 16);
+        assert_eq!(settings.vocabulary.len(), 80 + 1 + 17);
         russian_vibe_coding(&mut settings, false);
         assert_eq!(terms(&settings), ["Kit"]);
     }

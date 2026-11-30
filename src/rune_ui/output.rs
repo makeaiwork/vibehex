@@ -9,14 +9,15 @@ use rune::{El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, TextInput};
 
 use super::controls::{
-    ButtonKind, CardRow, DESCRIPTION, METRICS, Paint, PushSize, button, card, folding, note, page,
-    raised, status_dot,
+    ButtonKind, CardRow, Choice, DESCRIPTION, METRICS, Paint, PushSize, button, card, folding,
+    note, page, raised, select_sized, setting_row, status_dot,
 };
 use super::icons::MIC;
 use super::lists::{Tone, tone_tag};
 use super::modes::{application_icon, monogram};
+use super::settings::toggle_menu;
 use super::spark::{Spark, spark};
-use super::{ShortcutTarget, Ui};
+use super::{Menu, ShortcutTarget, Ui};
 use crate::app_settings::DictationMode;
 use crate::desktop::i18n::{tr, tr_fill};
 use crate::dictation::text_replacements::ReplacementSet;
@@ -28,6 +29,9 @@ pub(super) mod local_cleanup;
 
 /// The agent card's spark, this many points square.
 const SPARK: f32 = 30.0;
+/// The narrowest the agent card's lead (spark and copy) gets before its
+/// actions wrap below it.
+const AGENT_TEXT_MIN: f32 = 160.0;
 /// Each app rule's folding steps, by its place in the list.
 const RULE_STEPS: [&str; 8] = [
     "rule0-steps",
@@ -205,7 +209,10 @@ fn steps(ui: &Ui, mode: &DictationMode) -> Vec<Step> {
 fn builtin(id: &str) -> Option<(&'static str, &'static str)> {
     match id {
         "lowercase" => Some((tr("Lowercase"), tr("Lowercases everything"))),
-        "no-trailing-punctuation" => Some((tr("No final period"), tr("Drops the last . ! or ?"))),
+        "no-trailing-punctuation" => Some((
+            tr("No final period"),
+            tr("Drops the final period, keeps ? and !"),
+        )),
         "spongebob-case" => Some((tr("SpongeBob case"), tr("aLtErNaTeS every letter"))),
         _ => None,
     }
@@ -230,8 +237,15 @@ pub(super) fn pane(ui: &Ui, p: Paint, reduced: bool, layer: &mut Vec<El>) -> El 
     let processing = &ui.settings.dictation_processing;
     let mut content = page("output-content")
         .children(trust_card(ui, p))
-        .child(agent_card(ui, p, reduced))
+        .child(agent_card(ui, p, reduced));
+    // Labs › Dictation style writes every dictation after the corrections
+    // and any rewrite, before the transformations below.
+    if ui.settings.labs.dictation_style {
+        content = content.child(dictation_style(ui, p, layer));
+    }
+    content = content
         .child(every_dictation(ui, p, &processing.default_mode))
+        // VibeHex: AI cleanup's engines (`output::ai_cleanup`).
         .children(ai_cleanup::section(ui, p, layer));
     #[cfg(target_os = "linux")]
     if ui.settings.labs.typed_text {
@@ -286,8 +300,8 @@ fn agent_card(ui: &Ui, p: Paint, reduced: bool) -> El {
             .child(
                 row()
                     .key("lead")
-                    .w(200.0)
                     .grow(1.0)
+                    .min_w(AGENT_TEXT_MIN)
                     .gap(12.0)
                     .center_y()
                     .child(mark)
@@ -298,6 +312,11 @@ fn agent_card(ui: &Ui, p: Paint, reduced: bool) -> El {
                     .key("actions")
                     .gap(4.0)
                     .center_y()
+                    // Below the window's usual minimum width the two labels
+                    // no longer fit side by side; stack them instead of
+                    // running past the card.
+                    .shrink()
+                    .flex_wrap()
                     .child(open)
                     .child(edit),
             ),
@@ -407,6 +426,53 @@ fn every_dictation(ui: &Ui, p: Paint, mode: &DictationMode) -> El {
         tr("Every dictation"),
         tr("Runs top to bottom"),
         rows,
+    )
+}
+
+/// Labs › Dictation style: which of the iPhone app's four styles every
+/// dictation is written as. The row is here only while the lab is on.
+fn dictation_style(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+    use crate::app_settings::DictationStyle;
+    let current = ui.settings.labs.dictation_style_choice;
+    let choices = DictationStyle::ALL
+        .into_iter()
+        .map(|style| Choice {
+            label: tr(style.name()).to_owned(),
+            detail: Some(tr(style.hint()).to_owned()),
+            selected: style == current,
+            choose: Box::new(move |ui| {
+                ui.open = None;
+                ui.update(|settings| settings.labs.dictation_style_choice = style);
+            }),
+        })
+        .collect();
+    let control = select_sized(
+        p,
+        "dictation-style-choice",
+        tr("Style"),
+        tr(current.name()),
+        None,
+        ui.open == Some(Menu::Pick("dictation-style")),
+        choices,
+        |ui| toggle_menu(ui, Menu::Pick("dictation-style")),
+        layer,
+        200.0,
+    );
+    labeled(
+        p,
+        "dictation-style",
+        tr("Dictation style"),
+        tr("After the rewrite"),
+        vec![
+            setting_row(
+                p,
+                "dictation-style-row",
+                tr("Style"),
+                Some(tr(current.hint())),
+                control,
+            )
+            .into(),
+        ],
     )
 }
 
