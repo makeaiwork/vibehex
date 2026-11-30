@@ -1073,6 +1073,8 @@ mod tests {
             .find(|key| {
                 key.starts_with("labs.")
                     && crate::control::settings::unavailable_to_cards(key).is_some()
+                    // A key no card ever offers is refused before "not here".
+                    && !crate::assistant::changes::catalog::never(key)
             });
         let Some(key) = elsewhere else {
             return;

@@ -18,7 +18,11 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
     let armed = pane.delete_armed.as_deref() == Some(meeting.id.as_str());
     let renaming = pane.renaming.as_deref() == Some(meeting.id.as_str());
     let can_select = selectable(ui, meeting);
-    let selecting = can_select && pane.selection.active();
+    // VibeHex: the meeting's tabs; a selection lives on the Transcript tab.
+    let tab = super::super::meeting_tabs::open(ui, meeting);
+    let selecting = can_select
+        && pane.selection.active()
+        && tab == super::super::meeting_tabs::MeetingTab::Transcript;
     let mut actions = Vec::new();
     let mut confirm = None;
     if armed && !active && !meeting.notes_running {
@@ -171,7 +175,6 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
     }
     // VibeHex: the meeting's tabs (Summary, Transcript, Requests) hold what
     // Hex shows as one page.
-    let tab = super::super::meeting_tabs::open(ui, meeting);
     if let Some(strip) = super::super::meeting_tabs::strip(ui, p, meeting, layer) {
         body = body.child(strip);
     }

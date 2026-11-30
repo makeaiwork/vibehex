@@ -131,7 +131,12 @@ pub(super) fn action(p: Paint) -> El {
         None,
         tr("Select lines"),
         None,
-        |ui: &mut Ui, _| ui.meetings.selection.start(),
+        |ui: &mut Ui, _| {
+            ui.meetings.selection.start();
+            // VibeHex: lines are chosen on the Transcript tab, so the
+            // selection opens it.
+            ui.meetings.tab = Some(super::super::meeting_tabs::MeetingTab::Transcript);
+        },
     )
 }
 

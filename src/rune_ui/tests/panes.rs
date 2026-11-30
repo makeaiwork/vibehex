@@ -3308,14 +3308,11 @@ fn the_labs_tabs_keep_their_place_as_the_count_grows() {
     let mut rt = runtime("mac-labs", true, (980.0, 4000.0));
     let tabs = |rt: &Runtime<Ui>| element(rt, "labs-tab").rect;
     let count = |rt: &Runtime<Ui>| {
+        // VibeHex: the tab reads "Turned on (3)", no middle dot.
         let label = element(rt, "labs-tab/segment1/label").text.clone().unwrap();
         label
             .chars()
-            .rev()
-            .take_while(char::is_ascii_digit)
-            .collect::<String>()
-            .chars()
-            .rev()
+            .filter(char::is_ascii_digit)
             .collect::<String>()
             .parse::<usize>()
             .unwrap()

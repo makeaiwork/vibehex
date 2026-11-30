@@ -100,7 +100,12 @@ const DOWNLOADED: &str = "labs.picker_downloaded";
 fn elsewhere() -> Option<&'static str> {
     settings::kinds()
         .map(|(key, ..)| key)
-        .find(|key| key.starts_with("labs.") && settings::unavailable_to_cards(key).is_some())
+        .find(|key| {
+            key.starts_with("labs.")
+                && settings::unavailable_to_cards(key).is_some()
+                // A key no card ever offers is refused before "elsewhere".
+                && !crate::assistant::changes::catalog::never(key)
+        })
 }
 
 struct Case {
