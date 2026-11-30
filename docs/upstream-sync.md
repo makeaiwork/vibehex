@@ -38,7 +38,8 @@ standing decisions are answers the owner has already given, and each sync gets o
 | Area | Decision | Since |
 |---|---|---|
 | Not taking a feature | It is hidden, not deleted: upstream's code stays in the tree and the fork leaves the row out or off. Deleted code conflicts at every later sync | 2026-11-09 |
-| Labs hidden from a stable build | Import audio, Release notes link, Quit closes window, Annotate replay | 2026-11-09 |
+| ~~Labs hidden from a stable build~~ | ~~Import audio, Release notes link, Quit closes window, Annotate replay~~ (replaced 2026-11-30) | 2026-11-09 |
+| Labs hidden from a stable build | Import audio, Annotate replay (now "Annotate last 15 seconds"), Apple Intelligence cleanup and Voice prompt until they run on the fork's engines, Neutral voice, Rewrite as a prompt, Modes editor, Clean up what I say (and v2), Transcribe dropped audio, Annotate's Auto-send with Jev. Release notes link and Quit closes window left Labs upstream: About always shows Release notes, and ⌘Q quits | 2026-11-30 |
 | Fork Labs | A star on the card and a VibeHex chip after the groups. Each fork lab keeps its own on/off switch, apart from upstream's shared bit word, so a new upstream lab can never land on it | 2026-11-09, switches 2026-11-16 |
 | App name | Every string a user sees says VibeHex. An upstream string that names Hex gets a VibeHex row in every language (`src/desktop/i18n/vibehex/`) | 2026-11-09 |
 | Middle dots | No "·" between words. Upstream strings that use one are reworded with spacing, a colon or brackets | 2026-11-09 |
@@ -47,6 +48,7 @@ standing decisions are answers the owner has already given, and each sync gets o
 | Sidebar | The fork's order, ending with About and Assistant. Version and updates live in About. Upstream's What's new pane is hidden: Assistant tells what is new | 2026-11-16 |
 | First run | The fork's language and model step comes first and nothing downloads before Download is pressed. Upstream's first-run story follows it | 2026-11-16 |
 | Meeting recording pill | Upstream's design as it is, with the fork's wording (VibeHex, any notes writer, no middle dots). No Open button is added back | 2026-11-16 |
+| Open in the recording pill | Upstream's own "Open in Hex" row in the pill is taken as "Open in VibeHex". The 2026-11-16 rule only meant the fork does not add its own Open button back | 2026-11-30 |
 | AI features that only work through OpenCode | They come in hidden from a stable build until they run on the fork's cleanup engines (Codex, OpenRouter, own server, built-in model). A second "clean up" switch is not shown beside AI cleanup: it becomes one more engine | 2026-11-16 |
 | Nearby text and the cloud | The owner's rule of 2026-11-16: a lab that is on works with whatever cleanup engine is chosen; the card and the guide say when that is a cloud engine; no separate consent switch (to keep the text on this Mac, run cleanup here); secrets are cut from the nearby text; terminals are read like any app. Built for Rewrite reads nearby text, shown in a stable build again: every engine gets the text (built-in model, own server, Codex, OpenRouter, OpenCode), the card's one muted line names where it goes with the engine chosen now, and known key and token shapes (PEM keys, SSH keys, provider tokens, JWTs, Authorization values, URL passwords, secret-named assignments, long opaque strings) are cut out in the reader thread, best effort. The section leads the user message, ahead of the transcript; a long dictation's first piece gets the text before the cursor, its last the text after. Assistant may turn the lab on. The fork's code is in `dictation/caret_prompt/cleanup.rs`, `dictation/caret_prompt/secrets.rs`, `rune_ui/labs/cursor_context.rs`; upstream files carry short `// VibeHex:` lines: `dictation/caret_prompt.rs`, `dictation/caret_text.rs`, `dictation/processor.rs`, `labs/description.rs`, `control/settings/registry.rs`, `control/settings.rs` (a test), `rune_ui/labs.rs`, `rune_ui/tests.rs`, `desktop/i18n.rs` | 2026-11-16 |
 | Text before the cursor near a document's start | A bug in Hex 3.4.0, fixed in the fork and worth sending upstream: `accessibility::text_around_caret` took the start of the text before the cursor with `saturating_sub` on a signed location, so a cursor within the first 1,000 characters asked for a range below zero, which Notes answers with nothing; most fields gave no text before the cursor at all, only the text after it. The fork clamps the start at zero (`before_start`, one marked line and a unit test). Found on 2026-11-17 from the owner's History record. |
@@ -58,15 +60,124 @@ standing decisions are answers the owner has already given, and each sync gets o
 | A star for reworked labs | The owner's request of 2026-11-17: Hex labs the fork reworked carry VibeHex's star too, so people see them as part of VibeHex's own work. Two labs: Screen vocabulary (reads from the field outward, skips interface labels, gives names to AI cleanup) and Rewrite reads nearby text (every cleanup engine, keys and tokens cut out). `Feature::vibehex_reworked` in `src/labs/vibehex.rs`; the card's star says "Reworked in VibeHex" (`rune_ui/labs.rs` `Lab::star`, `store.rs` `vibehex_star`) and the VibeHex chip keeps them; their Guide articles say `vibehex: reworked`. Nothing else treats them as the fork's own: Russian vibe coding, Hex's website and the card line stay Hex's (their titles are the fork's, next row). When a sync brings upstream changes to these labs, keep the mark while the fork's rework stands; drop a lab from the list only once the fork's changes to it are gone | 2026-11-17 |
 | Names of the reworked labs | The owner's request of 2026-11-17: the two reworked labs carry names that say they are the improved ones, Enhanced screen vocabulary (upstream's "Screen vocabulary") and Enhanced cursor context (upstream's "Rewrite reads nearby text"). `Feature::vibehex_renamed` in `src/labs/vibehex.rs` overrides `Feature::title`; Hex's match became `Feature::hex_title` (`src/labs/card.rs`, its arms untouched), which Hex's website (`labs::web`, `site/src/labs.json`) still reads. `hex labs` names, settings keys, enum variants and Guide file names stay upstream's; the articles' Asked as keep the old names. The new titles' translations live in `src/desktop/i18n/vibehex/{screen,nearby}.rs`; Hex's rows for the old titles are left as they are. A sync keeps the fork's titles; if upstream renames one of these labs, `hex_title` takes upstream's new name and the card keeps the fork's | 2026-11-17 |
 | Assistant's setup and new features | Setup asks at most five new questions for the person's profile and lists the rest under "more to try". Settings that left Labs are asked as one step for their area (meetings), only of people who use it. A feature that improves another is offered right after that one is chosen, and again when the person describes the problem it solves | 2026-11-16 |
-| Stop key and YOLO mode | One rule: a dictation long enough for YOLO mode is sent however it ended, by the shortcut or by the Stop key. Escape just after pastes without sending | 2026-11-16 |
+| ~~Stop key and YOLO mode~~ | ~~One rule: a dictation long enough for YOLO mode is sent however it ended, by the shortcut or by the Stop key. Escape just after pastes without sending~~ (replaced 2026-11-30) | 2026-11-16 |
+| Stop key and YOLO mode | Upstream removed YOLO's minimum length (#1903) and the fork follows: in a YOLO app every dictation is sent, ended by the shortcut or by the Stop key. Escape just after pastes without sending. `labs.yolo_mode_seconds` is gone; an old saved value is read and dropped | 2026-11-30 |
 | Assistant's guide | Every feature has an article, upstream's new ones included. A lab that graduates is not dropped from the guide: its article moves to where the feature now lives, with its new setting, and Assistant can still change it and offers it in setup as a setting. Setup's questions follow the new features | 2026-11-16 |
 | Version | `Cargo.toml` follows upstream's `X.Y.Z`. The release counter continues across upstream versions: after 3.3.0-vibe.7 comes 3.4.0-vibe.8 | 2026-11-16 |
 | Updater | VibeHex stages updates in its own folder name, so Hex and VibeHex side by side never delete each other's waiting update | 2026-11-16 |
 | Rune | The pin follows upstream's at each sync; `rune-kit` keeps the `markdown` feature | 2026-11-16 |
 | CI, site, SDK, iOS, packaging | Taken as they are. Actions are off on the fork, so no workflow runs | 2026-11-16 |
 | Windows and Linux | macOS is the shipped platform. Where a fork feature cannot follow an upstream change there (Telemost on Windows), upstream's fallback is accepted | 2026-11-16 |
+| Dropped files | Files handles files dropped on the window. A Hex feature that takes the same drops (Transcribe dropped audio) is hidden from a stable build while Files does that job | 2026-11-30 |
+| Clock | Every time the app shows follows the Mac's 12/24-hour choice (System Settings › Region), not the interface language. The fork's rule lives inside upstream's `i18n::clock_time`, so every caller follows it | 2026-11-30 |
+| Mode rewrites | A feature that replaces the chosen cleanup engine with Apple Intelligence or OpenCode for some dictations (Neutral voice, Rewrite as a prompt, Modes editor's rewrite) is hidden from a stable build until it runs on the fork's engines | 2026-11-30 |
+| One cleanup | AI cleanup is the only cleanup the person turns on. Hex labs that clean up text beside it (Clean up what I say, its v2 tagger) are hidden from a stable build; their code stays | 2026-11-30 |
 
 ## Syncs
+
+### 2026-11-30: upstream 921d05d0 (765 commits, Hex 3.5.0 to 3.5.2) — plan
+
+- Base: 5f01839e (sync of 2026-11-16). Fork at baed9705 (3.4.0-vibe.8). Branch `sync/upstream-2026-11-30`.
+- Size: 363 conflict hunks in 126 text files, 12 modify/delete, 100 binary files. Upstream's commits:
+  404 touch nothing the fork changed (Android is new, iOS, site, SDK), 271 meet a conflict.
+  One merge.
+
+**Taken as it is**
+
+- Dictation: paste about 136 ms sooner, Paste Last picker, pause chunks encoded during long
+  captures, the doomed Unified English stream skipped, Mandarin-English and Qwen3-ASR 1.7B,
+  Russian Whisper credits dropped, ? and ! kept with No final period, retired event taps, the
+  SecondaryFn chord, the warm microphone released while the screen is locked, the start tone,
+  OpenCode model retries, the engine's `ModelSlot` (it replaces the fork's `Follow`).
+- Vocabulary: up to 128 terms, Normal boost 2.5 → 1.5 and Light 2.0 → 1.0, biasing always on
+  (the owner's answer: upstream's values as they are), column labels in the sheet, Vocabulary files.
+- Meetings: recordings with no speech go to the Trash, calendar matching, speaker names (Slack
+  huddles, voiceprints), the Calls sheet, one setup screen, stop when the call ends on Windows and
+  Linux, delete from the CLI, the system tap rebuilt, notes in the transcript's language.
+- Annotate and screenshots: recording toolbar, agent tools and skill install, `.hexannotation`
+  packages, tabbed pane, menu bar entry, routing labs, auto-close cards.
+- History: stats chart, dictations and captures searched together, joining selections.
+- Shell: updater state machine, ⌘F find, one Sounds row (Kalimba, Classic keys), macOS 27.3
+  permissions, `hex restart`, modal sheets that scroll in a short window, the HUD dock that keeps
+  overlays apart. Windows and Linux fixes. Rune pin 9d4b4636. CI, site, SDK, Android, iOS.
+
+**Decisions** (the owner's answers of 2026-11-30; lasting ones are in the table above)
+
+- YOLO: upstream's, every dictation is sent. The fork's time picker goes.
+- Neutral voice, Rewrite as a prompt, Modes editor: hidden until they run on the fork's engines.
+- Clean up what I say (v1 and v2): hidden.
+- Transcribe dropped audio: hidden, Files handles drops.
+- Meetings always in the sidebar, with its setup page while off. Captures moves into Annotate's
+  tabs. The sidebar still ends Labs, About, Assistant.
+- Calls: upstream's sheet; Telemost appears after its first call (or a rule saved by Assistant).
+- Clock: the Mac's 12/24-hour setting everywhere; `meeting/hour_cycle.rs` folds into `clock_time`.
+- Recording pill: upstream's Open row as "Open in VibeHex".
+- Hungarian, Turkish, Traditional Chinese: shown. This sync translates the fork's lab cards and
+  the VibeHex naming rows into them; Assistant, Files, About and the setup stay English there until
+  a follow-up PR.
+- CLAUDE.md: the release freeze is lifted, the folder rules upstream dropped go, the Rune line
+  says the pin follows upstream at a sync.
+
+**Applied from standing decisions** (not asked)
+
+- New strings naming Hex → VibeHex in every language; new middle dots reworded (`· Local build`,
+  the status item's meeting line, History's model line, screenshot sizes, `lower is better`).
+- What's new stays hidden. Release notes link and ⌘Q closing the window left Labs upstream:
+  About always shows Release notes.
+- Auto-send with Jev (Annotate) hidden: it works only through OpenCode.
+- `.hexannotation` keeps its type identifier; `build-app.sh` names it "VibeHex Annotation".
+- Assistant's guide: about 40 new lab articles; 12 graduated or retired labs (Meetings, Vocabulary
+  biasing, History multi-select, Picker active first, Settings search, Release notes link, Shell
+  completions, Print start, App model switching, Browser access, Quit closes window, Playground)
+  move into topic articles or leave. Screen vocabulary's upstream name is now "Words on screen";
+  the card keeps "Enhanced screen vocabulary" and the article gains it in Asked as.
+- Version 3.5.2; the next release is 3.5.2-vibe.9. rune-kit keeps `markdown`.
+
+**Fork work carried onto upstream's new structure** (technique, no question)
+
+- Labs: upstream's `define_features!` table and switch bank; the fork's 10 labs become rows,
+  `vibehex::store` joins `store_all`, the Russian vibe coding preset's edge goes into `set`,
+  `control/settings/access.rs` also refuses labs a stable build hides.
+- Shortcuts: Stop and Add to vocabulary become `SlotDescriptor` rows and `TapPolicy` claims;
+  Add to vocabulary's arm goes into `capture_actions.rs`.
+- Dictation: `Processed.read`, `DictationProcessing.model` and History's read threaded through
+  upstream's `DeliveryInput`; the fork's engine branch also gets Dictation style; Enhanced screen
+  vocabulary keeps its walk from the field outward and drops upstream's focused seed, keeps the
+  `AXMainWindow` fallback and takes upstream's short saved terms; paste helpers move to
+  `paste/macos.rs` and honour a refused keystroke.
+- Meetings: the fork's tabs, player and citations ported into upstream's `meetings/detail.rs`
+  with its new line delete, speaker names and silent-microphone warning; one turn-joining rule
+  (upstream's `turn.rs`) extended with word times and line ranges; `TranscriptEntry` gets `words`
+  beside `speaker`; Assistant and Requests use the speaker labels; the notes writer named in the
+  capsule and pane is the engine that writes (Codex, OpenRouter, own server, built-in model).
+- Audio: the fork's lowering on outputs without volume (every app, players) and the stop tone's
+  timing on upstream's `EffectHolds`.
+- Shell: About's notes for every release since the installed one, on every channel; the update
+  sheet on upstream's `Modal`; History's Assistant mark in the unified rows; first run keeps the
+  fork's model step and takes upstream's hidden unrunnable models, failing picks and `RelaunchState`.
+- HUD: the cleanup plate still takes the HUD's place, hooked into `set_presence`.
+- Microphone driver: the fork's own `driver-requirement.txt` and test team (Voice filter is a Dev
+  lab, nothing a stable build shows).
+- Docs: AGENTS.md takes upstream's 215 lines; the fork's rules move into its VibeHex header.
+  `docs/features/README.md` and `labs.md` take upstream's slim index; the fork's notes go to its
+  own maps. Old release notes stay as written; their test accepts retired labs and keys.
+  `scripts/vibehex-names.py` learns upstream's new tables and languages.
+
+**Order of work**
+
+1. Merge in the worktree; registries and the labs table first, then dictation, meetings and
+   audio, shell, capture, docs, then Cargo.lock and versions.
+2. One commit each after the merge: the owner's choices, fixes because of the merge, guide and
+   translations, regenerated images.
+3. Checks as in Profile: `scripts/check` on macOS; Linux tests and golden images in the
+   container; the capture capsule's images on the Mac; every image with a layout change looked at;
+   `vibehex-names.py --check`; the owner's settings copy through the new build.
+
+**Follow-up after this sync**
+
+- Assistant, Files, About and setup in Hungarian, Turkish and Traditional Chinese.
+- Neutral voice, Rewrite as a prompt and the Modes editor on the fork's engines (with Voice prompt
+  and Apple Intelligence, still open from 2026-11-16).
 
 ### 2026-11-16: upstream 5f01839e (173 commits, Hex 3.4.0)
 
