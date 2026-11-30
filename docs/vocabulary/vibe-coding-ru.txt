@@ -11,9 +11,9 @@
 # Text view (Labs › Vocabulary text view) or load it with the loop in
 # docs/features/vocabulary.md. One term per line: Term | sounds like, …
 #
-# Parakeet's biasing takes the first 64 terms and skips paths and file
-# names (anything with . / @ : \ _), so those sit past the 64th line, where
-# AI cleanup still uses them.
+# Parakeet's biasing takes the first 128 terms. Paths and file names
+# (anything with . / @ : \ _) sit past the 64th line, so a list cut short
+# keeps the spoken names, and AI cleanup still uses them.
 
 Claude Code | клод код, клот код, клауд код, клод кот, код код
 Claude | клод, клауд, клот
@@ -90,7 +90,7 @@ Next.js | некст джей эс, некстджс
 Node.js | нод джей эс, ноуд джей эс
 Cancel | кенсел, кэнсел
 CI/CD | си ай си ди, сиай сиди
-Labs | Лэбс, Лэпс
+Labs | Лэбс, Лэпс, лепс
 AI cleanup | AI клинап
 Context7 | контекст семь
 VibeHex | Vibe hex, Wipe Hex
@@ -100,8 +100,9 @@ Qwen | Квена
 E2B | Е2Б
 E4B | Е4Б
 vibecoding | Вайп кодинг
-DingDone | Дингдан
 cleanup | клинап
 AI slop | я и слоп
 New Session | нью сессион
 AskTool | асктул
+dev | деф, дев
+ChatGPT CLI | чат gpt силай, чат-g pt силай

@@ -19,6 +19,12 @@ state, Assistant's own settings, app lists or browser hosts. DENIED is checked
 on top of the allow-list, so a key added to ALLOWED by mistake still can't
 carry one of those out.
 
+A settings.json written by an older build may hold keys this tree's registry
+no longer has. A key upstream renamed or graduated into another (RENAMED) is
+carried under its new name when the file doesn't have that one already; any
+other key the registry lacks (a lab that left Labs or was retired) stays
+behind, and the run names it.
+
 Two narrow exceptions, each by its own rule: a call service's Always record
 or Never offer (`meetings.providers.<app>.policy`), only for the services
 VibeHex itself lists (KNOWN_MEETING_PROVIDERS and MORE_MEETING_PROVIDERS in
@@ -52,9 +58,9 @@ LIST_HEADER = """\
 # Text view (Labs › Vocabulary text view) or load it with the loop in
 # docs/features/vocabulary.md. One term per line: Term | sounds like, …
 #
-# Parakeet's biasing takes the first 64 terms and skips paths and file
-# names (anything with . / @ : \\ _), so those sit past the 64th line, where
-# AI cleanup still uses them.
+# Parakeet's biasing takes the first 128 terms. Paths and file names
+# (anything with . / @ : \\ _) sit past the 64th line, so a list cut short
+# keeps the spoken names, and AI cleanup still uses them.
 """
 
 # Registry keys a preset carries, besides every Labs on/off switch.
@@ -80,6 +86,8 @@ ALLOWED = {
     "meetings.questions.engine",
     "meetings.questions.effort",
     "meetings.show_recording_indicator",
+    "meetings.stop_when_call_ends",
+    "meetings.export.descriptive_filenames",
     "meetings.retention",
     # Files: engines, efforts, toggles.
     "files.language",
@@ -96,8 +104,16 @@ ALLOWED = {
 # How the shortcuts work, offered with them in the second step.
 SHORTCUT_MODES = {"shortcut_mode", "double_tap_lock", "double_tap_only"}
 
-# Labs switches that are window state, not a feature.
-LABS_STATE = {"labs.sidebar_collapsed"}
+# Keys under labs. that are not a Labs on/off switch: window state, the
+# Labs pane's open groups, and a saved opt-in that left Labs but kept its
+# key (App model switching, Hex 3.5).
+LABS_STATE = {"labs.sidebar_collapsed", "labs.groups", "labs.app_model_switching"}
+
+# A key an older build wrote, and the key it became. Upstream's Meetings lab
+# graduated into Meetings' own switch (Hex 3.4).
+RENAMED = {
+    "labs.meetings": "meetings.enabled",
+}
 
 # Never in a preset, whatever ALLOWED says.
 DENIED = re.compile(
@@ -108,9 +124,12 @@ DENIED = re.compile(
 )
 
 # Vocabulary terms that never leave the owner's list: they are his own, of
-# no use to anyone the preset sets up. Matched on the term, in any case.
+# no use to anyone the preset sets up. Matched on the whole term, in any
+# case, with spaces, hyphens and underscores ignored ("Ding Done" is
+# "DingDone"); a longer term that only holds the word is another term.
 PRIVATE_TERMS = {
     "monki",  # his own app
+    "dingdone",  # his own app
 }
 
 KEY_CALL = re.compile(
@@ -187,6 +206,11 @@ def wanted(key, kind):
     return None
 
 
+def private(term):
+    """Whether a Vocabulary term is one of PRIVATE_TERMS."""
+    return re.sub(r"[\s_-]+", "", str(term).casefold()) in PRIVATE_TERMS
+
+
 def vocabulary(settings):
     terms = []
     for entry in settings.get("vocabulary") or []:
@@ -194,7 +218,7 @@ def vocabulary(settings):
             entry = {"term": entry}
         if not isinstance(entry, dict) or not str(entry.get("term", "")).strip():
             continue
-        if str(entry["term"]).strip().casefold() in PRIVATE_TERMS:
+        if private(entry["term"]):
             continue
         term = {"term": str(entry["term"]).strip()}
         heard = [str(s).strip() for s in entry.get("sounds_like") or [] if str(s).strip()]
@@ -219,6 +243,9 @@ def export(settings, keys=None):
     for key, kind in sorted(keys.items()):
         part = wanted(key, kind)
         value = at(settings, key)
+        if value is None:
+            value = next((at(settings, old) for old, new in RENAMED.items()
+                          if new == key and old not in keys), None)
         if part and value is not None:
             preset[part][key] = value
     # Summaries decides only while no notes writer is chosen.
@@ -235,6 +262,26 @@ def export(settings, keys=None):
     return preset
 
 
+def left_behind(settings, keys=None):
+    """Keys the file has that this registry doesn't: written by an older
+    build, for a lab that left Labs or a setting that was retired."""
+    keys = keys if keys is not None else registry()
+    found = []
+
+    def walk(value, prefix):
+        for name, inner in value.items():
+            key = f"{prefix}{name}"
+            if key in keys or key in RENAMED:
+                continue
+            if isinstance(inner, dict) and any(k.startswith(key + ".") for k in keys):
+                walk(inner, key + ".")
+            elif key.startswith("labs.") and key not in LABS_STATE:
+                found.append(key)
+
+    walk(settings.get("labs") or {}, "labs.")
+    return sorted(found)
+
+
 def main(argv):
     source = pathlib.Path(argv[1]) if len(argv) > 1 else DEFAULT_SETTINGS
     out = pathlib.Path(argv[2]) if len(argv) > 2 else DEFAULT_OUT
@@ -247,6 +294,9 @@ def main(argv):
           f"{len(preset['vocabulary'])} terms, prompt {'yes' if 'prompt' in preset else 'no'}")
     for part in ("settings", "shortcuts"):
         print(f"{part}: " + ", ".join(preset[part]))
+    gone = left_behind(json.loads(source.read_text()))
+    if gone:
+        print("not in this registry, left behind: " + ", ".join(gone))
 
 
 if __name__ == "__main__":
