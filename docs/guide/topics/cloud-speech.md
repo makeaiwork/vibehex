@@ -7,9 +7,11 @@ os: macOS
 
 # Cloud speech model (OpenAI gpt-transcribe)
 
-The picker's **Cloud** section, under the local models, has **OpenAI
-gpt-transcribe**: OpenAI's speech recognition, $0.0045 a minute of audio, paid
-on your OpenAI account. It is a regular choice, not a Labs feature.
+The picker's **Cloud** section, under the local models, holds **OpenAI
+gpt-transcribe** on a card of its own: OpenAI's speech recognition, $0.0045 a
+minute of audio, paid on your OpenAI account. It is a regular choice, not a
+Labs feature. The API is billed apart from a ChatGPT plan: it needs credits on
+platform.openai.com (Settings › Billing).
 
 - **Use** asks for your OpenAI API key the first time (from
   platform.openai.com › API keys); **Save and use** keeps it in the macOS
@@ -30,21 +32,36 @@ on your OpenAI account. It is a regular choice, not a Labs feature.
   Codex, GitHub, MCP); change it to your own topic. It is a hint, not
   instructions: OpenAI writes what it hears. Settings:
   `cloud_speech.prompt_on`, `cloud_speech.prompt`.
-- **When OpenAI fails** (no internet, a wrong key, an OpenAI error, a
-  timeout), a downloaded local model transcribes that dictation instead, a
-  notice beside the HUD says why, and History's Speech model line names the
-  model that did it and the reason. With no local model downloaded, the
-  dictation fails with the reason. Keep one local model downloaded as a
-  stand-in.
+- **When OpenAI fails** (no internet, a wrong key, no credits, an OpenAI
+  error, a timeout), a downloaded local model transcribes that dictation
+  instead and a notice beside the HUD says why. The stand-in is the local
+  model you chose most recently that speaks the dictation language, else the
+  picker's first downloaded one. Every dictation still asks OpenAI first. With
+  no local model downloaded, the dictation fails with the reason. Keep one
+  local model downloaded as a stand-in.
+- **No credits:** OpenAI refuses with HTTP 429, and the notice says the
+  account has no credits left and to add some at
+  platform.openai.com/settings/organization/billing. The key is fine then;
+  only the balance is empty. A refused key says so instead.
+- **Which model wrote it:** History's Speech model line says "OpenAI
+  gpt-transcribe", or the local model "in place of OpenAI" with the reason.
+  `logs/process.log` has a line per request, "sending a clip to OpenAI
+  gpt-transcribe", with how many keywords went, the prompt's length and the
+  language (never the words or the key), and "OpenAI gpt-transcribe answered"
+  with how long it took.
 - Long recordings go in pieces of at most ten minutes, under OpenAI's 25 MB
   per request; meetings and files go in their usual short chunks.
-- AI cleanup stays a separate step and works as before with any engine.
+- AI cleanup stays a separate step and works as before with any engine; its
+  Runs on choice **OpenAI API** uses the same key.
 
 To keep audio on this computer, choose a local model.
 
 **Asked as.** "Can I use OpenAI for speech recognition?"; "Where does my audio
 go with the cloud model?"; «Распознавание через OpenAI»; «Облачная модель
 распознавания»; «Куда уходит звук с облачной моделью?»; «Что такое подсказка
-для распознавания?»; «Почему текст не появляется, пока я говорю?».
+для распознавания?»; «Почему текст не появляется, пока я говорю?»; «gpt-transcribe не сработала»;
+«Закончились деньги на OpenAI»; «Почему распознала локальная модель, а не
+OpenAI?»; «Какая модель подстраховывает облако?»; «Уходят ли словарь и
+подсказка в OpenAI?».
 
 <!-- vibehex: src/transcription/cloud.rs, src/transcription/cloud/request.rs, src/transcription/cloud/transcriber.rs, src/rune_ui/picker/cloud.rs, src/control/settings/cloud_keys.rs, docs/features/vibehex.md#cloud-speech-model-openai-gpt-transcribe -->

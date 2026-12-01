@@ -3,7 +3,7 @@
 //! An answer writes a place in bold, as the window names it: a pane
 //! (**Output**), a Labs feature (**Labs › Smart spacing**, or its title
 //! alone), or a path into a pane (**General › Vocabulary**,
-//! **Meetings › Settings › Detected calls**). Names match the window's own
+//! **Meetings › Settings › Calls**). Names match the window's own
 //! words, in its language or in English, ignoring case; a path resolves to
 //! its deepest part that is known, and a name that finds nothing, or more
 //! than one place, stays bold. A link reads in the window's words, each

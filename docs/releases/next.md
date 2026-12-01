@@ -28,9 +28,10 @@ keys: [transcription.model, cloud_speech.prompt_on, dictation_processing.server.
 - New: One Sounds row with the volume in its sheet, and the sets Kalimba and Classic keys.
 - New: Command-F finds a setting or a lab, and `hex restart` restarts the app.
 - New: Times follow your Mac's 12-hour or 24-hour setting everywhere.
-- New: OpenAI gpt-transcribe, a cloud speech model ($0.0045 a minute, your OpenAI key). Audio
-  goes to OpenAI; if it fails, a downloaded local model transcribes and says why.
-- New in Labs: AI cleanup can run on OpenAI with the same key.
+- New: OpenAI gpt-transcribe, a cloud speech model ($0.0045 a minute, your OpenAI key), with
+  your Vocabulary, the names on screen and an optional recognition prompt. Audio goes to
+  OpenAI; if it fails, your most recent local model transcribes and says why.
+- New in Labs: AI cleanup can run on the OpenAI API with the same key.
 - Changed: YOLO mode sends every dictation; its length setting is gone.
 - New in Labs: Stop phrase finishes a hands-free dictation when you say it. Hold through
   keys (macOS, Windows) keeps a long hold going while you press other keys.

@@ -899,9 +899,12 @@ name in one place), `cloud/transcriber.rs` (macOS's transcriber), and
 ```ts
 General › Speech model -> picker -> Cloud section (below the local models,  // VibeHex
 │   both views; not in the first run's picker, not in Compare's columns)
-├── OpenAI gpt-transcribe: "$0.0045 a minute", "Text arrives after you let go",
-│   and "Your audio goes to OpenAI, with your vocabulary, the names read from
-│   the window and the recognition prompt"
+├── OpenAI gpt-transcribe on a card of its own (layer_01 fill, hair border,
+│   radius lg): a cloud tile, the name with Use or In use, the blurb, tags
+│   "$0.0045 a minute", "Text arrives after you let go" and "Reads your
+│   vocabulary" (accent), and an info icon before "Your audio goes to OpenAI,
+│   with your vocabulary, the names read from the window and the recognition
+│   prompt"
 ├── Use -> a key saved? choose it (`ChooseModel`, nothing downloads) : a
 │   secure key field in the row -> Save and use -> keychain, then choose
 ├── Ready = the OpenAI key is saved (`models::is_installed`, ModelRuntime::Cloud)
@@ -910,6 +913,9 @@ General › Speech model -> picker -> Cloud section (below the local models,  //
     Russian: software talk keeps English names in Latin letters)
 
 A clip (dictation, a Files file, a meeting chunk, a local API request)
+├── process.log: "sending a clip to OpenAI gpt-transcribe" with audio_ms,
+│   keywords, prompt_chars and language (counts only, never the words or the
+│   key), then "OpenAI gpt-transcribe answered" with answer_ms
 ├── POST https://api.openai.com/v1/audio/transcriptions, multipart:
 │   model=gpt-transcribe, response_format=json, file=audio.wav (16 kHz mono
 │   16-bit), prompt (when on, secrets cut, 600 characters at most),
@@ -924,9 +930,12 @@ A clip (dictation, a Files file, a meeting chunk, a local API request)
 ├── No live text, no pause chunks, no timings (a meeting keeps a chunk's text
 │   over the chunk)
 └── Failure (no key, no network, HTTP error, timeout: 20 s + a quarter of the
-    audio, 4 min at most)
-    ├── a downloaded local model stands in (a recent choice first, one that
-    │   speaks the language first), loaded once and kept until a request
+    audio, 4 min at most). HTTP 429 that names credits, quota or billing is
+    said as "your OpenAI account has no credits left, add some at
+    platform.openai.com/settings/organization/billing"; others as OpenAI said
+    ├── a downloaded local model stands in (the recent choices newest first,
+    │   then the picker's order; one that speaks the language before one that
+    │   doesn't), loaded once and kept until a request
     │   works again; the HUD's notice says "OpenAI couldn't transcribe it, so
     │   <model> did: <why>" and History's Speech model line names the model
     │   and why (`HistoryRead::cloud_fallback`)
@@ -950,19 +959,26 @@ A clip (dictation, a Files file, a meeting chunk, a local API request)
   fallback and no fallback), `cloud::request::tests` (fields, keywords,
   prompt on and off, language), `control::settings::cloud_keys::tests`
   (settings and the key shown only as set), `rune_ui::live_text` (the
-  notice). Scenes: `picker-cloud`, `picker-cloud-all`, `general-cloud`.
-- Not checked here: a live request to OpenAI. The field names follow
-  OpenAI's API reference and speech-to-text guide as read on 2026-12-01.
+  notice), `an_account_with_no_credits_is_told_where_to_add_them`,
+  `the_newest_recent_choice_stands_in_first`. Scenes: `picker-cloud`,
+  `picker-cloud-in-use`, `picker-cloud-all`, `general-cloud`.
+- Checked live by the owner on 2026-12-01: an account with no credits fell
+  back to the local model with HTTP 429, and after a top-up the dictations
+  went to gpt-transcribe (History's Speech model line). The field names
+  follow OpenAI's API reference and speech-to-text guide as read that day.
 
-### AI cleanup on OpenAI
+### AI cleanup on OpenAI API
 
-Labs › Clean up on your own server › Runs on › OpenAI: Chat Completions at
+Labs › Clean up on your own server › Runs on › OpenAI API (named apart from
+Codex, which also runs OpenAI's models; the server's name in the step and the
+section label says the same): Chat Completions at
 `https://api.openai.com/v1` with the same key, model
 `dictation_processing.server.openai_model` (empty: `gpt-6-luna`), sent with
 `reasoning_effort: none` and no temperature, which OpenAI's reasoning models
 refuse. The model list shows OpenAI's chat models only. Files may choose it
-as its engine (`openai`) once AI cleanup runs on it. Scene:
-`output-ai-cleanup-openai`.
+as its engine (`openai`) once AI cleanup runs on it. With six engines the
+Runs on choice sits under its title and description, on the title's rail,
+instead of beside them. Scene: `output-ai-cleanup-openai`.
 
 ## The first run's model choice
 
