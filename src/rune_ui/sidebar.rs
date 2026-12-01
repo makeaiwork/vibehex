@@ -1,6 +1,6 @@
 //! The sidebar: every pane in navigation order, their items, and at the
-//! bottom an update to take, Assistant, and Quit on Linux. The version and
-//! the update check are About's (`about::update`).
+//! bottom an update to take, Assistant, What's new, and Quit on Linux. The
+//! version and the update check are About's (`about::update`).
 
 use super::*;
 
@@ -103,8 +103,9 @@ pub(super) enum Pane {
     /// Questions about VibeHex, answered from its guide: at the bottom,
     /// apart from the navigation (on by default, not in Labs).
     Assistant,
-    /// Hex's feed of featured features. VibeHex never lists it
-    /// ([`LISTS_WHATS_NEW`]): Assistant tells what changed after an update.
+    /// What came in each VibeHex release (`whats_new`): at the bottom,
+    /// under Assistant, not after About where Hex lists it
+    /// ([`LISTS_WHATS_NEW`]).
     WhatsNew,
 }
 
@@ -173,7 +174,8 @@ impl Pane {
             #[cfg(hex_capture)]
             Pane::Annotate => ui.platform.scrawl.is_some(),
             Pane::Assistant => ui.settings.assistant.enabled,
-            Pane::WhatsNew => LISTS_WHATS_NEW,
+            // VibeHex: always, at the bottom under Assistant.
+            Pane::WhatsNew => true,
             _ => true,
         }
     }
@@ -251,10 +253,8 @@ pub(super) const NAV_ROW_GAP: f32 = 4.0;
 /// Between groups: the brand and the items, Assistant and Quit.
 const GROUP_GAP: f32 = 10.0;
 
-/// Hex's What's new row, a feed of featured features (`whats_new`). VibeHex
-/// leaves it out of the sidebar, so nothing opens the pane: Assistant tells
-/// what changed after an update. The pane itself still builds and is tested,
-/// for the next merge.
+/// Hex's What's new row after About. VibeHex lists its own at the bottom,
+/// under Assistant ([`whats_new_slot`]).
 pub(super) const LISTS_WHATS_NEW: bool = false;
 
 /// The logo's top below the sidebar's top edge, expanded or folded (41 pt
@@ -263,15 +263,18 @@ pub(super) const LISTS_WHATS_NEW: bool = false;
 pub(super) const LOGO_INSET: f32 =
     SIDEBAR_TOP - NAV_ROW_GAP / 2.0 + (super::brand::HEADER_HEIGHT - super::brand::MARK_SIZE) / 2.0;
 
-/// The expanded sidebar's bottom padding. Assistant's face sits as far
-/// above the bottom edge as the logo below the top. Linux ends with Quit,
-/// a row of words: its row stands as far from the bottom as the brand row
-/// from the top.
-fn bottom_inset(ui: &Ui) -> f32 {
-    if !host::QUIT_IN_WINDOW && Pane::Assistant.shown(ui) {
-        LOGO_INSET - super::assistant::nav::SLOT_FACE_INSET
-    } else {
+/// How far a sidebar item's 16 pt icon sits above the bottom of its slot.
+const SLOT_ICON_INSET: f32 = NAV_ROW_GAP / 2.0 + (NAV_ROW_HEIGHT - 16.0) / 2.0;
+
+/// The expanded sidebar's bottom padding. What's new, the last item, keeps
+/// its icon as far above the bottom edge as the logo below the top. Linux
+/// ends with Quit, a row of words: its row stands as far from the bottom
+/// as the brand row from the top.
+fn bottom_inset() -> f32 {
+    if host::QUIT_IN_WINDOW {
         SIDEBAR_TOP - NAV_ROW_GAP / 2.0
+    } else {
+        LOGO_INSET - SLOT_ICON_INSET
     }
 }
 
@@ -368,7 +371,7 @@ pub(super) fn sidebar(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El
         .w(196.0)
         .h_full()
         .pt(SIDEBAR_TOP - NAV_ROW_GAP / 2.0)
-        .pb(bottom_inset(ui))
+        .pb(bottom_inset())
         .pl(10.0)
         .pr(6.0)
         .child(
@@ -383,7 +386,23 @@ pub(super) fn sidebar(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El
         .child(el().key("spacer").grow(1.0))
         .children(sidebar_update::group(ui, p))
         .children(super::assistant::nav::item(ui, p, still))
+        .child(whats_new_slot(ui, p))
         .children(host::QUIT_IN_WINDOW.then(|| quit_item(p)))
+}
+
+/// VibeHex: What's new under Assistant, and after an update the accent dot
+/// at its end until it opens (`whats_new::dotted`).
+fn whats_new_slot(ui: &Ui, p: Paint) -> El {
+    let pane = Pane::WhatsNew;
+    let mut item = nav_item(p, pane, ui.pane == pane && !ui.labs_open);
+    if let Some(version) = super::whats_new::dotted(ui) {
+        item = item
+            .description(crate::desktop::i18n::tr_fill("Updated to {}", version))
+            .child(el().key("spacer").grow(1.0))
+            // As far from the row's end as Assistant's dot.
+            .child(controls::status_dot(p.accent()).key("mark").mr(6.0));
+    }
+    slot(pane, item, NAV_ROW_GAP / 2.0, NAV_ROW_GAP / 2.0)
 }
 
 /// Labs › Collapsible sidebar is on: the sidebar can fold into icons.
@@ -523,8 +542,8 @@ fn open_button(p: Paint) -> El {
 }
 
 /// The folded sidebar: Open sidebar, every pane, Labs, and About as icons,
-/// and at the bottom an update to take and Assistant, whose face sits as
-/// far above the bottom edge as the logo below the top.
+/// and at the bottom an update to take, Assistant, and What's new, whose
+/// icon sits as far above the bottom edge as the logo below the top.
 fn rail(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El {
     let right = rune_kit::Placement::Right;
     let mut rail = title_bar(col())
@@ -533,7 +552,7 @@ fn rail(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El {
         .w(RAIL_WIDTH)
         .h_full()
         .pt(SIDEBAR_TOP - 4.0)
-        .pb(LOGO_INSET - super::assistant::nav::RAIL_FACE_INSET)
+        .pb(LOGO_INSET - (32.0 - 16.0) / 2.0)
         .gap(NAV_ROW_GAP)
         .items_center();
     let open = open_button(p).on_press(|ui: &mut Ui| fold(ui, false));
@@ -567,6 +586,28 @@ fn rail(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El {
     rail = rail.child(el().key("spacer").grow(1.0));
     rail = rail.children(update_item(ui, p, layer));
     rail.children(super::assistant::nav::rail_item(ui, p, still, layer))
+        .child(whats_new_rail_item(ui, p, layer))
+}
+
+/// VibeHex: What's new's icon at the folded sidebar's bottom, its dot
+/// after an update as an update's has.
+fn whats_new_rail_item(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+    let pane = Pane::WhatsNew;
+    let on = ui.pane == pane && !ui.labs_open;
+    let mut item = rail_item(p, pane.key(), pane.icon(), pane.title(), on)
+        .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| ui.select_pane(pane, tx));
+    if let Some(version) = super::whats_new::dotted(ui) {
+        item = item
+            .description(crate::desktop::i18n::tr_fill("Updated to {}", version))
+            .child(controls::status_dot(p.accent()).key("mark").pin(
+                None,
+                Some(5.0),
+                Some(5.0),
+                None,
+            ));
+    }
+    let right = rune_kit::Placement::Right;
+    tip(ui, p, pane.key(), pane.title(), right, item, layer)
 }
 
 /// The folded sidebar's update button, while there is an update to take:
@@ -589,6 +630,11 @@ fn update_item(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
 /// is in the column, the nearest item shows its hover, and a press there
 /// selects it.
 fn nav_slot(p: Paint, pane: Pane, on: bool, above: f32, below: f32) -> El {
+    slot(pane, nav_item(p, pane, on), above, below)
+}
+
+/// `item`, `pane`'s, inside its slot.
+fn slot(pane: Pane, item: El, above: f32, below: f32) -> El {
     col()
         .key(format!("{}-slot", pane.key()))
         // Assistive technology sees the item alone.
@@ -600,7 +646,7 @@ fn nav_slot(p: Paint, pane: Pane, on: bool, above: f32, below: f32) -> El {
             select_on_down(ui, d, tx, pane)
         })
         .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| ui.select_pane(pane, tx))
-        .child(nav_item(p, pane, on))
+        .child(item)
 }
 
 /// Switch on pointer down, like a native sidebar; the press keeps keyboard

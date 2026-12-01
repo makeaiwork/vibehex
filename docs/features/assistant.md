@@ -1166,14 +1166,18 @@ connected and while a model answers in another conversation.
 
 ## What's new
 
-- This is where VibeHex tells what is new. Hex's What's new pane, a feed of
-  featured features, still builds and is tested but is never listed in the
-  sidebar (`sidebar::LISTS_WHATS_NEW` is false), so nothing opens it.
+- Assistant answers what is new from the release notes; the What's new page
+  under it in the sidebar shows each release's highlights and new labs, with
+  the dot after an update and Ask Assistant what fits me, which opens "New
+  for you" ([about.md](about.md#whats-new)). Its place name, **What's new**,
+  links to the page in answers (`places::panes`).
 - VibeHex's own release notes ship in the app: `docs/releases/<X.Y.Z-vibe.N>.md`
   and `next.md` (not released yet), embedded by `build.rs` (Hex's notes in
   that folder stay out). Front matter: `version`, `date`, `title` (one
   line of what it brings), `labs:` (the `hex labs` names a release added or
-  changed) and `keys:` (other `hex settings` keys); the body is short New,
+  changed), `keys:` (other `hex settings` keys) and `highlights:` (What's
+  new's lines in English and Russian, each with an optional place to open);
+  the body is short New,
   Changed, and Fixed lines. Tests hold each file to its name, a title, real
   features and keys, two lines an item, no commit or PR numbers, under 1.5k
   tokens, and every `v*-vibe.*` tag to its notes.
@@ -1208,21 +1212,10 @@ connected and while a model answers in another conversation.
   asks "What's new since my last version?" in Assistant's language,
   answered from the notes whatever its words; once such a question is asked
   the row goes. There is no speech bubble on the face to put it in.
-- What leads there is a mark, never a popup: on the same condition (a
-  release's first two weeks after an earlier one ran here) the sidebar's
-  Assistant row carries an accent dot at its end, and the folded rail's
-  face one at its top right (`whats_new::marked`; its accessible
-  description says "Updated to <version>"). The first time Assistant opens
-  after that, from the sidebar, a link, or onboarding's Set up with
-  Assistant, it lands on a new conversation's start page, Updated to and
-  Set VibeHex up for me together, not on the last conversation; the mark
-  goes for good for that version: `versions.json` keeps `opened`, the last
-  version Assistant was opened on after an update
-  (`releases::history::note_opened`), so a relaunch doesn't bring it back
-  and the next update does. A first install, a development build, and a
-  window with Assistant off show none. Checks:
-  `the_mark_lasts_until_assistant_opens_on_the_update`,
-  `rune_ui::assistant::invite_tests`.
+- The dot after an update is What's new's, not Assistant's: Assistant's row
+  carries a dot only when something stopped working (`suggestions::trouble`).
+  Opening Assistant after an update no longer jumps to a new conversation;
+  the Updated to row waits on any new conversation's start page.
 
 ## Questions about recordings
 
@@ -1604,7 +1597,7 @@ each with the parse it must make); scenes `assistant`,
 `assistant-cards-prompt`, `assistant-cards-prompt-edit`,
 `assistant-applied`, `assistant-vocab-card`, `assistant-vocab-applied`,
 `assistant-change-both`, `assistant-change-coming`, `assistant-whats-new`,
-`assistant-updated`, the mark's `assistant-marked` and `assistant-marked-rail`, setup's
+`assistant-updated`, setup's
 `assistant-setup-ask`, `assistant-setup-unreachable`, `assistant-setup-follow`, `assistant-setup-plan`,
 `assistant-setup-kept`, `assistant-setup-result`, `assistant-setup-preset`,
 `assistant-setup-preset-codex`, `assistant-setup-preset-shortcuts`, cleanup on this Mac's
@@ -1780,7 +1773,6 @@ The other scenes, each through `every_scene_is_laid_out_whole`:
 | Instructions card | `assistant-cards-prompt`, `assistant-cards-prompt-edit` |
 | Vocabulary card | `assistant-vocab-card`, `assistant-vocab-applied` |
 | What's new | `assistant-whats-new`, `assistant-updated` |
-| The sidebar's mark after an update | `assistant-marked`, `assistant-marked-rail` |
 | Setup's first round, plan, and result | `assistant-setup-ask`, `assistant-setup-plan`, `assistant-setup-kept`, `assistant-setup-result` |
 | Cleanup on this Mac with its built-in models (16 GB, 8 GB with one too big, downloading, a card) | `assistant-setup-local-model`, `assistant-setup-local-model-low`, `assistant-setup-local-model-downloading`, `assistant-card-local-model` |
 | Setup with no model connected | `assistant-setup-unreachable` |

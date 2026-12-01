@@ -87,8 +87,10 @@ across Hex's versions: after 3.3.0-vibe.7 comes 3.4.0-vibe.8.
 `docs/releases/<X.Y.Z-vibe.N>.md` (and `next.md`) are VibeHex's own notes;
 the others in that folder are Hex's. The app carries them: Assistant answers
 "what's new" from the releases since the version an install ran before
-(`assistant::releases`), and offers what fits the person's settings. Each
-file has front matter and short lines:
+(`assistant::releases`), and offers what fits the person's settings; the
+What's new page in the sidebar shows each release's highlights and the Labs
+features it brought ([about.md](features/about.md#whats-new)). Each file has
+front matter and short lines:
 
 ```markdown
 ---
@@ -96,6 +98,13 @@ version: 3.3.0-vibe.7          # next for next.md
 date: 2026-11-12               # unreleased for next.md
 labs: [files, stop-shortcut]   # `hex labs` names it added or changed
 keys: [meetings.notes.writer]  # other `hex settings` keys it added or changed
+highlights:                    # 3 to 6 lines for What's new, English and Russian
+  - en: Stop shortcut finishes a dictation with another key, Return by default
+    ru: Сочетание для остановки завершает диктовку другой клавишей, по умолчанию Return
+    open: labs.stop_shortcut   # optional: a `hex settings` key, or a place
+  - en: An About pane, and feedback to the developer by email
+    ru: Раздел «О программе» и отзыв разработчику по почте
+    open: About                # as answers name it: About, Meetings › Settings
 ---
 
 # VibeHex 3.3.0-vibe.7
@@ -107,9 +116,15 @@ keys: [meetings.notes.writer]  # other `hex settings` keys it added or changed
 
 Write for someone who uses the app: no commit hashes, PR numbers, or code
 names; each line two lines at most; the file under 1.5k tokens; nothing a
-person can't notice. Tests (`scripts/check assistant::releases`) hold the
-front matter to real Labs features and keys, and fail when a `v*-vibe.*`
-tag has no notes file.
+person can't notice. Highlights are what is useful to a person, in plain
+words, one short line each without a final period, a colon or a middle
+dot; other interface languages show the English one. Name no feature a
+stable build hides. Tests (`scripts/check assistant::releases`) hold the
+front matter to real Labs features and keys, 3 to 6 highlights in both
+languages with a place that is a key or a pane (the window's tests open
+each one), and fail when a `v*-vibe.*` tag has no notes file. The empty
+`next.md` that `notes` starts needs no highlights; write them with the
+first change that goes in.
 
 Not observed yet: a published update installed by a running VibeHex, and the
 update sheet opening for one (its logic has tests; the `mac-update-sheet`

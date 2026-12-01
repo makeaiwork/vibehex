@@ -27,6 +27,7 @@ pub(super) mod setup;
 mod turkish;
 mod undotted;
 pub(super) mod web;
+pub(super) mod whats_new;
 
 /// One language's strings by their English source.
 type Pairs = &'static [(&'static str, &'static str)];
@@ -55,6 +56,7 @@ pub(super) fn rows() -> impl Iterator<Item = &'static (&'static str, [&'static s
         .chain(cloud::TRANSLATIONS)
         .chain(naming::TRANSLATIONS)
         .chain(undotted::TRANSLATIONS)
+        .chain(whats_new::TRANSLATIONS)
 }
 
 /// VibeHex's French strings: its own, Assistant's, then Hex's renamed.
@@ -74,6 +76,7 @@ pub(super) fn french() -> impl Iterator<Item = &'static (&'static str, &'static 
         .chain(screen::FRENCH)
         .chain(nearby::FRENCH)
         .chain(read::FRENCH)
+        .chain(whats_new::FRENCH)
         .chain(cloud::FRENCH)
 }
 
@@ -94,6 +97,7 @@ pub(super) fn portuguese() -> impl Iterator<Item = &'static (&'static str, &'sta
         .chain(screen::PORTUGUESE)
         .chain(nearby::PORTUGUESE)
         .chain(read::PORTUGUESE)
+        .chain(whats_new::PORTUGUESE)
         .chain(cloud::PORTUGUESE)
 }
 
@@ -114,17 +118,19 @@ pub(super) fn russian() -> impl Iterator<Item = &'static (&'static str, &'static
         .chain(screen::RUSSIAN)
         .chain(nearby::RUSSIAN)
         .chain(read::RUSSIAN)
+        .chain(whats_new::RUSSIAN)
         .chain(cloud::RUSSIAN)
 }
 
 /// VibeHex's Hungarian strings: its lab cards and the Labs page's words,
-/// then Hex's renamed and undotted strings (Assistant, Files, About and the
-/// setup stay English for now).
+/// then Hex's renamed and undotted strings, and What's new's (Assistant,
+/// Files, About and the setup stay English for now).
 pub(super) fn hungarian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     static ENGLISH: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
     let translated = || {
         pairs(hungarian::TRANSLATIONS, naming::HUNGARIAN)
             .chain(undotted::HUNGARIAN)
+            .chain(whats_new::HUNGARIAN)
             .chain(cloud::HUNGARIAN)
     };
     translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())
@@ -136,6 +142,7 @@ pub(super) fn turkish() -> impl Iterator<Item = &'static (&'static str, &'static
     let translated = || {
         pairs(turkish::TRANSLATIONS, naming::TURKISH)
             .chain(undotted::TURKISH)
+            .chain(whats_new::TURKISH)
             .chain(cloud::TURKISH)
     };
     translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())

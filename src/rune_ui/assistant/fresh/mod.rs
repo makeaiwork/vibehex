@@ -3,7 +3,8 @@
 //! by the app with no question and no model. One picker, three ways in:
 //! the start page's "N new features fit how you use VibeHex" row, its
 //! "Which Labs features are worth turning on for me?" (the row from Labs
-//! and the example question), and Labs' "Choose with Assistant". It runs
+//! and the example question), Labs' "Choose with Assistant", and What's
+//! new's "Ask Assistant what fits me". It runs
 //! with no model connected and while a model answers elsewhere.
 //!
 //! Each row says what the feature does and, under it, "Now" and "With it"
@@ -70,7 +71,8 @@ pub(super) fn open(ui: &mut Ui, since: Option<Since>) {
     super::ask::send(ui, id, Event::Fresh { since });
 }
 
-/// Labs' "Choose with Assistant": Assistant on the picker.
+/// Labs' "Choose with Assistant", and What's new's "Ask Assistant what
+/// fits me": Assistant on the picker.
 pub(in crate::rune_ui) fn from_labs(ui: &mut Ui, tx: &mut Tx) {
     if !Pane::Assistant.shown(ui) {
         return;
@@ -78,7 +80,6 @@ pub(in crate::rune_ui) fn from_labs(ui: &mut Ui, tx: &mut Tx) {
     ui.select_pane(Pane::Assistant, tx);
     ui.assistant.view = super::View::Chat;
     super::load(ui);
-    super::whats_new::opened(ui);
     super::suggestions::landed(ui);
     begin(ui);
 }

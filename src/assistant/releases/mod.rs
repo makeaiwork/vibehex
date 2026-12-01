@@ -2,12 +2,15 @@
 //! (`<X.Y.Z-vibe.N>.md`, and `next.md` for the work not released yet),
 //! carried in the binary. Front matter gives the version, the date, the
 //! Labs features (`labs:`, `hex labs` names) and the settings keys
-//! (`keys:`) each release added or changed; the body is short plain bullets.
+//! (`keys:`) each release added or changed, and its highlights in English
+//! and Russian for the What's new page (`highlights`); the body is short
+//! plain bullets.
 //!
 //! A question about what's new reads the releases since the version this
 //! install ran before (`history`), or the one it runs when that is
 //! unknown; a development build reads the latest release and Next.
 
+pub mod highlights;
 pub mod history;
 pub mod prompt;
 
@@ -31,6 +34,8 @@ pub struct Note {
     pub labs: Vec<String>,
     /// Other settings keys it added or changed.
     pub keys: Vec<String>,
+    /// What's new's lines for it (`highlights:`).
+    pub highlights: Vec<highlights::Highlight>,
     /// Markdown after the front matter.
     pub body: String,
 }
@@ -157,6 +162,7 @@ fn parse(text: &str) -> Note {
         title: field("title").unwrap_or_default(),
         labs: list("labs"),
         keys: list("keys"),
+        highlights: highlights::parse(front),
         body: body.trim().to_owned(),
     }
 }

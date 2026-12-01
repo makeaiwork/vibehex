@@ -38,7 +38,7 @@ mod shortcut_repair;
 mod slots;
 mod typing_speed;
 
-pub use assistant_settings::AssistantSettings;
+pub use assistant_settings::{AssistantSettings, WhatsNewSettings};
 #[cfg(hex_capture)]
 pub use capture::*;
 pub use chinese::{ChineseScript, chinese_script, cjk_spacing};
@@ -397,6 +397,7 @@ pub struct AppSettings {
     /// Labs › Screenshots' shortcut and folder (macOS).
     pub screenshots: ScreenshotSettings,
     pub assistant: AssistantSettings, // Assistant: answers questions about VibeHex (on by default).
+    pub whats_new: WhatsNewSettings, // VibeHex's What's new: the last release its page was opened on.
     pub cloud_speech: CloudSpeechSettings, // VibeHex: the cloud speech model (`transcription::cloud`).
     /// Start listening when Hex opens (Windows and Linux, where the
     /// listener can be off).
@@ -544,6 +545,7 @@ impl Default for AppSettings {
             files: FilesSettings::default(),
             screenshots: ScreenshotSettings::default(),
             assistant: AssistantSettings::default(),
+            whats_new: WhatsNewSettings::default(),
             cloud_speech: CloudSpeechSettings::default(),
             enable_on_launch: true,
             paste_with_shift: false,
@@ -1180,15 +1182,6 @@ impl AppSettings {
         }
     }
 
-    /// Labs › Stop shortcut's binding while it takes effect: macOS, its
-    /// toggle on, and sharing no key with another shortcut.
-    pub fn active_stop_hotkey(&self) -> Option<&HotkeyBinding> {
-        if !cfg!(target_os = "macos") || !self.labs.stop_shortcut {
-            return None;
-        }
-        Some(&self.stop_hotkey).filter(|binding| !self.hotkey_in_use(HotkeySlot::Stop, binding))
-    }
-
     /// The cancel shortcut while it takes effect: in Toggle mode only.
     pub fn active_cancel_hotkey(&self) -> Option<&HotkeyBinding> {
         (self.shortcut_mode == crate::dictation::ShortcutMode::Toggle)
@@ -1208,18 +1201,6 @@ impl AppSettings {
             .as_ref()
             .filter(|binding| cfg!(target_os = "macos") || binding.key.is_some())
             .filter(|binding| !self.hotkey_in_use(HotkeySlot::SecondDictation, binding))
-    }
-
-    /// Labs › Add to vocabulary from a selection's binding while it takes
-    /// effect: macOS, its toggle on, bound, and sharing no key with another
-    /// active shortcut.
-    pub fn active_vocabulary_add_hotkey(&self) -> Option<&HotkeyBinding> {
-        if !cfg!(target_os = "macos") || !self.labs.vocabulary_quick_add {
-            return None;
-        }
-        self.vocabulary_add_hotkey
-            .as_ref()
-            .filter(|binding| !self.hotkey_in_use(HotkeySlot::VocabularyAdd, binding))
     }
 
     /// Labs › Model switch shortcut's binding while it takes effect: its

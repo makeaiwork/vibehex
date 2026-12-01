@@ -973,8 +973,8 @@ pub(super) const SCENES: &[Scene] = &[
     ("assistant-applied", assistant::fixture_cards::applied),
     ("assistant-whats-new", assistant::fixture_cards::whats_new),
     ("assistant-updated", assistant::fixture_cards::updated),
-    ("assistant-marked", assistant::fixture_cards::marked),
-    ("assistant-marked-rail", assistant::fixture_cards::rail),
+    ("whats-new", whats_new::scene),
+    ("whats-new-dot", whats_new::scene_dot),
     ("assistant-vocab-card", assistant::fixture_cards::vocab_card),
     (
         "assistant-vocab-applied",

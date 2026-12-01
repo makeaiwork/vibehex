@@ -4,9 +4,9 @@
 //! shows without a fill (variant B of the Selected board): the face and the
 //! word turn bright, the word medium, and the pane's title says the rest. A
 //! fill there read as a separate bar apart from the navigation; the items at
-//! the top keep theirs. After an update both carry a dot until Assistant
-//! opens (`whats_new::marked`); when something stopped working the dot is
-//! the warning colour (`suggestions::trouble`), and wins over an update's.
+//! the top keep theirs. When something stopped working both carry a dot in
+//! the warning colour until Assistant opens (`suggestions::trouble`). The
+//! dot after an update is What's new's, the row under it (`sidebar`).
 
 use rune::{El, Tx, col, el, row, text};
 
@@ -14,8 +14,7 @@ use super::super::Ui;
 use super::super::controls::{Paint, status_dot};
 use super::super::sidebar::{NAV_ROW_GAP, Pane};
 use super::face::face;
-use super::whats_new::marked;
-use crate::desktop::i18n::{tr, tr_fill};
+use crate::desktop::i18n::tr;
 
 const KEY: &str = "nav-assistant";
 /// The face is larger than the 16 pt icons above it (the Face board's
@@ -24,11 +23,6 @@ const KEY: &str = "nav-assistant";
 /// allows with room around it.
 const FACE: f32 = 24.0;
 const ROW_HEIGHT: f32 = 32.0;
-/// How far the face's box sits above the bottom of its sidebar slot, and
-/// of its rail button (as tall as the row): the sidebar keeps the face as
-/// far from its bottom edge as the logo is from its top.
-pub(in super::super) const SLOT_FACE_INSET: f32 = NAV_ROW_GAP / 2.0 + RAIL_FACE_INSET;
-pub(in super::super) const RAIL_FACE_INSET: f32 = (ROW_HEIGHT - FACE) / 2.0;
 
 /// Whether its pane shows now.
 fn on(ui: &Ui) -> bool {
@@ -52,14 +46,12 @@ fn open(ui: &mut Ui, tx: &mut Tx) {
     super::suggestions::opened_from_sidebar(ui);
 }
 
-/// The mark and what it says: what stopped working, else the update.
+/// The mark and what it says, while something stopped working.
 fn marking(ui: &Ui, p: Paint) -> Option<(String, El)> {
-    if super::suggestions::trouble(ui) {
+    super::suggestions::trouble(ui).then(|| {
         let dot = status_dot(p.warning()).key("mark");
-        return Some((tr("Something stopped working").to_owned(), dot));
-    }
-    let version = marked(ui)?;
-    Some((tr_fill("Updated to {}", version), mark(p)))
+        (tr("Something stopped working").to_owned(), dot)
+    })
 }
 
 /// The face as the sidebar shows it: reading while an answer comes.
@@ -117,8 +109,8 @@ pub(in super::super) fn item(ui: &Ui, p: Paint, still: bool) -> Option<El> {
                 .truncate()
                 .a11y_hidden(),
         );
-    // After an update, or when something stopped working, a dot at the
-    // row's end until Assistant opens.
+    // When something stopped working, a dot at the row's end until
+    // Assistant opens.
     let item = match marking(ui, p) {
         Some((why, dot)) => item
             .description(why)
@@ -196,9 +188,4 @@ pub(in super::super) fn rail_item(
             .open(ui.sidebar_tip == Some(KEY) && ui.open.is_none())
             .build(p.k, layer),
     )
-}
-
-/// The mark after an update: the accent dot an available update has.
-fn mark(p: Paint) -> El {
-    status_dot(p.accent()).key("mark")
 }

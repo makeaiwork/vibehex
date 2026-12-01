@@ -1,6 +1,6 @@
 //! The shortcut keys VibeHex's Labs add: Add to vocabulary from a selection's
 //! default, and Labs › Stop shortcut's default and its match beside a held
-//! dictation shortcut.
+//! dictation shortcut, and when each of them takes effect.
 
 use super::*;
 
@@ -95,6 +95,30 @@ impl RuntimeHotkeys {
             .chain(self.extra_dictation)
             .flatten()
             .any(|held| stop.matches_key_press_beside(code, flags, held))
+        })
+    }
+}
+
+impl crate::app_settings::AppSettings {
+    /// Labs › Stop shortcut's binding while it takes effect: macOS, its
+    /// toggle on, and sharing no key with another shortcut.
+    pub fn active_stop_hotkey(&self) -> Option<&HotkeyBinding> {
+        if !cfg!(target_os = "macos") || !self.labs.stop_shortcut {
+            return None;
+        }
+        Some(&self.stop_hotkey)
+            .filter(|binding| !self.hotkey_in_use(crate::app_settings::HotkeySlot::Stop, binding))
+    }
+
+    /// Labs › Add to vocabulary from a selection's binding while it takes
+    /// effect: macOS, its toggle on, bound, and sharing no key with another
+    /// active shortcut.
+    pub fn active_vocabulary_add_hotkey(&self) -> Option<&HotkeyBinding> {
+        if !cfg!(target_os = "macos") || !self.labs.vocabulary_quick_add {
+            return None;
+        }
+        self.vocabulary_add_hotkey.as_ref().filter(|binding| {
+            !self.hotkey_in_use(crate::app_settings::HotkeySlot::VocabularyAdd, binding)
         })
     }
 }

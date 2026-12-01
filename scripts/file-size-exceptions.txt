@@ -13,7 +13,7 @@ src/capture_host/routing.rs 1503
 src/desktop/onboarding.rs 1545
 src/meeting/query.rs 2377
 src/meeting/transcript.rs 1682
-src/rune_ui.rs 1514
+src/rune_ui.rs 1513
 src/rune_ui/controls.rs 1510
 src/rune_ui/history.rs 1537
 src/rune_ui/labs.rs 1564

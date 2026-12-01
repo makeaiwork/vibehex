@@ -297,8 +297,121 @@ fn every_release_note_is_well_formed() {
         if bullets == 0 {
             problem("lists no changes".into());
         }
+        for what in highlight_problems(&note, name == NEXT && is_empty_next(&note)) {
+            problem(what);
+        }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The `next.md` `scripts/publish-vibehex.sh notes` starts: nothing in it
+/// yet, so nothing to highlight.
+fn is_empty_next(note: &Note) -> bool {
+    note.labs.is_empty()
+        && note.keys.is_empty()
+        && note
+            .body
+            .lines()
+            .filter(|line| line.starts_with("- "))
+            .eq(["- Nothing new since the last release yet."])
+}
+
+/// What's wrong with a note's highlights (`highlights.rs`): 3 to 6 of
+/// them (none in an empty Next), each one short line in English and in
+/// Russian, no middle dot or colon-and-space (front matter stays plain
+/// YAML), and its place a `hex settings` key or a place's English name.
+fn highlight_problems(note: &Note, empty: bool) -> Vec<String> {
+    let mut problems = Vec::new();
+    let count = note.highlights.len();
+    if !(empty || (3..=6).contains(&count)) {
+        problems.push(format!("has {count} highlights, not 3 to 6"));
+    }
+    let cyrillic = |text: &str| text.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c));
+    for item in &note.highlights {
+        let en = item.en.as_str();
+        if en.is_empty() || cyrillic(en) || en.chars().count() > 90 {
+            problems.push(format!("highlight {en:?} isn't one short English line"));
+        }
+        let ru = item.ru.as_str();
+        if !cyrillic(ru) || ru.chars().count() > 110 {
+            problems.push(format!(
+                "highlight {en:?} has no short Russian line: {ru:?}"
+            ));
+        }
+        for text in [en, ru] {
+            if text.contains('·') || text.contains(": ") || text.ends_with('.') {
+                problems.push(format!(
+                    "highlight {text:?}: a middle dot, a colon or a period"
+                ));
+            }
+        }
+        if let Some(place) = &item.open
+            && !place_is_named(place)
+        {
+            problems.push(format!("highlight {en:?} opens {place:?}, no key or place"));
+        }
+    }
+    problems
+}
+
+/// A `hex settings` key, or a place whose first part is a pane or Labs:
+/// the window resolves the rest (`rune_ui::whats_new` tests open each).
+fn place_is_named(place: &str) -> bool {
+    const PANES: &[&str] = &[
+        "General",
+        "Output",
+        "History",
+        "Meetings",
+        "Files",
+        "Annotate",
+        "About",
+        "Assistant",
+        "Labs",
+        "What's new",
+    ];
+    let first = place.split('›').next().unwrap_or_default().trim();
+    crate::control::settings::kinds().any(|(key, ..)| key == place) || PANES.contains(&first)
+}
+
+#[test]
+fn highlights_hold_to_their_rules() {
+    let good = |open: Option<&str>| super::highlights::Highlight {
+        en: "Files transcribes audio and video".into(),
+        ru: "Файлы расшифровывают аудио и видео".into(),
+        open: open.map(str::to_owned),
+    };
+    let mut one = parse(&note("3.3.0-vibe.1"));
+    one.highlights = vec![
+        good(Some("labs.files")),
+        good(Some("Meetings › Settings")),
+        good(None),
+    ];
+    assert!(highlight_problems(&one, false).is_empty());
+    one.highlights.truncate(2);
+    assert_eq!(highlight_problems(&one, false).len(), 1, "two are too few");
+    one.highlights.clear();
+    assert!(highlight_problems(&one, true).is_empty(), "an empty Next");
+    one.highlights = vec![
+        good(Some("Nowhere › Settings")),
+        super::highlights::Highlight {
+            en: "Файлы".into(),
+            ru: "Files: audio \u{b7} video.".into(),
+            open: None,
+        },
+        good(None),
+    ];
+    assert_eq!(
+        highlight_problems(&one, false).len(),
+        4,
+        "{:?}",
+        highlight_problems(&one, false)
+    );
+    let empty = parse(
+        "---\nversion: next\ndate: unreleased\ntitle: Nothing new yet\nlabs: []\nkeys: []\n---\n\n\
+         # VibeHex Next (not released yet)\n\n- Nothing new since the last release yet.\n",
+    );
+    assert!(is_empty_next(&empty));
+    assert!(!is_empty_next(&parse(&note("next"))));
 }
 
 /// A tagged VibeHex release has its notes, so Assistant can tell what it

@@ -1,7 +1,7 @@
 //! `hex settings` keys for Labs › Collapsible sidebar and Listen to the
-//! recording.
+//! recording, and What's new's last release opened.
 
-use super::{Key, Kind, key};
+use super::{Key, Kind, key, optional};
 
 pub(super) const SIDEBAR_KEYS: &[Key] = &[
     key(
@@ -18,5 +18,10 @@ pub(super) const SIDEBAR_KEYS: &[Key] = &[
         "labs.playback",
         Kind::Bool,
         "Labs: Play beside the requests plays a meeting or a file from its transcript; a click on a line plays from there (macOS)",
+    ),
+    optional(
+        "whats_new.seen",
+        Kind::Text,
+        "The release What's new was last opened on, such as 3.4.0-vibe.8; after an update to a newer one its sidebar row shows a dot until it opens. VibeHex records it; none forgets it",
     ),
 ];

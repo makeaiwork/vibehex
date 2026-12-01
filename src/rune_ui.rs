@@ -211,8 +211,7 @@ pub(crate) fn run_app(
 /// its host through `connect`.
 pub(crate) fn app(connect: host::Connect) -> rune::App<Ui> {
     onboarding_kit::set_live_window(true);
-    // VibeHex: Assistant's "what's new" reads the releases since the version
-    // run before.
+    // VibeHex: the versions run, for Assistant's and What's new's "since".
     crate::assistant::releases::history::record_running();
     let app = build(move || Ui::load_with(connect));
     #[cfg(target_os = "macos")]
@@ -317,10 +316,8 @@ fn build(init: impl FnOnce() -> Ui + 'static) -> rune::App<Ui> {
     // alone reaches the recorder, which says Linux needs a key with it.
     #[cfg(target_os = "linux")]
     let app = app.modifier_keys();
-    // VibeHex: the window's view answers `macos_rune`'s Edit menu (cut:,
-    // copy:, paste:, selectAll:, undo:, redo:), which AppKit matches under
-    // any layout, so ⌘V pastes with a Russian or Greek layout too, where the
-    // key reads as ⌘м.
+    // VibeHex: the view answers `macos_rune`'s Edit menu (cut:, paste:…), which AppKit
+    // matches under any layout, so ⌘V pastes with a Russian layout too, where it reads ⌘м.
     #[cfg(target_os = "macos")]
     let app = app.standard_menus();
     let window = app.handle();
@@ -687,11 +684,12 @@ pub(crate) struct Ui {
     playback: playback::Playback,
     activity: activity::ActivityPane,
     assistant: assistant::AssistantPane,
+    whats_new: whats_new::Seen, // VibeHex: What's new's dot after an update.
     came_from: Option<assistant::jump::CameFrom>, // Opened from an answer: Back to Assistant.
-    place: Option<assistant::places::Lit>,        // An answer's place link lights these titles.
-    hud_copied: bool, // HUD Lab's preset was copied since it last changed.
-    hud_saved: bool,  // HUD Lab saved Dot scope's tuning, until the next change.
-    saved: usize,     // Settings saves and Quit Hex a fixture recorded.
+    place: Option<assistant::places::Lit>, // An answer's place link lights these titles.
+    hud_copied: bool,           // HUD Lab's preset was copied since it last changed.
+    hud_saved: bool,            // HUD Lab saved Dot scope's tuning, until the next change.
+    saved: usize,               // Settings saves and Quit Hex a fixture recorded.
     quit_requested: bool,
     /// The person asked for an update check (About or the menu bar), so
     /// About says how it went.
@@ -824,6 +822,7 @@ impl Ui {
             playback: playback::Playback::default(),
             activity: activity::ActivityPane::default(),
             assistant: assistant::AssistantPane::default(),
+            whats_new: Default::default(),
             came_from: None,
             place: None,
             hud_copied: false,
@@ -1247,7 +1246,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     {
         changed |= history::unified::poll(ui);
     }
-    changed |= assistant::poll(ui, tx);
+    changed |= assistant::poll(ui, tx) | whats_new::poll(ui);
     // Labs' Fits you, read when the page opens and the settings change.
     changed |= labs::fits::poll(ui);
     if ui.pane == Pane::Output && !ui.labs_open {

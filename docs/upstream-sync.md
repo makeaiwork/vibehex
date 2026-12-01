@@ -45,7 +45,9 @@ standing decisions are answers the owner has already given, and each sync gets o
 | Middle dots | No "·" between words. Upstream strings that use one are reworded with spacing, a colon or brackets | 2026-11-09 |
 | Translations | Fork strings stay apart in `src/desktop/i18n/vibehex/`; upstream's tables are taken as they are | 2026-11-09 |
 | README | `README.md` is the fork's. Upstream's edits are read for facts and paths are corrected to VibeHex | 2026-11-16 |
-| Sidebar | The fork's order, ending with About and Assistant. Version and updates live in About. Upstream's What's new pane is hidden: Assistant tells what is new | 2026-11-16 |
+| ~~Sidebar~~ | ~~The fork's order, ending with About and Assistant. Version and updates live in About. Upstream's What's new pane is hidden: Assistant tells what is new~~ (replaced 2026-12-01) | 2026-11-16 |
+| Sidebar | The fork's order: the panes, Labs, About at the top; at the bottom Assistant, then What's new. Version and updates live in About | 2026-12-01 |
+| What's new | VibeHex's own page under Assistant, fed by VibeHex release notes' bilingual highlights and new labs; a dot after an update until opened. Upstream's `rune_ui/whats_new.rs` keeps its lab rows and date headings and its `feed` calls the fork's `whats_new_releases.rs`; its newest-eight feed and Sounds note are gone. Upstream's `LISTS_WHATS_NEW` row after About stays off. The dot moved off Assistant's row | 2026-12-01 |
 | First run | The fork's language and model step comes first and nothing downloads before Download is pressed. Upstream's first-run story follows it | 2026-11-16 |
 | Meeting recording pill | Upstream's design as it is, with the fork's wording (VibeHex, any notes writer, no middle dots). No Open button is added back | 2026-11-16 |
 | Open in the recording pill | Upstream's own "Open in Hex" row in the pill is taken as "Open in VibeHex". The 2026-11-16 rule only meant the fork does not add its own Open button back | 2026-11-30 |

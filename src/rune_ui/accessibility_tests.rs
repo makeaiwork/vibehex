@@ -200,9 +200,13 @@ fn the_sidebar_says_which_pane_shows_and_switches_through_accessibility() {
     assert!(!states(&node(&rt, "nav-general")).contains(&"selected"));
     assert_eq!(name(&node(&rt, "pane-title")), "History");
 
-    // VibeHex leaves Hex's What's new row out of the sidebar: Assistant
-    // tells what is new.
-    assert!(rt.find("nav-whats-new").is_none());
+    // VibeHex's What's new is a button at the bottom, under Assistant.
+    let whats_new = node(&rt, "nav-whats-new");
+    assert_eq!(name(&whats_new), "What's new");
+    assert!(rt.accessibility_action("nav-whats-new", Action::Click, None));
+    settle(&mut rt);
+    assert_eq!(rt.state.pane, Pane::WhatsNew);
+    assert_eq!(name(&node(&rt, "pane-title")), "What's new");
 
     assert!(rt.accessibility_action("nav-labs", Action::Click, None));
     settle(&mut rt);

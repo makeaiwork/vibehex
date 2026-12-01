@@ -1,139 +1,61 @@
-//! Shipped highlights. The feed follows the Labs registry: the newest eight
-//! labs this build offers, each with its own date, copy, and card icon, then
-//! the hand-written Sounds note. Highlighting a lab is independent of whether
-//! the person has switched it on.
+//! What's new. Hex's page was a feed of the newest eight labs grouped by
+//! day; VibeHex's is fed by its own release notes (`releases`), each
+//! release's highlights and the labs it brought, the labs as Hex's rows:
+//! the card's icon, copy and a Labs button that opens Labs on the card.
+//! Highlighting a lab is independent of whether the person has switched it
+//! on. The date headings are Hex's.
 use super::*;
-use crate::calendar::date::{LocalDate, local_date};
+use crate::calendar::date::LocalDate;
 use crate::desktop::i18n::{tr_fill, tr_named};
 use crate::labs::Feature;
-use std::collections::BTreeMap;
 
-#[derive(Clone, Copy)]
-enum Highlight {
-    Lab(Feature),
-    Sounds,
+// VibeHex: the page, its sidebar row and the dot after an update.
+#[path = "whats_new_releases.rs"]
+mod releases;
+pub(super) use releases::{Seen, dotted, poll, scene, scene_dot};
+
+/// The page: VibeHex's releases (`releases::page`).
+pub(super) fn feed(ui: &Ui, p: Paint) -> El {
+    releases::page(ui, p)
 }
 
-impl Highlight {
-    fn open(self, ui: &mut Ui, tx: &mut Tx) {
-        match self {
-            Self::Lab(feature) => labs::reveal(
+/// A lab's row: its card icon in a tile, its title and line, and Labs.
+pub(super) fn lab_row(p: Paint, feature: Feature, symbol: &'static rune::Icon) -> El {
+    let id = feature.name();
+    let link = controls::button(
+        p,
+        &format!("open-lab-{id}"),
+        tr("Labs"),
+        controls::ButtonKind::Secondary,
+        move |ui, tx| {
+            labs::reveal(
                 ui,
                 &labs::LabsLink {
                     lab: Some(feature.name().into()),
                     ..Default::default()
                 },
                 tx,
-            ),
-            Self::Sounds => {
-                ui.select_pane(Pane::General, tx);
-                sound_sets::open(ui);
-            }
-        }
-    }
-
-    fn row(self, p: Paint, symbol: &'static rune::Icon) -> (u32, El) {
-        let (day, id, title, summary, button, label) = match self {
-            Self::Lab(f) => (
-                f.added(),
-                f.name(),
-                tr(f.title()),
-                tr(f.summary()),
-                format!("open-lab-{}", f.name()),
-                tr("Labs"),
-            ),
-            Self::Sounds => (
-                20261029,
-                "sounds",
-                tr("Sounds"),
-                tr("Preview the tones VibeHex plays when you dictate."),
-                "open-sounds".to_owned(),
-                tr("Sounds"),
-            ),
-        };
-        let link = controls::button(
-            p,
-            &button,
-            label,
-            controls::ButtonKind::Secondary,
-            move |ui, tx| self.open(ui, tx),
-        );
-        (
-            day,
-            rune::row()
-                .key(id)
-                .center_y()
-                .pl(controls::METRICS.row_px)
-                .gap(12.0)
-                .child(icons::tile(p, symbol, 36.0))
-                .child(
-                    controls::setting_row(
-                        p,
-                        &format!("highlight-{id}"),
-                        title,
-                        Some(summary),
-                        link,
-                    )
-                    .pl(0.0)
-                    .grow(1.0)
-                    .shrink(),
-                ),
+            )
+        },
+    );
+    rune::row()
+        .key(id)
+        .center_y()
+        .pl(controls::METRICS.row_px)
+        .gap(12.0)
+        .child(icons::tile(p, symbol, 36.0))
+        .child(
+            controls::setting_row(
+                p,
+                &format!("highlight-{id}"),
+                tr(feature.title()),
+                Some(tr(feature.summary())),
+                link,
+            )
+            .pl(0.0)
+            .grow(1.0)
+            .shrink(),
         )
-    }
-}
-
-/// What's new lists no more than this many labs.
-const NEWEST_LABS: usize = 8;
-/// The day a fixture's feed dates from when this build offers no lab at all.
-const FIXTURE_DAY: u32 = 20261115;
-
-pub(super) fn feed(ui: &Ui, p: Paint) -> El {
-    // Newest first, then the registry's own order, as Labs lists its newest.
-    let mut labs = labs::offered_labs(ui);
-    labs.sort_by_key(|(feature, _)| {
-        std::cmp::Reverse((
-            feature.added(),
-            Feature::ALL
-                .iter()
-                .position(|known| known == feature)
-                .unwrap_or(0),
-        ))
-    });
-    labs.truncate(NEWEST_LABS);
-    let today = if ui.is_fixture() {
-        Some(LocalDate::from_ymd(
-            labs.first()
-                .map_or(FIXTURE_DAY, |(feature, _)| feature.added()),
-        ))
-    } else {
-        local_date(crate::history::now_ms() as i64)
-    };
-    let highlights = labs
-        .into_iter()
-        .map(|(feature, icon)| (Highlight::Lab(feature), icon))
-        .chain([(Highlight::Sounds, &icons::VOLUME)])
-        .map(|(entry, symbol)| entry.row(p, symbol));
-    let feed = controls::page("whats-new-feed").children(sections(p, today, highlights));
-    super::scroll_body(p.k, "whats-new-scroll", feed)
-}
-
-fn sections(
-    p: Paint,
-    today: Option<LocalDate>,
-    rows: impl IntoIterator<Item = (u32, El)>,
-) -> impl Iterator<Item = El> {
-    let mut days = BTreeMap::<_, Vec<_>>::new();
-    for (day, row) in rows {
-        days.entry(day).or_default().push(row);
-    }
-    days.into_iter().rev().map(move |(day, rows)| {
-        controls::section(
-            p,
-            &format!("day-{day}"),
-            &heading(LocalDate::from_ymd(day), today),
-            rows,
-        )
-    })
 }
 
 fn heading(date: LocalDate, today: Option<LocalDate>) -> String {
@@ -163,6 +85,7 @@ fn heading(date: LocalDate, today: Option<LocalDate>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calendar::date::local_date;
 
     #[test]
     fn headings_count_local_days_not_hours() {
@@ -184,15 +107,5 @@ mod tests {
                 label
             );
         }
-    }
-
-    #[test]
-    fn entries_on_one_day_share_a_section() {
-        let rows = [
-            (20261101, rune::el()),
-            (20261029, rune::el()),
-            (20261101, rune::el()),
-        ];
-        assert_eq!(sections(Paint::new(true, 1.0), None, rows).count(), 2);
     }
 }

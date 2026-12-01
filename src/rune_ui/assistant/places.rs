@@ -217,6 +217,7 @@ fn panes() -> Vec<(Pane, &'static str)> {
         (Pane::VoiceFilter, "Voice Filter"),
         (Pane::About, "About"),
         (Pane::Assistant, "Assistant"),
+        (Pane::WhatsNew, "What's new"),
     ];
     #[cfg(hex_capture)]
     // Captures is one of Annotate's tabs now: a place named in it opens Annotate.
@@ -281,6 +282,16 @@ pub(super) fn open(ui: &mut Ui, spot: &Spot, tx: &mut Tx) {
         .assistant
         .open
         .map(|id| (id, ui.assistant.scroll_y.get()));
+    open_from(ui, spot, from, tx);
+}
+
+/// Opens `spot` from a page of its own (What's new's Open): no Back to
+/// Assistant.
+pub(in super::super) fn open_here(ui: &mut Ui, spot: &Spot, tx: &mut Tx) {
+    open_from(ui, spot, None, tx);
+}
+
+fn open_from(ui: &mut Ui, spot: &Spot, from: Option<(u32, f32)>, tx: &mut Tx) {
     match spot.to {
         To::Labs(lab) => {
             let link = labs::LabsLink {

@@ -2,21 +2,24 @@
 
 VibeHex is this fork of Hex. The sidebar opens with its logo and name, and an
 About item after Labs holds the version and the update check, says what the
-fork is, asks for a star on GitHub, and says how to reach its developer.
+fork is, asks for a star on GitHub, and says how to reach its developer. At
+the sidebar's bottom, under Assistant, What's new shows what each VibeHex
+release brought ([What's new](#whats-new)).
 
 ```ts
 Sidebar                                         // rune_ui::brand, rune_ui::sidebar
 ├── Header   Hex's logo (packaging/linux/icons, 128 px, decoded once) and
 │            "VibeHex", above the navigation; not a button
 ├── About    the last item, after Labs (Pane::About, nav-about); Hex's
-│            What's new row is not listed (sidebar::LISTS_WHATS_NEW):
-│            Assistant tells what is new after an update
+│            What's new row after it is not listed (sidebar::LISTS_WHATS_NEW)
 └── Bottom   an update to take (Restart to update, Download update, Switch
-             to …) with its dot, only while there is one, then Assistant.
-             No version and no check here. Assistant's face sits as far
-             above the bottom edge as the logo below the top (41 pt on
-             macOS, `sidebar::LOGO_INSET`), folded or not; Linux ends with
-             Quit VibeHex, whose row mirrors the brand row
+             to …) with its dot, only while there is one, then Assistant,
+             then What's new (Pane::WhatsNew, nav-whats-new, always; its
+             accent dot after an update). No version and no check here.
+             What's new's icon sits as far above the bottom edge as the
+             logo below the top (41 pt on macOS, `sidebar::LOGO_INSET`),
+             folded or not; Linux ends with Quit VibeHex, whose row mirrors
+             the brand row
 About                                           // rune_ui::about
 ├── Card     the logo at 56 pt, VibeHex, "Version <version>" (a local or
 │            test build adds its commit and a Local / Test badge), then
@@ -98,6 +101,54 @@ A new string from Hex that says "Hex" in the window fails
 `no_source_writes_out_a_string_that_calls_the_app_hex`
 (`desktop/i18n/vibehex/naming.rs`) until it says VibeHex and has its rows;
 the kept names and strings are that file's `KEPT_NAMES` and `KEPT_STRINGS`.
+
+## What's new
+
+```ts
+What's new                                      // rune_ui::whats_new (Hex's file:
+│                                               // lab rows, date headings) and
+│                                               // rune_ui/whats_new_releases.rs
+├── Ask      "Not sure where to start?" with Ask Assistant what fits me (the
+│            one Primary button): Assistant's "New for you" picker
+│            (assistant::fresh::from_labs). Gone while Assistant is off
+└── Release  one section per VibeHex release note, newest first: "VibeHex
+             <version>", New while it is new, its date (Hex's headings:
+             Today, Yesterday, N days ago, Nov 17). A release build shows
+             the notes up to its own; a development build every one, and
+             "VibeHex Next" (Not released yet) while next.md has highlights
+             ├── Highlights  the note's `highlights:`, Russian in a Russian
+             │               window, English in every other; Open where its
+             │               place is in this window (a `hex settings` key's
+             │               row or a Labs card via assistant::changes::names,
+             │               or a place as answers name it, places::Known),
+             │               opened without Back to Assistant
+             └── New in Labs the labs its `labs:` names that no earlier note
+                             named, each once, as Hex's rows (card icon,
+                             title, line, Labs opens the card lit); a lab
+                             this build doesn't offer is left out
+```
+
+The dot: `whats_new.seen` (a `hex settings` key; cards never change it)
+records the release the page was last opened on. At launch a release build
+compares itself with it, or, with none recorded, with the version this
+install ran before (`releases::history`): newer is an update, and the
+sidebar row and the folded rail's icon carry the accent dot (accessible
+description "Updated to <version>") until the page opens, which records the
+release (never an older one over a newer) and takes the dot away. A first
+install ran nothing before, so it has no dot until its first update. The
+releases after the one compared with carry New until VibeHex quits. A
+development build has no dot and marks nothing. Assistant's row no longer
+carries a dot for an update; its "Updated to" suggestion stays.
+
+Release notes' highlights are written by hand, 3 to 6 per release, in English
+and Russian ([vibehex-releases.md](../vibehex-releases.md#release-notes)).
+
+Checks: `rune_ui::whats_new::releases::tests` (the dot's rule, recording
+the release, the rail's dot, the sidebar order, releases and their first
+labs, every highlight's Open resolving and opening, Ask, both scenes laid
+out whole in English and Russian), `assistant::releases` tests (the
+highlights' format), `whats_new_opens_controls_without_changing_them`;
+scenes `whats-new` and `whats-new-dot` with their light and dark goldens.
 
 Checks: `labs::feedback_mailto_names_the_version_in_the_subject` (the mailto link, shared with Labs › Send feedback); scenes `about`
 and `about-up-to-date` and their light and dark goldens;
