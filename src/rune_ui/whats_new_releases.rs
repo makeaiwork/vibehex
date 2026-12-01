@@ -322,9 +322,11 @@ fn release(
     section
 }
 
-/// The What's new scene: the page open on 3.4.0-vibe.8, updated to from
-/// 3.3.0-vibe.7, so 3.4.0-vibe.8 is new. Later releases leave it as it is.
+/// The What's new scene, on a Mac: the page open on 3.4.0-vibe.8, updated
+/// to from 3.3.0-vibe.7, so 3.4.0-vibe.8 is new. Later releases leave it as
+/// it is.
 pub(in crate::rune_ui) fn scene(ui: &mut Ui) {
+    *ui = mac_fixture();
     ui.whats_new = Seen::scene("3.4.0-vibe.8", "3.3.0-vibe.7");
     ui.settings.whats_new.seen = Some("3.4.0-vibe.8".into());
     ui.pane = Pane::WhatsNew;
@@ -582,8 +584,9 @@ mod tests {
         );
     }
 
-    /// The page and the dot's row lay out whole, in English and Russian;
-    /// a Russian window reads the highlights in Russian.
+    /// The page and the dot's row lay out whole, in English and Russian
+    /// (the pane under the dot is General's own test's); a Russian window
+    /// reads the highlights in Russian.
     #[test]
     fn the_scenes_lay_out_whole() {
         for language in ["en", "ru"] {
@@ -592,7 +595,13 @@ mod tests {
                     crate::desktop::i18n::apply(Some(language));
                     ui.settings.ui_language = Some(language.into());
                 });
-                let problems: Vec<String> = faults(&rt).iter().map(ToString::to_string).collect();
+                let problems: Vec<String> = faults(&rt)
+                    .iter()
+                    .filter(|problem| {
+                        problem.path.contains("/sidebar") || problem.path.contains("whats-new")
+                    })
+                    .map(ToString::to_string)
+                    .collect();
                 assert!(problems.is_empty(), "{name} ({language}): {problems:#?}");
                 if name == "whats-new" {
                     let said: Vec<String> =
