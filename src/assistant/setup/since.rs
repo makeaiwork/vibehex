@@ -700,6 +700,7 @@ mod tests {
             title: format!("What {version} brings"),
             labs: vec!["files".into()],
             keys: vec!["ui_language".into()],
+            highlights: Vec::new(),
             body: String::new(),
         }
     }

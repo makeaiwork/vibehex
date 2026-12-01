@@ -4,10 +4,29 @@ date: unreleased
 title: Hex 3.5 inside: Meetings in the sidebar, Annotate tabs, new models and languages
 labs: [stop-phrase, hold-through-keys, middle-mouse-dictation, dictation-menu, confirm-long-cancels, dictation-style, signature, clipboard-phrase, model-switch-shortcut, voice-isolation, learn-from-corrections, faster-live-text, hud-height, indicator-follows-mouse, vocabulary-files, vocabulary-menu, history-stats-strip, speaker-names, meeting-audio-source, meeting-microphone-mute, meeting-indicator-display, stop-any-call-recording, transcript-edits, calendar-select-all, hide-meeting-menu-bar-timer, annotate-agent-tools, annotate-agent-install, annotate-shortcut-pastes, screenshot-auto-close]
 keys: []
+highlights:
+  - en: This What's new page, with a dot in the sidebar after each update
+    ru: Эта страница «Что нового» и точка в боковой панели после каждого обновления
+  - en: Your text appears sooner, pasting takes about 136 ms less
+    ru: Текст появляется быстрее, вставка занимает примерно на 136 мс меньше
+  - en: Meetings is always in the sidebar, and one Calls sheet sets each app
+    ru: Встречи всегда в боковой панели, а одно окно звонков настраивает каждое приложение
+    open: Meetings
+  - en: Annotate has tabs for your captures and its settings
+    ru: В Annotate появились вкладки со снимками и записями и с настройками
+    open: Annotate
+  - en: Vocabulary holds up to 128 terms and always helps Parakeet spell them
+    ru: Словарь вмещает до 128 терминов и всегда помогает моделям Parakeet их писать
+    open: General › Vocabulary
+  - en: New speech models, and the interface in Hungarian, Turkish and Traditional Chinese
+    ru: Новые модели речи и интерфейс на венгерском, турецком и традиционном китайском
+    open: ui_language
 ---
 
 # VibeHex Next (not released yet)
 
+- New: What's new, under Assistant in the sidebar: each release's highlights and its new
+  Labs features. After an update a dot marks it until you open it; it no longer marks Assistant.
 - New: Your text appears sooner: pasting takes about 136 ms less. The microphone is let
   go while the screen is locked.
 - New: Meetings is always in the sidebar; while it is off, it shows its setup page. One
