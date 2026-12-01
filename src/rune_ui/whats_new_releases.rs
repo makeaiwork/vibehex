@@ -531,7 +531,8 @@ mod tests {
     }
 
     /// Every highlight that names a place opens a real one in a Mac's
-    /// window, Annotate where this build has it, and Open goes there.
+    /// window (Annotate and a Mac lab's card where this build has them),
+    /// and Open goes there.
     #[test]
     fn every_highlight_opens_a_real_place() {
         let rt = scene("whats-new", |_| {});
@@ -545,13 +546,19 @@ mod tests {
                 // Annotate is a pane only where captures are built and set
                 // up; elsewhere its highlight has no Open.
                 let annotate = open.starts_with("Annotate") && known.resolve("Annotate").is_none();
-                if place(&rt.state, &known, open).is_none() && !annotate {
+                // So is a lab this build has no card for (a Mac lab on Linux).
+                let cardless = crate::labs::Feature::for_settings_key(open).is_some_and(|lab| {
+                    labs::titles(&rt.state)
+                        .iter()
+                        .all(|(id, _)| *id != lab.name())
+                });
+                if place(&rt.state, &known, open).is_none() && !annotate && !cardless {
                     missing.push(format!("{}: {open}", note.version));
                 }
             }
         }
         assert!(missing.is_empty(), "no place for {missing:?}");
-        // vibe.8's first highlight opens History, its second a Labs card.
+        // vibe.8's first highlight opens History, its fourth a Labs card.
         let mut rt = scene("whats-new", |_| {});
         tap(
             &mut rt,
@@ -562,10 +569,10 @@ mod tests {
         let mut rt = scene("whats-new", |_| {});
         tap(
             &mut rt,
-            "release-3.4.0-vibe.8/highlights/card/highlight-1/open-1",
+            "release-3.4.0-vibe.8/highlights/card/highlight-3/open-3",
         );
         assert!(rt.state.labs_open);
-        assert!(rt.find("lab-card-more-dictation-shortcuts").is_some());
+        assert!(rt.find("lab-card-screen-vocabulary").is_some());
     }
 
     /// Ask Assistant what fits me opens Assistant on "New for you".
