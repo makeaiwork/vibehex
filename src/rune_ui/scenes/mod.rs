@@ -135,8 +135,7 @@ pub(super) const SCENES: &[Scene] = &[
         crate::labs::apply(&ui.settings.labs);
         ui.pane = Pane::History;
     }),
-    // Two entries selected, with the card
-    // that copies or deletes them.
+    // Two entries selected, with the card that copies or deletes them.
     ("history-selection", |ui| {
         *ui = portal_fixture();
         ui.history = history::HistoryPane::fixture_selection();
@@ -322,6 +321,7 @@ pub(super) const SCENES: &[Scene] = &[
     }),
     ("picker-cloud", picker::cloud::picker_scene), // VibeHex: the Cloud row's key field
     ("picker-cloud-all", picker::cloud::picker_all_scene),
+    ("picker-cloud-in-use", picker::cloud::picker_in_use_scene),
     ("picker-downloading", |ui| {
         *ui = portal_fixture();
         picker::fixture(ui, Some(TranscriptionModelId::CohereTranscribe));

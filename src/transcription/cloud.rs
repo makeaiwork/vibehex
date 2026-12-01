@@ -95,7 +95,24 @@ pub(crate) fn transcribe(base: &str, key: &str, samples: &[f32], hints: &Hints) 
     transcribe_pieces(samples, MAX_REQUEST_SAMPLES, |piece| {
         send(base, key, piece, hints)
     })
-    .map_err(|error| eyre!("{}", without_key(&format!("{error:#}"), key)))
+    .map_err(|error| eyre!("{}", plain(&without_key(&format!("{error:#}"), key))))
+}
+
+/// OpenAI's refusal for an account with no credits left said as what to do;
+/// any other reason as it came.
+fn plain(reason: &str) -> String {
+    let out_of_credits = reason.contains("HTTP 429")
+        && ["credits", "quota", "billing"]
+            .iter()
+            .any(|word| reason.to_ascii_lowercase().contains(word));
+    if out_of_credits {
+        crate::desktop::i18n::tr(
+            "your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing",
+        )
+        .to_owned()
+    } else {
+        reason.to_owned()
+    }
 }
 
 /// `samples` cut at quiet points into pieces of at most `max` samples (the
@@ -134,6 +151,19 @@ fn send(base: &str, key: &str, piece: &[f32], hints: &Hints) -> Result<String> {
     let wav = wav(piece)?;
     let (content_type, body) = request::form(&wav, hints);
     let url = format!("{}/audio/transcriptions", base.trim_end_matches('/'));
+    // What goes with the audio, as counts: never the words, the prompt or the key.
+    tracing::info!(
+        audio_ms = piece.len() / 16,
+        keywords = hints.keywords.len(),
+        prompt_chars = hints
+            .prompt
+            .as_ref()
+            .map_or(0, |prompt| prompt.chars().count()),
+        language = hints.language.as_deref().unwrap_or("auto"),
+        "sending a clip to OpenAI {}",
+        request::MODEL
+    );
+    let started = std::time::Instant::now();
     let answer = cleanup_server::post(
         &url,
         key,
@@ -142,6 +172,11 @@ fn send(base: &str, key: &str, piece: &[f32], hints: &Hints) -> Result<String> {
         deadline(piece.len()),
         SERVICE,
     )?;
+    tracing::info!(
+        answer_ms = started.elapsed().as_millis() as u64,
+        "OpenAI {} answered",
+        request::MODEL
+    );
     request::text(&answer)
 }
 

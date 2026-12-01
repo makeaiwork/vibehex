@@ -140,7 +140,7 @@ impl Kind {
             Self::OpenRouter => "OpenRouter",
             Self::Server => "Your server",
             Self::OpenCode => "OpenCode",
-            Self::OpenAi => "OpenAI",
+            Self::OpenAi => "OpenAI API",
         }
     }
 }

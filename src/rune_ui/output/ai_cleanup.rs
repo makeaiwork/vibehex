@@ -193,35 +193,47 @@ fn runs_on_row(p: Paint, runs_on: CleanupRunsOn) -> El {
     if cfg!(target_os = "macos") {
         labels.push(tr("Built in"));
     }
-    labels.push("OpenAI");
-    setting_row(
+    labels.push("OpenAI API");
+    // VibeHex: six engines leave the title no room beside them, so the
+    // choice sits under the title and description, on the title's rail.
+    let picker = segmented(
         p,
-        "ai-cleanup-runs-on",
-        tr("Runs on"),
-        Some(description),
-        segmented(
+        "ai-cleanup-runs-on-picker",
+        &labels,
+        selected,
+        |ui: &mut Ui, index| {
+            let runs_on = match index {
+                1 => CleanupRunsOn::Openrouter,
+                2 => CleanupRunsOn::Codex,
+                3 => CleanupRunsOn::Custom,
+                4 if cfg!(target_os = "macos") => CleanupRunsOn::Local,
+                4 | 5 => CleanupRunsOn::Openai,
+                _ => CleanupRunsOn::Opencode,
+            };
+            if ui.settings.dictation_processing.server.runs_on != runs_on {
+                ui.output.cleanup.url = None;
+                ui.output.cleanup.model = None;
+                ui.output.cleanup.key = TextEdit::default();
+                ui.update(|settings| settings.dictation_processing.server.runs_on = runs_on);
+            }
+        },
+    );
+    col()
+        .key("ai-cleanup-runs-on-block")
+        .pb(16.0)
+        .child(setting_row(
             p,
-            "ai-cleanup-runs-on-picker",
-            &labels,
-            selected,
-            |ui: &mut Ui, index| {
-                let runs_on = match index {
-                    1 => CleanupRunsOn::Openrouter,
-                    2 => CleanupRunsOn::Codex,
-                    3 => CleanupRunsOn::Custom,
-                    4 if cfg!(target_os = "macos") => CleanupRunsOn::Local,
-                    4 | 5 => CleanupRunsOn::Openai,
-                    _ => CleanupRunsOn::Opencode,
-                };
-                if ui.settings.dictation_processing.server.runs_on != runs_on {
-                    ui.output.cleanup.url = None;
-                    ui.output.cleanup.model = None;
-                    ui.output.cleanup.key = TextEdit::default();
-                    ui.update(|settings| settings.dictation_processing.server.runs_on = runs_on);
-                }
-            },
-        ),
-    )
+            "ai-cleanup-runs-on",
+            tr("Runs on"),
+            Some(description),
+            row().key("none"),
+        ))
+        .child(
+            row()
+                .key("ai-cleanup-runs-on-choice")
+                .px(METRICS.row_px)
+                .child(picker),
+        )
 }
 
 /// How the last Test of the chosen server went, while it is the one tested.

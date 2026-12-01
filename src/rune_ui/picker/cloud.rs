@@ -18,7 +18,8 @@ use crate::rune_ui::controls::{
     ButtonKind, CardRow, DESCRIPTION, METRICS, Paint, PushSize, button, nested, setting_row,
     toggle_row,
 };
-use crate::rune_ui::lists::group_label;
+use crate::rune_ui::icons::{CLOUD, INFO, tile};
+use crate::rune_ui::lists::{Tone, group_label, tone_tag};
 use crate::rune_ui::output::ai_cleanup::key_controls;
 use crate::transcription::models::{ModelRef, ModelRuntime, TranscriptionModelId, definition};
 
@@ -81,41 +82,52 @@ pub(super) fn section(ui: &Ui, p: Paint, inset: f32) -> Option<El> {
     )
 }
 
+/// The cloud model as a card of its own: a cloud tile, the name with its
+/// action, what it is, its facts as tags, and what goes to OpenAI.
 fn model_row(ui: &Ui, p: Paint) -> El {
     let model = model();
     let language = super::shown_language(ui);
     let entry = facts::entries(ui, &language, &[(model.clone(), None)])
         .pop()
         .expect("one model makes one entry");
-    let line = |key: &str, copy: String, color| {
-        text(copy)
-            .key(key.to_owned())
-            .font(tnum(p.k.ty.small))
-            .color(color)
-            .wrap()
-    };
-    let facts_line = crate::rune_ui::lists::apart(&[
-        tr_fill("{} a minute", crate::transcription::cloud::PRICE_PER_MINUTE),
-        tr("Text arrives after you let go").to_owned(),
-    ]);
-    let mut copy = col()
-        .key("copy")
-        .grow(1.0)
-        .shrink()
-        .gap(2.0)
+    let price = tr_fill("{} a minute", crate::transcription::cloud::PRICE_PER_MINUTE);
+    let tags = row()
+        .key("facts")
+        .pt(4.0)
+        .gap(4.0)
+        .center_y()
+        .child(tone_tag(p, "price", &price, Tone::Neutral))
+        .child(tone_tag(
+            p,
+            "after",
+            tr("Text arrives after you let go"),
+            Tone::Neutral,
+        ))
+        .child(tone_tag(
+            p,
+            "vocabulary",
+            tr("Reads your vocabulary"),
+            Tone::Accent,
+        ));
+    let destination = row()
+        .key("destination")
+        .pt(8.0)
+        .gap(8.0)
+        .center_y()
         .child(
-            text(model.name.as_ref())
-                .key("name")
-                .font(p.k.ty.ui_medium)
-                .color(p.text())
+            rune::icon(&INFO, 12.0)
+                .key("icon")
+                .color(p.faint())
                 .a11y_hidden(),
         )
-        .child(line("blurb", facts::blurb(&model).to_owned(), p.muted()))
-        .child(line("facts", facts_line, p.faint()))
-        .child(line("destination", destination().to_owned(), p.muted()));
-    if ui.picker.cloud.asking && !entry.in_use() {
-        copy = copy.child(key_line(ui, p));
-    }
+        .child(
+            text(destination())
+                .key("text")
+                .font(tnum(p.k.ty.small))
+                .color(p.muted())
+                .grow(1.0)
+                .wrap(),
+        );
     let action = match &entry.state {
         State::InUse => facts::in_use(p),
         State::Preparing { .. } => facts::compact_progress(p, &entry),
@@ -126,15 +138,49 @@ fn model_row(ui: &Ui, p: Paint) -> El {
             .build_small_push(p.k)
             .key("choose-model"),
     };
+    let title = row()
+        .key("title")
+        .gap(16.0)
+        .center_y()
+        .child(
+            text(model.name.as_ref())
+                .key("name")
+                .font(p.k.ty.ui_medium)
+                .color(p.text())
+                .grow(1.0)
+                .a11y_hidden(),
+        )
+        .child(row().key("actions").gap(8.0).center_y().child(action));
+    let mut copy = col()
+        .key("copy")
+        .grow(1.0)
+        .shrink()
+        .gap(2.0)
+        .child(title)
+        .child(
+            text(facts::blurb(&model))
+                .key("blurb")
+                .font(DESCRIPTION)
+                .color(p.muted())
+                .wrap(),
+        )
+        .child(tags)
+        .child(destination);
+    if ui.picker.cloud.asking && !entry.in_use() {
+        copy = copy.child(key_line(ui, p));
+    }
     row()
         .key(format!("model-{}", model.id.as_str()))
         .role("listitem")
         .label(model.name.as_ref())
-        .py(12.0)
+        .padding(16.0)
         .gap(16.0)
-        .center_y()
+        .items_start()
+        .radius(p.k.radius.lg)
+        .fill(p.k.c.layer_01)
+        .border(p.hair, p.k.c.border_weak)
+        .child(tile(p, &CLOUD, 40.0))
         .child(copy)
-        .child(row().key("actions").gap(8.0).center_y().child(action))
 }
 
 /// What goes to OpenAI, said plainly.
@@ -349,6 +395,13 @@ pub(in crate::rune_ui) fn picker_scene(ui: &mut Ui) {
 /// The `picker-cloud-all` scene: the same in the full list.
 pub(in crate::rune_ui) fn picker_all_scene(ui: &mut Ui) {
     picker_open(ui, true);
+}
+
+/// The `picker-cloud-in-use` scene: Russian on a Mac with the cloud model
+/// chosen and its key saved.
+pub(in crate::rune_ui) fn picker_in_use_scene(ui: &mut Ui) {
+    general_scene(ui);
+    super::fixture(ui, None);
 }
 
 fn picker_open(ui: &mut Ui, all: bool) {

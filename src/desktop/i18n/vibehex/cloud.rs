@@ -22,12 +22,14 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("A hint, not instructions: OpenAI writes what it hears", ["Wskazówka, nie polecenie: OpenAI zapisuje to, co słyszy", "这是提示而非指令：OpenAI 会写下它听到的内容", "指示ではなくヒントです。OpenAI は聞こえたとおりに書きます", "Ein Hinweis, keine Anweisung: OpenAI schreibt, was es hört", "Una pista, no instrucciones: OpenAI escribe lo que oye", "Це підказка, а не інструкції: OpenAI записує те, що чує"]),
     ("OpenAI couldn't transcribe it, so {model} did: {reason}", ["OpenAI nie zdołał tego przepisać, więc zrobił to {model}: {reason}", "OpenAI 无法转写，因此由 {model} 转写：{reason}", "OpenAI で文字起こしできなかったため、{model} が行いました：{reason}", "OpenAI konnte es nicht transkribieren, also hat {model} es getan: {reason}", "OpenAI no pudo transcribirlo, así que lo hizo {model}: {reason}", "OpenAI не зміг це транскрибувати, тож це зробила {model}: {reason}"]),
     ("{model}, in place of OpenAI: {reason}", ["{model} zamiast OpenAI: {reason}", "{model}（代替 OpenAI）：{reason}", "{model}（OpenAI の代わり）：{reason}", "{model} anstelle von OpenAI: {reason}", "{model}, en lugar de OpenAI: {reason}", "{model} замість OpenAI: {reason}"]),
+    ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", ["na koncie OpenAI skończyły się środki, doładuj je na platform.openai.com/settings/organization/billing", "你的 OpenAI 账户余额已用完，请在 platform.openai.com/settings/organization/billing 充值", "OpenAI アカウントのクレジットが残っていません。platform.openai.com/settings/organization/billing で追加してください", "dein OpenAI-Konto hat kein Guthaben mehr, lade es auf platform.openai.com/settings/organization/billing auf", "tu cuenta de OpenAI no tiene créditos, añade más en platform.openai.com/settings/organization/billing", "на акаунті OpenAI закінчилися кошти, поповніть їх на platform.openai.com/settings/organization/billing"]),
     ("OpenAI: {}", ["OpenAI: {}", "OpenAI：{}", "OpenAI：{}", "OpenAI: {}", "OpenAI: {}", "OpenAI: {}"]),
     ("OpenAI's models, with your API key", ["Modele OpenAI z twoim kluczem API", "OpenAI 的模型，使用你的 API 密钥", "OpenAI のモデル。あなたの API キーで", "Modelle von OpenAI, mit deinem API-Schlüssel", "Modelos de OpenAI, con tu clave de API", "Моделі OpenAI з вашим ключем API"]),
 ];
 
 #[rustfmt::skip]
 pub(in super::super) const FRENCH: &[(&str, &str)] = &[
+    ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "votre compte OpenAI n'a plus de crédits, ajoutez-en sur platform.openai.com/settings/organization/billing"),
     ("Cloud", "Cloud"),
     ("OpenAI's speech recognition, in the cloud", "La reconnaissance vocale d'OpenAI, dans le cloud"),
     ("{} a minute", "{} la minute"),
@@ -49,6 +51,7 @@ pub(in super::super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(in super::super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "sua conta da OpenAI ficou sem créditos, adicione mais em platform.openai.com/settings/organization/billing"),
     ("Cloud", "Nuvem"),
     ("OpenAI's speech recognition, in the cloud", "O reconhecimento de fala da OpenAI, na nuvem"),
     ("{} a minute", "{} por minuto"),
@@ -70,6 +73,7 @@ pub(in super::super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(in super::super) const RUSSIAN: &[(&str, &str)] = &[
+    ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "на аккаунте OpenAI закончились деньги, пополните баланс на platform.openai.com/settings/organization/billing"),
     ("Cloud", "Облако"),
     ("OpenAI's speech recognition, in the cloud", "Распознавание речи OpenAI в облаке"),
     ("{} a minute", "{} за минуту"),
@@ -91,6 +95,7 @@ pub(in super::super) const RUSSIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(in super::super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "az OpenAI-fiókodon elfogyott a kredit, tölts fel a platform.openai.com/settings/organization/billing oldalon"),
     ("Cloud", "Felhő"),
     ("OpenAI's speech recognition, in the cloud", "Az OpenAI beszédfelismerése a felhőben"),
     ("{} a minute", "{} percenként"),
@@ -112,6 +117,7 @@ pub(in super::super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(in super::super) const TURKISH: &[(&str, &str)] = &[
+    ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "OpenAI hesabınızda kredi kalmadı, platform.openai.com/settings/organization/billing adresinden ekleyin"),
     ("Cloud", "Bulut"),
     ("OpenAI's speech recognition, in the cloud", "OpenAI'nin bulutta konuşma tanıması"),
     ("{} a minute", "Dakikası {}"),
