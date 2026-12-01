@@ -36,9 +36,16 @@ platform.openai.com (Settings › Billing).
   error, a timeout), a downloaded local model transcribes that dictation
   instead and a notice beside the HUD says why. The stand-in is the local
   model you chose most recently that speaks the dictation language, else the
-  picker's first downloaded one. Every dictation still asks OpenAI first. With
-  no local model downloaded, the dictation fails with the reason. Keep one
-  local model downloaded as a stand-in.
+  picker's first downloaded one. Every dictation still asks OpenAI first. Keep
+  one local model downloaded as a stand-in.
+- **Not transcribed:** with no local model to stand in (or if it fails too),
+  the dictation is not lost: History keeps it as **Not transcribed** with the
+  reason and its recording (even with Keep recordings off), and the notice
+  says so. Select it and press **Transcribe again**: the speech model chosen
+  now transcribes it and its text fills in the entry. Nothing is pasted; copy
+  it from History. Its recording is kept until then or until you delete the
+  entry, then follows Keep recordings. Paste last, the stats and Assistant
+  skip it while it has no text.
 - **No credits:** OpenAI refuses with HTTP 429, and the notice says the
   account has no credits left and to add some at
   platform.openai.com/settings/organization/billing. The key is fine then;
@@ -50,7 +57,9 @@ platform.openai.com (Settings › Billing).
   language (never the words or the key), and "OpenAI gpt-transcribe answered"
   with how long it took.
 - Long recordings go in pieces of at most ten minutes, under OpenAI's 25 MB
-  per request; meetings and files go in their usual short chunks.
+  per request. Meetings and Files go in pieces of about 30 seconds, cut at
+  pauses, so little audio is paid for twice; a meeting's live transcript
+  then updates about every 30 seconds.
 - AI cleanup stays a separate step and works as before with any engine; its
   Runs on choice **OpenAI API** uses the same key.
 
@@ -62,6 +71,7 @@ go with the cloud model?"; «Распознавание через OpenAI»; «�
 для распознавания?»; «Почему текст не появляется, пока я говорю?»; «gpt-transcribe не сработала»;
 «Закончились деньги на OpenAI»; «Почему распознала локальная модель, а не
 OpenAI?»; «Какая модель подстраховывает облако?»; «Уходят ли словарь и
-подсказка в OpenAI?».
+подсказка в OpenAI?»; «Диктовка не распозналась, где она?»; «Что значит „Не
+распознано“ в Истории?»; «Почему текст встречи обновляется раз в полминуты?».
 
-<!-- vibehex: src/transcription/cloud.rs, src/transcription/cloud/request.rs, src/transcription/cloud/transcriber.rs, src/rune_ui/picker/cloud.rs, src/control/settings/cloud_keys.rs, docs/features/vibehex.md#cloud-speech-model-openai-gpt-transcribe -->
+<!-- vibehex: src/transcription/cloud.rs, src/transcription/cloud/request.rs, src/transcription/cloud/transcriber.rs, src/rune_ui/picker/cloud.rs, src/control/settings/cloud_keys.rs, src/history/untranscribed.rs, src/rune_ui/history/untranscribed.rs, src/meeting/transcript/chunker.rs, docs/features/vibehex.md#cloud-speech-model-openai-gpt-transcribe -->

@@ -39,6 +39,13 @@ impl Recording {
         (crate::labs::keep_recordings() && !samples.is_empty()).then(|| Self(samples.to_vec()))
     }
 
+    /// VibeHex: a copy whatever Keep recordings says, for a cloud dictation
+    /// History keeps with no text should its run fail (`untranscribed`).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(super) fn untranscribed(samples: &[f32]) -> Self {
+        Self(samples.to_vec())
+    }
+
     #[cfg(test)]
     pub fn from_samples(samples: Vec<f32>) -> Self {
         Self(samples)

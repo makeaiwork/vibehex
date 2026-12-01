@@ -24,12 +24,14 @@ use crate::history::{History, HistoryEntry, HistoryKind, HistoryRetention, Trans
 use crate::transcription::models::TranscriptionModelId;
 
 mod audio;
+mod for_assistant; // VibeHex: what Assistant reads of History.
 mod heatmap;
-mod read; // VibeHex: what a dictation read, folded in its detail.
+pub(super) mod read; // VibeHex: what a dictation read, folded in its detail.
 mod selection;
 mod stats;
 #[cfg(all(target_os = "macos", hex_capture))]
 pub(super) mod unified;
+pub(super) mod untranscribed; // VibeHex: a dictation kept with no text.
 
 pub(super) use self::audio::AudioCopy;
 use self::audio::copy_audio;
@@ -85,6 +87,7 @@ pub(super) struct HistoryPane {
     pub(super) audio: Option<AudioCopy>,
     /// VibeHex: the open "What VibeHex read" section, if any.
     pub(super) read: read::Shown,
+    pub(super) retry: untranscribed::Retry, // VibeHex: Transcribe again with no text.
 }
 
 /// Transcribe again's chosen model and the language for this one run.
@@ -123,43 +126,6 @@ impl Again {
 }
 
 impl HistoryPane {
-    /// How many entries History keeps, up to `most`: a count only, for
-    /// Assistant's returning setup.
-    pub(super) fn kept(&self, most: usize) -> usize {
-        match &self.store {
-            Some(store) => store.recent(most).len(),
-            None => self.entries.len().min(most),
-        }
-    }
-
-    /// The newest `most` entries History keeps, newest first, read from
-    /// the store whatever the pane shows: its own list is stale off the
-    /// pane and narrowed by a search.
-    fn newest(&self, most: usize) -> Vec<HistoryEntry> {
-        match &self.store {
-            Some(store) => store.recent(most),
-            None => self.entries.iter().take(most).cloned().collect(),
-        }
-    }
-
-    /// What Assistant's start page reads of the newest `most` entries
-    /// (`assistant::suggest`): each dictation that went through AI cleanup,
-    /// newest first, when, and the engine's reason when it fell back.
-    /// Never a word of what was said.
-    pub(super) fn cleanups(&self, most: usize) -> Vec<crate::assistant::suggest::Cleaned> {
-        self.newest(most)
-            .iter()
-            .filter(|entry| entry.kind == HistoryKind::Dictation)
-            .filter_map(|entry| {
-                let processing = entry.processing.as_ref()?;
-                Some(crate::assistant::suggest::Cleaned {
-                    at_ms: entry.timestamp_ms,
-                    fallback: processing.fallback.clone(),
-                })
-            })
-            .collect()
-    }
-
     /// The store's revision, when there is a store.
     pub(super) fn revision_now(&self) -> Option<u64> {
         self.store.as_ref().map(History::revision)
@@ -810,6 +776,7 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         stats_on,
         ui.settings.typing_wpm,
     );
+    changed |= untranscribed::poll(ui); // VibeHex
     if ui.is_modal(Modal::HistoryStats) && (!visible || !stats_on || !ui.history.has_stats()) {
         ui.close_modal_if(Modal::HistoryStats);
         changed = true;
@@ -863,12 +830,12 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
                     p,
                     Item {
                         key: format!("history-entry{id}"),
-                        title: entry.final_text.replace('\n', " "),
+                        title: untranscribed::title(entry), // VibeHex: maybe none yet.
                         meta,
-                        meta_ink: None,
+                        meta_ink: untranscribed::meta_ink(p, entry),
                         note: None,
                         time: event_age(entry.timestamp_ms),
-                        hover: vec![copy_action(ui, p, id, true)],
+                        hover: untranscribed::hover(entry, copy_action(ui, p, id, true)),
                         selected,
                         title_lines: 1,
                         bar: None,
@@ -1121,6 +1088,9 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
             )
         });
     };
+    if let Some(card) = untranscribed::detail(ui, p, entry) {
+        return card; // VibeHex: kept with no text.
+    }
     let id = entry.id;
     let mut latency = vec![
         tr_named(

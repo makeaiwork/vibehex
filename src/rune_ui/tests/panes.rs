@@ -2372,6 +2372,10 @@ fn platform_goldens() {
     check_golden("picker-cloud", false, PANE_SIZE);
     check_golden("picker-cloud-in-use", true, PANE_SIZE);
     check_golden("general-cloud", true, PANE_SIZE);
+    // VibeHex: a dictation the cloud model couldn't transcribe, kept in History.
+    for dark in [false, true] {
+        check_golden("history-untranscribed", dark, PANE_SIZE);
+    }
 }
 
 #[test]

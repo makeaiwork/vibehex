@@ -29,8 +29,9 @@ keys: [transcription.model, cloud_speech.prompt_on, dictation_processing.server.
 - New: Command-F finds a setting or a lab, and `hex restart` restarts the app.
 - New: Times follow your Mac's 12-hour or 24-hour setting everywhere.
 - New: OpenAI gpt-transcribe, a cloud speech model ($0.0045 a minute, your OpenAI key), with
-  your Vocabulary, the names on screen and an optional recognition prompt. Audio goes to
-  OpenAI; if it fails, your most recent local model transcribes and says why.
+  your Vocabulary, the names on screen and an optional recognition prompt. Audio goes to OpenAI.
+- New: When OpenAI fails, your latest local model transcribes and says why; with none, the
+  dictation waits in History to transcribe again. Meetings and Files go in about 30-second pieces.
 - New in Labs: AI cleanup can run on the OpenAI API with the same key.
 - Changed: YOLO mode sends every dictation; its length setting is gone.
 - New in Labs: Stop phrase finishes a hands-free dictation when you say it. Hold through

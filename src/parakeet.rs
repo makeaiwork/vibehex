@@ -211,9 +211,31 @@ struct JobControl {
     /// A printing stop's reply; dropping the job unanswered tells it the
     /// dictation was cancelled or failed.
     print: Mutex<Option<crate::control::PrintReply>>,
+    /// VibeHex: a cloud dictation's audio, for History should no model
+    /// transcribe it (`history::untranscribed`).
+    untranscribed: Mutex<Option<crate::history::untranscribed::Pending>>,
 }
 
 impl JobControl {
+    /// VibeHex: `error`, after a cloud dictation nothing transcribed is kept
+    /// in History, saying so when it was.
+    fn keep_untranscribed(
+        &self,
+        target: TranscriptionTarget,
+        error: String,
+        history: Option<&History>,
+    ) -> String {
+        let pending = self
+            .untranscribed
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        match pending {
+            Some(pending) => pending.keep(target.history_kind(false), error, history),
+            None => error,
+        }
+    }
+
     fn answer_print(&self, transcript: crate::control::PrintedTranscript) {
         if let Some(reply) = self
             .print
@@ -439,6 +461,7 @@ impl DictationWorker {
         };
         let control = Arc::new(JobControl {
             print: Mutex::new(print),
+            ..JobControl::default()
         });
         let (_, selection) = crate::app_settings::transcription_selection();
         let language = selection.language.clone();
@@ -467,6 +490,15 @@ impl DictationWorker {
             TranscriptionTarget::Service => None,
             _ => crate::history::Recording::keep(&samples),
         };
+        // VibeHex: kept for History should the cloud model fail.
+        let application = context.application.clone();
+        let untranscribed = target.history_kind(false).and_then(|_| {
+            crate::history::untranscribed::Pending::of(&selection, &samples, application, audio_ms)
+        });
+        *control
+            .untranscribed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = untranscribed;
         let prepare_ms = submitted_at.elapsed().as_millis();
         let fell_back = Arc::new(Mutex::new(None)); // VibeHex: `transcription::cloud`
         let ran = fell_back.clone();
@@ -1078,7 +1110,9 @@ fn finish_output(
             target,
             result,
         } => {
-            let result = *result;
+            // VibeHex: a cloud dictation nothing transcribed stays in History.
+            let result =
+                (*result).map_err(|error| control.keep_untranscribed(target, error, history));
             let processing = result
                 .as_ref()
                 .ok()

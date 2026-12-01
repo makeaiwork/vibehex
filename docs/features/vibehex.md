@@ -893,8 +893,11 @@ decision of 2026-12-01 overrode the Labs rule for it. macOS only
 (`platform::Capabilities::cloud_speech`; Linux and Windows hold one local
 GGUF model in their engine). The fork's code is `src/transcription/cloud.rs`
 (runs and fallback), `cloud/request.rs` (the request, every OpenAI field
-name in one place), `cloud/transcriber.rs` (macOS's transcriber), and
-`src/rune_ui/picker/cloud.rs` (the picker's section and General's rows).
+name in one place), `cloud/transcriber.rs` (macOS's transcriber),
+`src/rune_ui/picker/cloud.rs` (the picker's section and General's rows),
+`src/meeting/transcript/chunker.rs` (`ChunkSizes::CLOUD`, the meeting and
+Files pieces), and `src/history/untranscribed.rs` with
+`src/rune_ui/history/untranscribed.rs` (a failed dictation kept in History).
 
 ```ts
 General › Speech model -> picker -> Cloud section (below the local models,  // VibeHex
@@ -925,8 +928,14 @@ A clip (dictation, a Files file, a meeting chunk, a local API request)
 │   < > or a line break; 160 terms, 4,000 characters), languages[] (the
 │   dictation language unless Auto, two-letter codes only)
 ├── More than ten minutes -> pieces cut at the quietest point (the GGUF
-│   chunker, `gguf_session::chunk_ranges`), silent pieces skipped, texts joined;
-│   meetings and Files keep their own 3-10 s chunks
+│   chunker, `gguf_session::chunk_ranges`), silent pieces skipped, texts joined
+├── Meetings (rolling and final) and Files: pieces of about 30 s instead of a
+│   local model's 3-10 s chunks with 2 s overlaps, which OpenAI would bill
+│   twice (the owner's decision of 2026-12-01; `ChunkSizes::for_selection`):
+│   the first pause after 30 s ends one, pauses before 20 s are ignored, and
+│   with no pause a piece is cut at 40 s, the next repeating its last 1 s.
+│   The in-call transcript updates about every 30 s; Files' progress moves
+│   in the same steps. Local models keep their chunks exactly
 ├── No live text, no pause chunks, no timings (a meeting keeps a chunk's text
 │   over the chunk)
 └── Failure (no key, no network, HTTP error, timeout: 20 s + a quarter of the
@@ -939,8 +948,41 @@ A clip (dictation, a Files file, a meeting chunk, a local API request)
     │   works again; the HUD's notice says "OpenAI couldn't transcribe it, so
     │   <model> did: <why>" and History's Speech model line names the model
     │   and why (`HistoryRead::cloud_fallback`)
-    └── none downloaded -> the dictation fails, and the HUD notice says why
-        even with Labs › Failure notices off
+    └── none downloaded (or it failed too) -> the dictation is kept in
+        History with no text (below), and the HUD notice says why and "The
+        recording is kept in History." even with Labs › Failure notices off
+        (History Off keeps nothing, and the notice says only why)
+
+A dictation kept with no text (`history::untranscribed`; the owner's decision
+of 2026-12-01)
+├── While the cloud model runs, the dictation holds its audio in memory
+│   (`untranscribed::Pending`, not for the local API's service target); the
+│   output worker records it only for the cloud failure above (an error
+│   that starts with `cloud::FAILURE`), never for any other
+├── Entry: the dictation's kind and app, empty text, Speech model "OpenAI
+│   gpt-transcribe", the failure in `read.untranscribed`, and its audio in
+│   `history-audio/<id>.wav` whatever Labs › Keep recordings says; the
+│   recordings' 512 MB cap passes it by, and it leaves with the entry
+│   (Delete, Clear all, retention)
+├── History's row: "Not transcribed" over its kind and app in danger ink, no
+│   Copy. Its card: a danger panel "Not transcribed" with the reason,
+│   Transcribe again (Secondary), "Runs <model>, the speech model chosen
+│   now. The recording is kept until it is transcribed or deleted.", and
+│   Application, Speech model, Recording; Delete… as any entry
+├── Transcribe again -> the saved speech model on a worker: the cloud model
+│   as a dictation runs it (a downloaded local model stands in and the
+│   Speech model line says so), any other through `recordings::retranscribe`
+│   -> text fills in the entry (raw and final, no AI cleanup, never pasted,
+│   no blank earlier version); with Keep recordings off its audio goes at
+│   that save, on it stays. No speech or a failure stays on the card as
+│   "Could not transcribe again: <why>"
+└── Elsewhere: Paste last and Copy recent skip it (no text); Dictation stats
+    and the usage rollup leave it out; `hex history` prints "Not transcribed:
+    <why>" and its JSON adds `untranscribed` with the reason and `recording`
+    whatever Keep recordings says; `--grep` and `--search` never match the
+    reason; Assistant's History reads (search, a cited dictation, usage)
+    skip it (`untranscribed::transcribed_snapshot`). The local API and MCP
+    serve no History
 ```
 
 - The key is AI cleanup's OpenAI key (`cleanup_server::keys`, account
@@ -951,17 +993,20 @@ A clip (dictation, a Files file, a meeting chunk, a local API request)
 - Settings: `transcription.model openai_gpt_transcribe`,
   `cloud_speech.prompt_on`, `cloud_speech.prompt`.
 - AI cleanup is unchanged and separate; it gained OpenAI as an engine (below).
-- Not kept: a dictation that failed with no local model is not kept for a
-  retry. Hex keeps no failed dictation, and Labs › Keep recordings keeps the
-  audio of delivered dictations only.
 - Checks: `transcription::cloud::tests` (the request against a loopback
   server, the key never in an error, pieces under 25 MB and in order,
   fallback and no fallback), `cloud::request::tests` (fields, keywords,
   prompt on and off, language), `control::settings::cloud_keys::tests`
   (settings and the key shown only as set), `rune_ui::live_text` (the
   notice), `an_account_with_no_credits_is_told_where_to_add_them`,
-  `the_newest_recent_choice_stands_in_first`. Scenes: `picker-cloud`,
-  `picker-cloud-in-use`, `picker-cloud-all`, `general-cloud`.
+  `the_newest_recent_choice_stands_in_first`,
+  `meeting::transcript::chunker::tests` (the cloud model's ~30 s pieces, a
+  local model's chunks unchanged, the 40 s cut), `history::untranscribed::tests`
+  (kept with its audio and Keep recordings off, filled in, its audio going or
+  staying, only the cloud failure kept, never with History off, the
+  recordings cap), `history_json_marks_a_dictation_kept_with_no_text`.
+  Scenes: `picker-cloud`, `picker-cloud-in-use`, `picker-cloud-all`,
+  `general-cloud`, `history-untranscribed` (golden in both themes).
 - Checked live by the owner on 2026-12-01: an account with no credits fell
   back to the local model with HTTP 429, and after a top-up the dictations
   went to gpt-transcribe (History's Speech model line). The field names

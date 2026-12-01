@@ -83,11 +83,8 @@ pub(super) const SCENES: &[Scene] = &[
             ..Default::default()
         });
     }),
-    ("history", |ui| {
-        *ui = portal_fixture();
-        ui.history = history::HistoryPane::fixture_read(); // VibeHex: one that read
-        ui.pane = Pane::History;
-    }),
+    ("history", history::read::scene), // VibeHex: one that read
+    ("history-untranscribed", history::untranscribed::scene), // VibeHex: kept with no text
     ("about", |ui| {
         *ui = mac_fixture();
         ui.pane = Pane::About;
