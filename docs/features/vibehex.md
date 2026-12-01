@@ -886,6 +886,84 @@ Labs lock turns only the switch off and leaves what was written. Checks:
 [control/settings.rs](../../src/control/settings.rs). Not yet observed: the
 row flipped in a running Hex.
 
+## Cloud speech model (OpenAI gpt-transcribe)
+
+A regular choice beside the local models, not a Labs switch: the owner's
+decision of 2026-12-01 overrode the Labs rule for it. macOS only
+(`platform::Capabilities::cloud_speech`; Linux and Windows hold one local
+GGUF model in their engine). The fork's code is `src/transcription/cloud.rs`
+(runs and fallback), `cloud/request.rs` (the request, every OpenAI field
+name in one place), `cloud/transcriber.rs` (macOS's transcriber), and
+`src/rune_ui/picker/cloud.rs` (the picker's section and General's rows).
+
+```ts
+General › Speech model -> picker -> Cloud section (below the local models,  // VibeHex
+│   both views; not in the first run's picker, not in Compare's columns)
+├── OpenAI gpt-transcribe: "$0.0045 a minute", "Text arrives after you let go",
+│   and "Your audio goes to OpenAI, with your vocabulary, the names read from
+│   the window and the recognition prompt"
+├── Use -> a key saved? choose it (`ChooseModel`, nothing downloads) : a
+│   secure key field in the row -> Save and use -> keychain, then choose
+├── Ready = the OpenAI key is saved (`models::is_installed`, ModelRuntime::Cloud)
+└── General, while it is chosen: OpenAI API key (Save / Remove, never shown)
+    and Recognition prompt (switch + text, off by default, prefilled in
+    Russian: software talk keeps English names in Latin letters)
+
+A clip (dictation, a Files file, a meeting chunk, a local API request)
+├── POST https://api.openai.com/v1/audio/transcriptions, multipart:
+│   model=gpt-transcribe, response_format=json, file=audio.wav (16 kHz mono
+│   16-bit), prompt (when on, secrets cut, 600 characters at most),
+│   keywords[] (the vocabulary terms the run hears, same rule as a local
+│   model that reads them as a hint; a dictation's window names with
+│   Enhanced screen vocabulary on; nothing shaped like a key, nothing with
+│   < > or a line break; 160 terms, 4,000 characters), languages[] (the
+│   dictation language unless Auto, two-letter codes only)
+├── More than ten minutes -> pieces cut at the quietest point (the GGUF
+│   chunker, `gguf_session::chunk_ranges`), silent pieces skipped, texts joined;
+│   meetings and Files keep their own 3-10 s chunks
+├── No live text, no pause chunks, no timings (a meeting keeps a chunk's text
+│   over the chunk)
+└── Failure (no key, no network, HTTP error, timeout: 20 s + a quarter of the
+    audio, 4 min at most)
+    ├── a downloaded local model stands in (a recent choice first, one that
+    │   speaks the language first), loaded once and kept until a request
+    │   works again; the HUD's notice says "OpenAI couldn't transcribe it, so
+    │   <model> did: <why>" and History's Speech model line names the model
+    │   and why (`HistoryRead::cloud_fallback`)
+    └── none downloaded -> the dictation fails, and the HUD notice says why
+        even with Labs › Failure notices off
+```
+
+- The key is AI cleanup's OpenAI key (`cleanup_server::keys`, account
+  `openai`): never in settings.json, the logs, the local API, or Assistant
+  (`assistant::changes::catalog::NEVER`). `hex settings get openai_api_key`
+  says set or unset; `hex settings set openai_api_key none` removes it. A
+  refusal's message has the key cut out before it is logged or shown.
+- Settings: `transcription.model openai_gpt_transcribe`,
+  `cloud_speech.prompt_on`, `cloud_speech.prompt`.
+- AI cleanup is unchanged and separate; it gained OpenAI as an engine (below).
+- Not kept: a dictation that failed with no local model is not kept for a
+  retry. Hex keeps no failed dictation, and Labs › Keep recordings keeps the
+  audio of delivered dictations only.
+- Checks: `transcription::cloud::tests` (the request against a loopback
+  server, the key never in an error, pieces under 25 MB and in order,
+  fallback and no fallback), `cloud::request::tests` (fields, keywords,
+  prompt on and off, language), `control::settings::cloud_keys::tests`
+  (settings and the key shown only as set), `rune_ui::live_text` (the
+  notice). Scenes: `picker-cloud`, `picker-cloud-all`, `general-cloud`.
+- Not checked here: a live request to OpenAI. The field names follow
+  OpenAI's API reference and speech-to-text guide as read on 2026-12-01.
+
+### AI cleanup on OpenAI
+
+Labs › Clean up on your own server › Runs on › OpenAI: Chat Completions at
+`https://api.openai.com/v1` with the same key, model
+`dictation_processing.server.openai_model` (empty: `gpt-6-luna`), sent with
+`reasoning_effort: none` and no temperature, which OpenAI's reasoning models
+refuse. The model list shows OpenAI's chat models only. Files may choose it
+as its engine (`openai`) once AI cleanup runs on it. Scene:
+`output-ai-cleanup-openai`.
+
 ## The first run's model choice
 
 Default behaviour on every OS, not a Labs switch (AGENTS.md › VibeHex

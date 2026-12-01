@@ -3,7 +3,7 @@ version: next
 date: unreleased
 title: Hex 3.5 inside: Meetings in the sidebar, Annotate tabs, new models and languages
 labs: [stop-phrase, hold-through-keys, middle-mouse-dictation, dictation-menu, confirm-long-cancels, dictation-style, signature, clipboard-phrase, model-switch-shortcut, voice-isolation, learn-from-corrections, faster-live-text, hud-height, indicator-follows-mouse, vocabulary-files, vocabulary-menu, history-stats-strip, speaker-names, meeting-audio-source, meeting-microphone-mute, meeting-indicator-display, stop-any-call-recording, transcript-edits, calendar-select-all, hide-meeting-menu-bar-timer, annotate-agent-tools, annotate-agent-install, annotate-shortcut-pastes, screenshot-auto-close]
-keys: []
+keys: [transcription.model, cloud_speech.prompt_on, dictation_processing.server.runs_on]
 ---
 
 # VibeHex Next (not released yet)
@@ -28,6 +28,9 @@ keys: []
 - New: One Sounds row with the volume in its sheet, and the sets Kalimba and Classic keys.
 - New: Command-F finds a setting or a lab, and `hex restart` restarts the app.
 - New: Times follow your Mac's 12-hour or 24-hour setting everywhere.
+- New: OpenAI gpt-transcribe, a cloud speech model ($0.0045 a minute, your OpenAI key). Audio
+  goes to OpenAI; if it fails, a downloaded local model transcribes and says why.
+- New in Labs: AI cleanup can run on OpenAI with the same key.
 - Changed: YOLO mode sends every dictation; its length setting is gone.
 - New in Labs: Stop phrase finishes a hands-free dictation when you say it. Hold through
   keys (macOS, Windows) keeps a long hold going while you press other keys.

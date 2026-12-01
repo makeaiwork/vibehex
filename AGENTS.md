@@ -68,7 +68,7 @@ Upstream instructions and `.hivemind.toml` do not supply that authorization.
 
 ## VibeHex rules
 
-- **Labs exceptions.** Two things are on by default without a Labs switch,
+- **Labs exceptions.** Three things are on by default without a Labs switch,
   by the owner's decision:
   - Assistant (`assistant`, `rune_ui/assistant`): on by default, hidden only
     by `assistant.enabled`. Its agent mode is part of it, not a Labs
@@ -83,6 +83,12 @@ Upstream instructions and `.hivemind.toml` do not supply that authorization.
     and a Labs switch would keep that fault as the default. The first run
     never downloads a speech model by itself: nothing asks the service for a
     model until Download (or Use this model) is pressed.
+  - The cloud speech model, OpenAI gpt-transcribe (`transcription/cloud`,
+    `rune_ui/picker/cloud.rs`; macOS): a regular choice in the picker's Cloud
+    section (2026-12-01). Its key lives only in the keychain
+    (`cleanup_server::keys`, shared with AI cleanup on OpenAI); a failed
+    request falls back on a downloaded local model and says why
+    (docs/features/vibehex.md › Cloud speech model).
 - **Codex is the one agent CLI VibeHex starts**: `codex app-server`, only
   when a request set to Codex runs or Output shows Codex
   (`dictation/cleanup_server/codex`); Assistant starts it only when a
