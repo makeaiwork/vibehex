@@ -173,14 +173,13 @@ fn marked(rt: &Runtime<Ui>) -> bool {
         .any(|e| e.key.as_deref() == Some("mark") && e.path.contains("nav-assistant"))
 }
 
-/// What broke marks the sidebar's Assistant row while another pane shows,
-/// over an update's mark. Opening Assistant lands on the start page, where
+/// What broke marks the sidebar's Assistant row while another pane shows.
+/// Opening Assistant lands on the start page, where
 /// the rows stay, and the mark goes: what broke is seen.
 #[test]
 fn the_trouble_mark_shows_until_assistant_opens() {
     let mut rt = scene("assistant-start-broke", |ui| {
         super::scenes::marked(ui);
-        ui.assistant.mark = Some("3.3.0-vibe.7".into());
         let id = ui.assistant.store.start("Earlier", None, None);
         ui.assistant.store.push(
             id,

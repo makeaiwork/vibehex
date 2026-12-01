@@ -65,6 +65,8 @@ const NEVER: &[&str] = &[
     "files.quick_prompts",
     "files.last_folder",
     "labs.sidebar_collapsed",
+    // What's new records the release it was opened on.
+    "whats_new.seen",
     // A saved opt-in that left Labs in Hex 3.5: no switch in the window.
     "labs.app_model_switching",
     // Set by dragging the recording indicator to another display.

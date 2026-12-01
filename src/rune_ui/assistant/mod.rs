@@ -172,11 +172,6 @@ pub(in super::super) struct AssistantPane {
     pub(super) fixed_now: Option<u64>,
     /// The version this install updated to lately, and when (`whats_new`).
     pub(super) updated: Option<(String, u64)>,
-    /// The update the sidebar's row is marked for, until Assistant opens
-    /// (`whats_new::marked`).
-    pub(super) mark: Option<String>,
-    /// Whether the mark was read this run.
-    mark_read: bool,
     /// The start page's suggestions, what was hidden, and the sidebar's
     /// mark for what stopped working (`suggestions`).
     pub(super) suggestions: suggestions::Suggestions,
@@ -357,9 +352,8 @@ pub(super) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     changed |= ui.assistant.dots.poll(live, tx);
     changes::follow_open(ui);
     if ui.is_fixture() || ui.assistant.fixture {
-        return changed | whats_new::opened(ui) | suggestions::poll(ui);
+        return changed | suggestions::poll(ui);
     }
-    whats_new::look(ui);
     // What stopped working marks the sidebar wherever the window is.
     changed |= suggestions::watch(ui);
     if !ui.assistant.loaded {
@@ -368,8 +362,7 @@ pub(super) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
         }
         changed |= load(ui);
     }
-    // Opened after an update: on the start page, before it draws.
-    changed |= whats_new::opened(ui) | suggestions::poll(ui);
+    changed |= suggestions::poll(ui);
     // A card waits on a Codex row: look whether Codex is installed and
     // signed in, as Output does while it shows Codex.
     if ui.pane != Pane::Output {
@@ -445,7 +438,6 @@ pub(in super::super) fn set_up(ui: &mut Ui, tx: &mut Tx) {
     ui.select_pane(Pane::Assistant, tx);
     ui.assistant.view = View::Chat;
     load(ui);
-    whats_new::opened(ui);
     suggestions::by_link(ui);
     suggestions::landed(ui);
     ui.assistant.open = None;

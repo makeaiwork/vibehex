@@ -1429,8 +1429,8 @@ fn about_shows_release_notes_for_every_published_build() {
     refresh(&mut rt);
     assert!(rt.find("release-notes").is_some());
     assert!(
-        rt.find("nav-whats-new").is_none(),
-        "VibeHex lists no What's new"
+        rt.find("nav-whats-new").is_some(),
+        "VibeHex lists its own What's new"
     );
 
     for (kind, name) in [

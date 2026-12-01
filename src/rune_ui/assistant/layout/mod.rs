@@ -18,7 +18,13 @@ pub(super) use check::{Laid, Problem, Rules, numberless, problems};
 
 /// What the pane cuts or overlaps on purpose.
 pub(super) const RULES: Rules = Rules {
-    scrolls: &["scroll", "list", "listbox", "assistant-scroll"],
+    scrolls: &[
+        "scroll",
+        "list",
+        "listbox",
+        "assistant-scroll",
+        "whats-new-scroll",
+    ],
     floats: &[
         ("#link-", "a link's press area lies over its words"),
         ("#mark-", "a mark's tint lies over its words"),
@@ -90,7 +96,7 @@ pub(super) fn scenes() -> impl Iterator<Item = (&'static str, fn(&mut Ui))> {
 }
 
 /// What is wrong in the pane, the sidebar and the window's chrome left
-/// to their own tests.
-pub(super) fn faults(rt: &Runtime<Ui>) -> Vec<Problem> {
+/// to their own tests. What's new's page is checked by it too.
+pub(in crate::rune_ui) fn faults(rt: &Runtime<Ui>) -> Vec<Problem> {
     problems(&Laid::of(rt, SCALE), RULES)
 }

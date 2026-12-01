@@ -1,7 +1,8 @@
 //! Assistant's own settings: whether its row shows at the bottom of the
 //! sidebar, which model answers, how hard it thinks, and whether
 //! conversations are kept. Its model is its own: choosing one here never
-//! changes what dictation's AI cleanup runs on.
+//! changes what dictation's AI cleanup runs on. Beside them, What's new's
+//! one setting.
 
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +43,17 @@ pub struct AssistantSettings {
     /// opencode`). Built-in models never do. No row in the window.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub agent: String,
+}
+
+/// VibeHex's What's new page (`rune_ui::whats_new`): the release it was
+/// last opened on, so after an update its sidebar row shows a dot until it
+/// opens again.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct WhatsNewSettings {
+    /// `3.4.0-vibe.8`; `None` until the page first opens on a release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<String>,
 }
 
 impl Default for AssistantSettings {

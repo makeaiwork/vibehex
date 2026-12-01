@@ -1020,6 +1020,9 @@ mod tests {
                 last_folder: Some("/tmp".into()),
                 ..Default::default()
             },
+            whats_new: crate::app_settings::WhatsNewSettings {
+                seen: Some("3.4.0-vibe.8".into()),
+            },
             assistant: crate::app_settings::AssistantSettings {
                 engine: Some("codex".into()),
                 effort: "high".into(),
