@@ -4,8 +4,10 @@
 //! goes, and the runtime switches of VibeHex's labs. Kept apart from Hex's
 //! registry files so an upstream sync only touches one arm per match there.
 //!
-//! VibeHex's switches are not bits in Hex's state word ([`super::STATE`]):
+//! VibeHex's switches are not read from Hex's switch bank ([`super::BANK`]):
 //! each has its own atomic here, so a lab Hex adds can never land on one.
+//! (The bank gives every row of the registry its own bit by its place in
+//! the table, so the fork's rows hold bank bits too; no gate reads them.)
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -39,6 +41,9 @@ fn mailto_encode(text: &str) -> String {
     out
 }
 
+/// Files (macOS only) handles files dropped on the window.
+const FILES_TAKES_DROPS: bool = cfg!(target_os = "macos");
+
 impl Feature {
     /// Whether VibeHex added this feature: Hex itself (anomalyco/hex) has
     /// no such lab. Settings › Labs marks these rows with a star.
@@ -62,7 +67,7 @@ impl Feature {
     /// changed how it works. Settings › Labs gives these rows the same star,
     /// said "Reworked in VibeHex" (the owner's request of 2026-11-17).
     ///
-    /// - Screen vocabulary (Hex's name): reads from the field being
+    /// - Words on screen (Hex's name, once Screen vocabulary): reads from the field being
     ///   dictated into outward, skips interface labels, and can give the
     ///   names to AI cleanup (`dictation::screen_vocabulary::{labels,
     ///   cleanup}`).
@@ -98,21 +103,31 @@ impl Feature {
     }
 
     /// Hex labs VibeHex leaves out of a stable build, as Hex does its
-    /// developer tools: they repeat something VibeHex already has (About),
-    /// the owner chose not to ship them, or they run only on OpenCode while
-    /// VibeHex cleans up on its own engines (Apple Intelligence cleanup,
-    /// Voice prompt), until they run there too. Rewrite reads nearby text
-    /// runs on every engine (`dictation::caret_prompt::cleanup`).
+    /// developer tools (the owner's answers of 2026-11-09, 2026-11-16 and
+    /// 2026-11-30): the owner chose not to ship them (Import audio, Annotate
+    /// last 15 seconds); they run only on OpenCode or Apple Intelligence
+    /// while VibeHex cleans up on its own engines (Apple Intelligence
+    /// cleanup, Voice prompt, Neutral voice, Rewrite as a prompt, the Modes
+    /// editor's rewrite), until they run there too; they clean up beside AI
+    /// cleanup, which stays the one cleanup (Clean up what I say and its
+    /// v2); or Files already does their job (Transcribe dropped audio).
+    /// Rewrite reads nearby text runs on every engine
+    /// (`dictation::caret_prompt::cleanup`).
+    /// Transcribe dropped audio is hidden only where Files takes the same
+    /// drops (macOS); on Windows and Linux it stays, since Files isn't there.
     pub const fn vibehex_hides(self) -> bool {
         matches!(
             self,
             Self::MeetingImport
-                | Self::ReleaseNotesLink
-                | Self::QuitClosesWindow
                 | Self::AnnotateReplay
                 | Self::CleanUpWithAppleIntelligence
                 | Self::VoicePrompt
-        )
+                | Self::NeutralVoice
+                | Self::PromptRewrite
+                | Self::ModesEditor
+                | Self::CleanupTagger
+                | Self::CleanupTaggerV2
+        ) || (matches!(self, Self::DropTranscribe) && FILES_TAKES_DROPS)
     }
 
     /// A VibeHex lab's card title ([`Feature::title`]).
@@ -142,7 +157,7 @@ impl Feature {
                 "Edit the whole Vocabulary as text, one term per line as Term | sounds like, to paste, fix, or delete many terms at once"
             }
             Self::RussianVibeCoding => {
-                "Adds 90 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI and the other starred Labs features except Stop shortcut. Off takes back the terms, fixes, and instructions"
+                "Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI and the other starred Labs features except Stop shortcut. Off takes back the terms, fixes, and instructions"
             }
             Self::VocabularyQuickAdd => {
                 "Select a misheard word in any app and press a shortcut to add it to Vocabulary with its right spelling, which also replaces the selection where the text can be edited"
@@ -229,9 +244,10 @@ static SWITCHES: [AtomicBool; SWITCHED.len()] = [const { AtomicBool::new(false) 
 static SCREEN_VOCABULARY_CLEANUP: AtomicBool = AtomicBool::new(false);
 
 /// Whether `settings` give Screen vocabulary's terms to AI cleanup: the
-/// switch is on and so is the lab, in this build and unlocked.
+/// switch is on and so is the lab. The build, OS and lock are checked where
+/// it is stored ([`store`]) and read ([`screen_vocabulary_cleanup`]).
 fn screen_vocabulary_cleanup_enabled(settings: &LabsSettings) -> bool {
-    settings.screen_vocabulary_cleanup && super::screen_vocabulary_enabled(settings)
+    settings.screen_vocabulary_cleanup && settings.screen_vocabulary
 }
 
 /// Whether `settings` hold `feature`'s switch on.
@@ -275,7 +291,7 @@ pub(super) fn store(settings: &LabsSettings) {
 /// `feature`'s switch in this process, loading the saved settings first in
 /// a process that never applied them.
 fn switch(feature: Feature) -> bool {
-    let _ = super::state();
+    super::ensure_loaded();
     SWITCHED
         .iter()
         .position(|known| *known == feature)
@@ -337,7 +353,7 @@ mod tests {
                 "{feature:?}"
             );
         }
-        assert!(Feature::ReleaseNotesLink.shipped());
+        assert!(Feature::YoloMode.shipped());
         #[cfg(target_os = "linux")]
         {
             let _stable = crate::dev_build::pretend_stable();
@@ -414,7 +430,7 @@ mod tests {
                 None => assert_eq!(feature.title(), feature.hex_title()),
             }
         }
-        assert_eq!(Feature::ScreenVocabulary.hex_title(), "Screen vocabulary");
+        assert_eq!(Feature::ScreenVocabulary.hex_title(), "Words on screen");
         assert_eq!(
             Feature::CursorContext.hex_title(),
             "Rewrite reads nearby text"
@@ -454,13 +470,12 @@ mod tests {
     }
 
     /// No two labs share a runtime switch: turned on alone, each lab sets
-    /// bits of Hex's state word or VibeHex's own switches that no other lab
-    /// sets. Caps Lock dictation's light choice is part of its own lab.
+    /// only its own bit of Hex's switch bank (the bank gives every row its
+    /// own by construction) and at most one of VibeHex's own switches, which
+    /// no other lab sets.
     #[test]
     fn no_two_labs_share_a_switch() {
-        let minutes = super::super::MINUTES_MASK << super::super::MINUTES_SHIFT;
-        let ignored = super::super::KNOWN | minutes;
-        let mut seen: Vec<(Feature, u64, [bool; SWITCHED.len()])> = Vec::new();
+        let mut seen: Vec<(Feature, [bool; SWITCHED.len()])> = Vec::new();
         for feature in Feature::ALL {
             let mut settings = AppSettings::default();
             // Russian vibe coding turns other labs on through its preset;
@@ -470,23 +485,21 @@ mod tests {
             } else {
                 feature.set(&mut settings, true);
             }
-            let word = super::super::encode_where(&settings.labs, |_| true) & !ignored;
+            let bank = super::super::encode_where(&settings.labs, |_| true);
+            if feature.on_labs(&settings.labs) {
+                assert!(bank.is_on(feature), "{feature:?} has no bank bit");
+            }
             let own = switches_where(&settings.labs, |_| true);
-            for (other, other_word, other_own) in &seen {
-                assert_eq!(
-                    word & other_word,
-                    0,
-                    "{feature:?} and {other:?} share a bit of the state word"
-                );
+            for (other, other_own) in &seen {
                 assert!(
                     !own.iter().zip(other_own).any(|(a, b)| *a && *b),
                     "{feature:?} and {other:?} share a VibeHex switch"
                 );
             }
-            seen.push((feature, word, own));
+            seen.push((feature, own));
         }
         for feature in SWITCHED {
-            let (_, _, own) = seen.iter().find(|(known, ..)| *known == feature).unwrap();
+            let (_, own) = seen.iter().find(|(known, _)| *known == feature).unwrap();
             assert_eq!(own.iter().filter(|on| **on).count(), 1, "{feature:?}");
         }
     }

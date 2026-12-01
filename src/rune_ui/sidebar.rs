@@ -79,28 +79,24 @@ pub(super) enum Pane {
     /// What Hex does to every dictation and in some apps, read-only: the
     /// person's agent edits it.
     Output,
-    /// The old per-app editor, kept for its scenes until it is removed.
+    /// The old per-app editor, in the sidebar while Labs › Modes editor is on
+    /// (the `--snap` scenes render it directly).
     Modes,
-    /// Recorded calls and their settings, or the opt-in (macOS beta).
+    /// Recorded calls and their settings, or the setup screen while off.
     Meetings,
     /// Audio and video files transcribed and reworked (Labs › Files, macOS).
     Files,
     History,
-    /// The shots and recordings Labs › Screenshots saved (macOS, while
-    /// it's on).
-    #[cfg(hex_capture)]
-    Captures,
-    /// Annotate (Scrawl's captures inside Hex): the switch, shortcuts,
-    /// permission, transcriber, folder, retention, and Scrawl's own app.
-    /// Dev builds, macOS and Linux only.
+    /// Annotate (Scrawl's captures inside Hex): past annotations (or captures
+    /// when Labs › Screenshots is on) and its settings, switched in the header.
     #[cfg(hex_capture)]
     Annotate,
     /// The Hex Microphone's driver, tuning, and try-it demo (macOS, while
     /// its Labs toggle is on).
     VoiceFilter,
-    /// The dictation indicator's tuning scene (Playground only).
+    /// The dictation indicator's tuning scene (dev scene only).
     HudLab,
-    /// Legacy event-log inspector scene (Playground only).
+    /// Legacy event-log inspector scene (scene only).
     Activity,
     /// VibeHex, its source, and its developer: after Labs.
     About,
@@ -113,15 +109,21 @@ pub(super) enum Pane {
 }
 
 /// The open pane's actions for its title bar, and its body.
-pub(super) fn body(ui: &Ui, p: Paint, reduced: bool, layer: &mut Vec<El>) -> (Vec<El>, El) {
+/// Assistant's place probe draws the panes without a frame, so `cx` is
+/// optional.
+pub(super) fn body(
+    ui: &Ui,
+    p: Paint,
+    reduced: bool,
+    cx: Option<&Cx<Ui>>,
+    layer: &mut Vec<El>,
+) -> (Vec<El>, El) {
     match ui.pane {
-        _ if ui.labs_open => (vec![labs::tabs(ui, p)], labs::page(ui, p, layer)),
+        _ if ui.labs_open => (vec![labs::tabs(ui, p)], labs::page(ui, p, cx, layer)),
         Pane::General => (Vec::new(), general::pane(ui, p, layer)),
         Pane::Output => (Vec::new(), output::pane(ui, p, reduced, layer)),
         Pane::Modes => modes::pane(ui, p, layer),
         Pane::History => history::pane(ui, p, layer),
-        #[cfg(hex_capture)]
-        Pane::Captures => (Vec::new(), captures::pane(ui, p)),
         Pane::Meetings => meetings::pane(ui, p, layer),
         Pane::Files => files::pane(ui, p, layer),
         #[cfg(hex_capture)]
@@ -145,8 +147,6 @@ impl Pane {
         Pane::Files,
         Pane::History,
         #[cfg(hex_capture)]
-        Pane::Captures,
-        #[cfg(hex_capture)]
         Pane::Annotate,
         Pane::VoiceFilter,
         Pane::HudLab,
@@ -158,16 +158,20 @@ impl Pane {
     pub(super) fn shown(self, ui: &Ui) -> bool {
         let caps = ui.platform.caps;
         match self {
-            Pane::Modes | Pane::HudLab | Pane::Activity => false,
-            Pane::Meetings => caps.meetings && meetings::available(ui),
+            Pane::HudLab | Pane::Activity => false,
+            // Labs › Modes editor; scenes render the pane without the lab.
+            Pane::Modes => ui.settings.labs.modes_editor,
+            // An ordinary item on every OS even while off: the pane itself
+            // offers to turn it on. Hidden only when an organization locks it.
+            Pane::Meetings => {
+                caps.meetings
+                    && !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings)
+            }
             Pane::Files => super::files::available(ui),
             // On from Labs (dev builds), or while its driver is installed.
             Pane::VoiceFilter => caps.fun && fun::running(ui),
             #[cfg(hex_capture)]
             Pane::Annotate => ui.platform.scrawl.is_some(),
-            // The Lab turns on only on macOS.
-            #[cfg(hex_capture)]
-            Pane::Captures => ui.settings.labs.screenshots,
             Pane::Assistant => ui.settings.assistant.enabled,
             Pane::WhatsNew => LISTS_WHATS_NEW,
             _ => true,
@@ -180,8 +184,6 @@ impl Pane {
             Pane::Output => tr("Output"),
             Pane::Modes => tr("Modes"),
             Pane::History => tr("History"),
-            #[cfg(hex_capture)]
-            Pane::Captures => tr("Captures"),
             Pane::Meetings => tr("Meetings"),
             Pane::Files => tr("Files"),
             #[cfg(hex_capture)]
@@ -201,8 +203,6 @@ impl Pane {
             Pane::Output => "nav-output",
             Pane::Modes => "nav-modes",
             Pane::History => "nav-history",
-            #[cfg(hex_capture)]
-            Pane::Captures => "nav-captures",
             Pane::Meetings => "nav-meetings",
             Pane::Files => "nav-files",
             #[cfg(hex_capture)]
@@ -222,8 +222,6 @@ impl Pane {
             Pane::Output => &OUTPUT_ICON,
             Pane::Modes => &MODES_ICON,
             Pane::History => &HISTORY_ICON,
-            #[cfg(hex_capture)]
-            Pane::Captures => &captures::CAPTURES_ICON,
             Pane::Meetings => &MEETINGS_ICON,
             Pane::Files => &FILES_ICON,
             #[cfg(hex_capture)]
@@ -233,7 +231,7 @@ impl Pane {
             Pane::Activity => &ACTIVITY_ICON,
             Pane::About => &super::icons::INFO,
             Pane::Assistant => &super::assistant::face::FACE,
-            Pane::WhatsNew => &super::icons::BOOK,
+            Pane::WhatsNew => &super::icons::PLAIN_BOOK,
         }
     }
 }
@@ -243,12 +241,12 @@ impl Pane {
 const SIDEBAR_TOP: f32 = if cfg!(target_os = "macos") {
     40.0
 } else {
-    12.0
+    20.0
 };
 
 /// Sidebar rows follow OpenCode Desktop's settings navigation: 28 pt rows
 /// with a 4 pt gap, so each row's highlight stays its own.
-pub(super) const NAV_ROW_HEIGHT: f32 = 28.0;
+pub(super) const NAV_ROW_HEIGHT: f32 = METRICS.row_h_compact;
 pub(super) const NAV_ROW_GAP: f32 = 4.0;
 /// Between groups: the brand and the items, Assistant and Quit.
 const GROUP_GAP: f32 = 10.0;
@@ -300,7 +298,7 @@ pub(super) fn pane_header(
 ) -> El {
     title_bar(row())
         .key("pane-header")
-        .h(52.0)
+        .h(METRICS.header_h)
         .px(METRICS.gutter)
         .gap(8.0)
         .center_y()
@@ -312,7 +310,7 @@ pub(super) fn pane_header(
                 .key("pane-title")
                 .role("heading")
                 .level(1)
-                .font(p.k.ty.body_medium)
+                .font(p.title())
                 .color(p.text())
                 .shrink()
                 .truncate(),
@@ -320,6 +318,16 @@ pub(super) fn pane_header(
         .children(switch.map(|switch| switch.ml(8.0)))
         .child(el().key("header-spacer").grow(1.0))
         .children(actions)
+}
+
+/// The hairline under the pane header, full bleed across the panel, so
+/// every pane's body starts under the same rule and a split's divider runs
+/// up to meet it.
+pub(super) fn pane_header_rule(p: Paint) -> El {
+    el().key("header-rule")
+        .h(p.hair)
+        .fill(p.k.c.border_weak)
+        .a11y_hidden()
 }
 
 /// `still`: Reduce Motion is on, so Assistant's face holds still.
@@ -337,7 +345,6 @@ pub(super) fn sidebar(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El
             NAV_ROW_GAP / 2.0,
         ));
     }
-    nav = nav.children(labs::playground_nav(ui, p));
     nav = nav.child(labs::nav(ui, p));
     nav = nav.child(nav_slot(
         p,

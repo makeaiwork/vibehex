@@ -66,7 +66,13 @@ FIXTURE = {
     },
     "files": {"cleanup_engine": "codex", "last_folder": "/Users/someone/Captures"},
     "assistant": {"engine": "codex", "read_recordings": True},
-    "labs": {"russian_vibe_coding": True, "files": True, "sidebar_collapsed": True},
+    "labs": {
+        "russian_vibe_coding": True,
+        "files": True,
+        "sidebar_collapsed": True,
+        "app_model_switching": True,
+        "groups": {"fits": True},
+    },
     "updates": {"channel": "nightly"},
     "migrations": ["a", "b"],
     "vocabulary": [
@@ -76,6 +82,9 @@ FIXTURE = {
         {"term": "Monki", "sounds_like": ["монки"]},
         "MONKI",
         {"term": " monki "},
+        {"term": "DingDone", "sounds_like": ["дингдан"]},
+        "Ding Done",
+        "ding-done",
     ],
 }
 
@@ -93,7 +102,8 @@ class ExportTest(unittest.TestCase):
         for part in ("settings", "shortcuts"):
             for key in self.preset[part]:
                 self.assertIsNone(export_preset.DENIED.search(key), key)
-        for key in ("microphone", "labs.sidebar_collapsed", "assistant.engine",
+        for key in ("microphone", "labs.sidebar_collapsed", "labs.app_model_switching",
+                    "labs.groups", "assistant.engine",
                     "meetings.providers", "dictation_processing.server.url",
                     "transcription_recents", "sound_effects"):
             self.assertNotIn(key, self.preset["settings"])
@@ -151,14 +161,35 @@ class ExportTest(unittest.TestCase):
                 self.assertIn(key, keys)
 
     def test_the_owners_private_terms_stay_with_him(self):
-        # His own app's name, in any case, as an entry or a plain term; a
-        # term that only holds the word is another term.
+        # His own apps' names, in any case and spacing, as an entry or a
+        # plain term; a term that only holds the word is another term.
         self.assertIn("monki", export_preset.PRIVATE_TERMS)
-        self.assertNotIn("monki", self.text.casefold())
-        self.assertNotIn("монки", self.text)
-        longer = dict(FIXTURE, vocabulary=["Monki Pro", "Monkit"])
+        self.assertIn("dingdone", export_preset.PRIVATE_TERMS)
+        for private in ("monki", "dingdone", "ding done", "ding-done"):
+            self.assertNotIn(private, self.text.casefold())
+        for heard in ("монки", "дингдан"):
+            self.assertNotIn(heard, self.text)
+        longer = dict(FIXTURE, vocabulary=["Monki Pro", "Monkit", "DingDone app", "Monkey"])
         kept = [term["term"] for term in export_preset.export(longer)["vocabulary"]]
-        self.assertEqual(kept, ["Monki Pro", "Monkit"])
+        self.assertEqual(kept, ["Monki Pro", "Monkit", "DingDone app", "Monkey"])
+
+    def test_a_renamed_key_goes_under_its_new_name_and_a_retired_one_stays(self):
+        fixture = json.loads(json.dumps(FIXTURE))
+        del fixture["meetings"]["enabled"]
+        fixture["labs"].update(meetings=True, vocabulary_biasing=True, yolo_mode_seconds=2)
+        keys = dict(export_preset.registry())
+        keys.pop("labs.meetings", None)
+        settings = export_preset.export(fixture, keys)["settings"]
+        self.assertEqual(settings["meetings.enabled"], True)
+        for retired in ("labs.meetings", "labs.vocabulary_biasing", "labs.yolo_mode_seconds"):
+            self.assertNotIn(retired, settings)
+        self.assertEqual(
+            export_preset.left_behind(fixture, keys),
+            ["labs.vocabulary_biasing", "labs.yolo_mode_seconds"],
+        )
+        # The new key, when the file has it, is the one that counts.
+        fixture["meetings"]["enabled"] = False
+        self.assertEqual(export_preset.export(fixture, keys)["settings"]["meetings.enabled"], False)
 
     def test_the_pasteable_list_is_the_presets_vocabulary(self):
         text = export_preset.pasteable(self.preset["vocabulary"])
@@ -173,17 +204,20 @@ class ExportTest(unittest.TestCase):
     def test_the_committed_preset_is_clean(self):
         committed = export_preset.ROOT / "presets/deniskey.json"
         preset = json.loads(committed.read_text())
+        keys = export_preset.registry()
         for part in ("settings", "shortcuts"):
             for key in preset[part]:
                 if export_preset.provider_policy(key):
                     continue
                 self.assertIsNone(export_preset.DENIED.search(key), key)
-                self.assertIsNotNone(export_preset.wanted(key, export_preset.registry().get(key, "Bool"))
-                                     or key == "dictation_processing.default_mode.cleanup", key)
-        terms = [term["term"].casefold() for term in preset["vocabulary"]]
-        self.assertEqual(len(terms), 90)
-        for private in export_preset.PRIVATE_TERMS:
-            self.assertNotIn(private, terms)
+                if key == "dictation_processing.default_mode.cleanup":
+                    continue
+                self.assertIn(key, keys)
+                self.assertEqual(export_preset.wanted(key, keys[key]), part, key)
+        terms = [term["term"] for term in preset["vocabulary"]]
+        self.assertEqual(len(terms), 91)
+        for term in terms:
+            self.assertFalse(export_preset.private(term), term)
 
 
 if __name__ == "__main__":

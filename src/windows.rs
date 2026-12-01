@@ -37,6 +37,7 @@ const DEFAULT_LANGUAGE: &str = "en";
 #[command(
     name = "hex",
     version = crate::VERSION,
+    long_version = option_env!("HEX_LOCAL_LONG_VERSION"),
     about = "Local Hex dictation for Windows",
     long_about = "Local Hex dictation for Windows.\n\n\
         Control commands (status, dictation, settings, model, window, …) drive the one running \
@@ -344,7 +345,7 @@ fn stream_bench(wav: &Path, speed: f64, selection: &TranscriptionSelection) -> R
 
     let engine = crate::transcription::engine::TranscriptionEngine::start(transcriber)?;
     let mut stream = engine
-        .begin()
+        .begin_ignoring_head(0)
         .ok_or_else(|| color_eyre::eyre::eyre!("this model cannot stream on this device"))?;
     let held = samples.len().saturating_sub(3_200);
     let feeding = Instant::now();
@@ -356,7 +357,7 @@ fn stream_bench(wav: &Path, speed: f64, selection: &TranscriptionSelection) -> R
     // The release tail arrives 200 ms after the key goes up.
     std::thread::sleep(Duration::from_secs_f64(0.2 / speed.max(0.01)));
     let streamed = engine
-        .finish(Some(stream), samples)?
+        .finish(Some(stream), None, samples)?
         .wait()
         .map_err(|error| color_eyre::eyre::eyre!(error))?;
 
@@ -456,6 +457,11 @@ fn capture(
             AudioInputEvent::Timeout => {}
             AudioInputEvent::StreamFailed(error) => {
                 let error = format!("microphone stream stopped: {error}");
+                fail_capture(&events, &device_name, &error)?;
+                bail!(error);
+            }
+            AudioInputEvent::StreamReconfigured => {
+                let error = "microphone reconfigured".to_owned();
                 fail_capture(&events, &device_name, &error)?;
                 bail!(error);
             }

@@ -12,8 +12,14 @@ use serde::{Deserialize, Serialize};
 use super::Model;
 use crate::desktop::opencode_service::Service;
 
-/// Newest one-shot generation route first; older OpenCode V2 builds only serve the later name.
-const GENERATE_ENDPOINTS: [&str; 2] = ["/api/experimental/generate", "/api/generate"];
+/// Newest one-shot generation route first; older OpenCode V2 builds only serve
+/// the later names (`/api/experimental/generate` is a deprecated alias of the
+/// first since OpenCode 2.4).
+const GENERATE_ENDPOINTS: [&str; 3] = [
+    "/api/experimental/generate/text",
+    "/api/experimental/generate",
+    "/api/generate",
+];
 
 #[derive(Serialize)]
 pub(super) struct Request<'a> {
@@ -75,7 +81,7 @@ pub(super) fn generate_single_model(
     unreachable!("generation loop returns on its second attempt")
 }
 
-/// Posts to the newest generation route and falls back to the older name only
+/// Posts to the newest generation route and falls back to the older names only
 /// when the server reports that route missing (a 404 that isn't OpenCode's
 /// own error). Every attempt shares one deadline.
 pub(super) fn post_generation(
@@ -121,8 +127,13 @@ fn route_missing(response: &crate::desktop::opencode_service::Response) -> bool 
         })
 }
 
+/// OpenCode answers a model it is still loading with "Model unavailable", and
+/// a model whose provider hasn't finished loading with "Model not found"
+/// (#2849); either is asked once more within the same deadline. A request
+/// that names no model sees the latter too: OpenCode resolves its own default
+/// model while a workspace it evicted when idle boots again (#3048).
 pub(super) fn retryable_generation_error(message: &str) -> bool {
-    message.starts_with("Model unavailable:")
+    message.starts_with("Model unavailable:") || message.starts_with("Model not found:")
 }
 
 pub(super) fn wait_for_generation_retry(
@@ -146,8 +157,11 @@ pub(super) fn wait_for_generation_retry(
     Ok(())
 }
 
-/// One generation and what to report about it: the trimmed text, or why
-/// there is none, with how long it took.
+// VibeHex: upstream's observation helpers live here with the rest of a
+// generation's wire side, beside `processor.rs`'s size cap.
+/// Runs one generation and reports it as a processing observation. The text is
+/// `None` whenever the caller must fall back, with the reason recorded in the
+/// observation.
 pub(super) fn generate_observed(
     prompt: &str,
     model: Option<&Model>,
@@ -156,16 +170,61 @@ pub(super) fn generate_observed(
     profile_name: &str,
     started: Instant,
 ) -> (Option<String>, super::ProcessingObservation) {
-    let result = super::generate_cancellable(prompt, model, deadline, cancelled);
-    let (text, fallback) = match result.map(|generated| generated.text) {
-        Ok(text) if !text.trim().is_empty() => (Some(text.trim().into()), None),
-        Ok(_) => (None, Some("processor returned empty text".into())),
-        Err(error) => (None, Some(error.to_string())),
+    observed(
+        super::generate_cancellable(prompt, model, deadline, cancelled),
+        model,
+        profile_name,
+        started.elapsed(),
+    )
+}
+
+/// The text and observation for one generation. The observation names the
+/// model that answered, or the one the request asked for when nothing did, so
+/// logs and retained events say which model rewrote the text.
+pub(super) fn observed(
+    result: Result<super::Generated>,
+    requested: Option<&Model>,
+    profile_name: &str,
+    elapsed: Duration,
+) -> (Option<String>, super::ProcessingObservation) {
+    let (text, model, fallback) = match result {
+        Ok(generated) => {
+            let trimmed = generated.text.trim();
+            let text = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+            let fallback = text
+                .is_none()
+                .then(|| "processor returned empty text".to_owned());
+            (text, generated.model, fallback)
+        }
+        Err(error) => (None, requested.cloned(), Some(error.to_string())),
     };
     let observation = super::ProcessingObservation {
         profile: profile_name.into(),
-        latency_ms: started.elapsed().as_millis() as u64,
+        latency_ms: elapsed.as_millis() as u64,
+        model: model
+            .as_ref()
+            .map(|model| format!("{}/{}", model.provider, model.id)),
         fallback,
     };
     (text, observation)
 }
+
+/// What a processing log line names for the model that ran: the named model
+/// that answered, or on failure the one the request asked for; OpenCode's own
+/// default when no model was named and it answered; and Hex's automatic
+/// choice when no named model answered at all.
+pub(super) fn model_label(observation: &super::ProcessingObservation) -> &str {
+    match observation.model.as_deref() {
+        Some(model) => model,
+        None if observation.fallback.is_some() => AUTOMATIC_MODEL,
+        None => OPENCODE_DEFAULT_MODEL,
+    }
+}
+
+/// What a processing log line names when the request named no model and
+/// Hex's automatic ranked choice had no model answer.
+const AUTOMATIC_MODEL: &str = "automatic";
+
+/// What a processing log line names when the request asked for no model:
+/// OpenCode picked its own default.
+const OPENCODE_DEFAULT_MODEL: &str = "opencode default";

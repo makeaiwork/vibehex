@@ -140,12 +140,12 @@ fn vocabulary(facts: &Facts) -> String {
     };
     let speech = match vocabulary.speech {
         Reads::Bias { read, on: true } => format!(
-            "while transcribing, {model} is biased toward {} (Labs › Vocabulary biasing is on)",
+            "while transcribing, {model} is biased toward {} (the vocabulary boost is on)",
             first(read)
         ),
         Reads::Bias { read, on: false } => format!(
-            "while transcribing, {model} uses none of them (Labs › Vocabulary biasing is off; \
-             on, it would take {})",
+            "while transcribing, {model} uses none of them (the vocabulary boost is Off; \
+             another boost would take {})",
             first(read)
         ),
         Reads::Prompt { read } => format!(

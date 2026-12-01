@@ -43,9 +43,12 @@ pub fn part(key: &str, settings: &AppSettings) -> Option<Part> {
     provider(app, settings).map(|(key, label)| Part::Provider { key, label })
 }
 
-/// Every call service Detected calls lists, then the ones chosen for.
+/// Every call service VibeHex names (the Calls sheet's apps and sites,
+/// Telemost included), then the ones chosen for.
 fn providers(settings: &AppSettings) -> Vec<(String, String)> {
-    let mut all: Vec<(String, String)> = crate::app_settings::known_meeting_providers()
+    let mut all: Vec<(String, String)> = crate::app_settings::KNOWN_MEETING_PROVIDERS
+        .into_iter()
+        .chain(crate::app_settings::MORE_MEETING_PROVIDERS)
         .map(|(key, label)| (key.to_owned(), label.to_owned()))
         .collect();
     for choice in &settings.meetings.providers {

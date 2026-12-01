@@ -16,7 +16,7 @@ use super::super::files::composer;
 use super::super::files::linked::{self, Pending};
 use super::super::files::session::{self, Answered};
 use super::super::list_detail as ld;
-use super::super::meetings::{Meeting, Status, clock_offset, transcript_markdown};
+use super::super::meetings::{Meeting, Status, transcript_markdown};
 use super::super::{Menu, Pane, Ui};
 use super::MeetingTab;
 use crate::assistant::recordings::Kind;
@@ -745,8 +745,10 @@ fn lines(meeting: &Meeting) -> Vec<tidy::Line> {
         .turns()
         .iter()
         .map(|turn| tidy::Line {
-            speaker: tr(if turn.mine { "You" } else { "Them" }).to_owned(),
-            clock: clock_offset(turn.start_ms),
+            // Called as the meeting calls the line: a name it knows, else
+            // You, Them or Speaker.
+            speaker: turn.speaker(meeting.imported).to_owned(),
+            clock: crate::meeting::format_duration(turn.start_ms),
             text: turn.text.clone(),
         })
         .collect()

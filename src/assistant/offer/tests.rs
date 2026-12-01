@@ -98,9 +98,12 @@ const DOWNLOADED: &str = "labs.picker_downloaded";
 
 /// A Labs switch this OS doesn't have, if this build knows one.
 fn elsewhere() -> Option<&'static str> {
-    settings::kinds()
-        .map(|(key, ..)| key)
-        .find(|key| key.starts_with("labs.") && settings::unavailable(key).is_some())
+    settings::kinds().map(|(key, ..)| key).find(|key| {
+        key.starts_with("labs.")
+                && settings::unavailable_to_cards(key).is_some()
+                // A key no card ever offers is refused before "elsewhere".
+                && !crate::assistant::changes::catalog::never(key)
+    })
 }
 
 struct Case {
@@ -356,7 +359,7 @@ fn a_setting_passes_each_rule_in_order() {
     }
     for case in cases {
         // A table row about a switch this OS lacks proves nothing here.
-        if settings::unavailable(case.key).is_some() && case.want != "drop: elsewhere" {
+        if settings::unavailable_to_cards(case.key).is_some() && case.want != "drop: elsewhere" {
             continue;
         }
         for origin in case.origins {
@@ -705,7 +708,7 @@ fn a_follow_up_question_passes_its_rules() {
     let plain = plain();
     for key in ["labs.notch_indicator", "labs.mouse_shortcuts"] {
         let verdict = Gate::new(&settings, &plain).ask(key, &settings, false);
-        let want = match settings::unavailable(key) {
+        let want = match settings::unavailable_to_cards(key) {
             Some(_) => "drop: elsewhere",
             None => "drop: hardware",
         };

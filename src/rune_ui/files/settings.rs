@@ -213,7 +213,7 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<El> {
     // Model: dictation's, or a downloaded one.
     let mut model_items = vec![choice(
         same,
-        Some(definition(dictation.model).name),
+        Some(definition(dictation.model).name.as_ref()),
         files.transcription.is_none(),
         |ui: &mut Ui| {
             ui.update(|settings| {
@@ -225,7 +225,7 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<El> {
     if open(ui, "files-model") {
         for (model, name) in super::super::history::installed_models(ui) {
             model_items.push(choice(
-                name,
+                &name,
                 None,
                 files.transcription.as_ref().map(|s| s.model) == Some(model),
                 move |ui: &mut Ui| {

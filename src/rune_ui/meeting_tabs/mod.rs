@@ -162,6 +162,18 @@ pub(super) fn strip(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) -
 /// `running` names what writes the notes while they are being written.
 pub(super) fn summary(p: Paint, meeting: &Meeting, chapters: Option<El>, running: &str) -> El {
     let mut body = col().key("summary-tab").gap(24.0);
+    if meeting.notes_running {
+        // Writing or regenerating: the spinner and the writer's line above
+        // whatever notes are already shown, as Hex has it (#2556).
+        body = body.child(
+            row()
+                .key("notes-running")
+                .gap(8.0)
+                .center_y()
+                .child(rune_kit::Loader::new().build(p.k))
+                .child(text(running.to_owned()).font(DESCRIPTION).color(p.faint())),
+        );
+    }
     if let Some(summary) = &meeting.summary {
         let summary = summary.trim();
         body = body.child(
@@ -169,7 +181,7 @@ pub(super) fn summary(p: Paint, meeting: &Meeting, chapters: Option<El>, running
                 .key("notes")
                 .gap(6.0)
                 .child(if summary.is_empty() {
-                    text(tr("Nothing to summarize."))
+                    text(tr("Nothing to summarize"))
                         .key("summary")
                         .font(p.k.ty.body)
                         .color(p.faint())
@@ -194,13 +206,6 @@ pub(super) fn summary(p: Paint, meeting: &Meeting, chapters: Option<El>, running
                         .wrap()
                         .mt(4.0)
                 })),
-        );
-    } else if meeting.notes_running {
-        body = body.child(
-            text(running)
-                .key("notes-running")
-                .font(DESCRIPTION)
-                .color(p.faint()),
         );
     }
     body.children(chapters)

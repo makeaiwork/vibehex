@@ -94,18 +94,27 @@ pub fn owner() -> Fixture {
     }
 }
 
-/// The owner's install with Vocabulary biasing on: 97 terms, of which
-/// Orukeet takes the first 64 while it transcribes, and AI cleanup on,
-/// reading them all.
+/// The owner's install grown past what Orukeet takes: 160 terms, of
+/// which it is biased toward the first 128 while it transcribes (the boost
+/// on; Vocabulary biasing is no Labs switch since Hex 3.5), and AI cleanup
+/// on, reading them all.
 pub fn owner_biased() -> Fixture {
     let mut fixture = owner();
-    fixture.settings.labs.vocabulary_biasing = true;
+    fixture.settings.vocabulary_boost = crate::dictation::vocabulary::VocabularyBoost::Normal;
+    let grown = (fixture.settings.vocabulary.len()..160).map(|n| VocabularyEntry {
+        term: format!("Term {n}"),
+        sounds_like: Vec::new(),
+    });
+    fixture
+        .settings
+        .vocabulary
+        .extend(grown.collect::<Vec<_>>());
     let cleanup = &mut fixture.settings.dictation_processing.default_mode;
     cleanup.post_processing.enabled = true;
     fixture
 }
 
-/// The same with Clean up with AI off: the terms past the first 64 are
+/// The same with Clean up with AI off: the terms past the first 128 are
 /// used nowhere.
 pub fn owner_biased_no_cleanup() -> Fixture {
     let mut fixture = owner_biased();

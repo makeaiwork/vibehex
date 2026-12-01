@@ -311,16 +311,25 @@ pub fn meeting_transcript(
         .entries_in(range, now_ms)
         .map_err(|error| format!("{error:#}"))?;
     let ranges = crate::meeting::coalesced_ranges(&meeting.entries);
+    // Each line is called as the meeting calls it: a name it knows, else
+    // You or Them.
+    let labels = meeting.manifest.labels();
+    let speakers: Vec<String> = meeting
+        .entries
+        .iter()
+        .map(|entry| labels.of(entry).to_string())
+        .collect();
     let pieces = meeting
         .entries
         .iter()
         .zip(&ranges)
-        .filter(|(entry, _)| {
+        .zip(&speakers)
+        .filter(|((entry, _), _)| {
             range.from_ms.is_none_or(|from| entry.end_ms > from)
                 && range.to_ms.is_none_or(|to| entry.start_ms < to)
         })
-        .map(|(entry, at)| Piece {
-            speaker: entry.source.label(),
+        .map(|((entry, at), speaker)| Piece {
+            speaker,
             text: &entry.text,
             times: (entry.start_ms, entry.end_ms),
             words: &entry.words,

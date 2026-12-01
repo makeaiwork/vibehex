@@ -71,7 +71,7 @@ fn their_language_is_the_recognition_then_the_system_then_the_window() {
     assert_eq!(own(Some("en"), "es", "es"), None);
     assert_eq!(own(None, "en", "es"), None);
     // A language VibeHex doesn't name: the usual question too.
-    assert_eq!(own(Some("ca"), "es", "es"), None);
+    assert_eq!(own(Some("kl"), "es", "es"), None);
     assert_eq!(own(None, "", ""), None);
 }
 

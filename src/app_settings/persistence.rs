@@ -133,7 +133,7 @@ impl AppSettings {
     }
 
     /// Publishes the saved values the embedded transcription service reads:
-    /// the Labs switches transcription checks (Labs › Vocabulary biasing
+    /// the Labs switches transcription checks (Labs › Vocabulary help
     /// gates the list), the vocabulary and its boost, and, on Linux and
     /// Windows, the speech engine. `hex transcribe` and the TypeScript SDK's
     /// direct child start that service without the app's launch, so nothing
@@ -167,6 +167,7 @@ impl AppSettings {
             }
         };
         crate::labs::apply(&settings.labs);
+        super::chinese::apply_chinese_output(settings.chinese_script, settings.cjk_spacing);
         crate::dictation::vocabulary::apply(&settings.vocabulary, settings.vocabulary_boost);
         #[cfg(not(target_os = "macos"))]
         crate::transcription::local_transcriber::set_device(settings.transcription_device);
@@ -216,7 +217,7 @@ impl AppSettings {
         settings.repair_bare_primary_clicks();
         #[cfg(target_os = "macos")]
         settings.repair_mouse_shortcuts();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         settings.repair_special_keys();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         settings.repair_section_key();
@@ -236,14 +237,6 @@ impl AppSettings {
         }
         settings.apply_one_time_migrations();
         settings.normalize_transcription_recents();
-        // Labs › Browser access to the local API: an entry that isn't an
-        // absolute HTTP(S) origin is ignored, never widened into a match.
-        let origins =
-            crate::app_settings::normalize_browser_origins(&settings.labs.api_browser_origins);
-        if origins != settings.labs.api_browser_origins {
-            warn("labs.api_browser_origins", "not an http(s) origin");
-            settings.labs.api_browser_origins = origins;
-        }
         settings
             .keyboard_model_switching
             .mappings
@@ -405,6 +398,7 @@ impl AppSettings {
                         "meeting_descriptive_filenames",
                         "meeting_notes_file",
                         "expire_meeting_audio",
+                        "yearly_stats",
                     ][..],
                 ),
             ] {
@@ -430,6 +424,8 @@ impl AppSettings {
         let mut saved = saved.map_or_else(Self::default, |data| decode(data).0);
         // A file from before `meetings.summaries` keeps its choice under a lock.
         saved.migrate_meeting_summaries();
+        // A file from before Yearly stats merged keeps its choice too.
+        saved.migrate_yearly_stats_lab();
         let mut written = self.clone();
         policy.keep_saved(&mut written, &saved);
         Cow::Owned(written)

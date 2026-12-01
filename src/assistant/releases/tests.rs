@@ -177,8 +177,48 @@ fn on_disk() -> Vec<(String, String)> {
     files
 }
 
+/// Labs a released note may still name although Hex has since graduated or
+/// retired them: `GRADUATED` in `src/labs/cli.rs`, plus Settings search, which
+/// left Labs (Hex 3.5) without an entry there. A released note stays as it was
+/// written; `next.md` names only labs that exist.
+const RETIRED_LABS: &[&str] = &[
+    "meetings",
+    "custom-models",
+    "meeting-platform-icons",
+    "transcribe-files",
+    "restore-shortcut-default",
+    "follow-live-transcript",
+    "more-call-apps",
+    "meeting-notes-vocabulary",
+    "meeting-finished-event",
+    "subtitle-export",
+    "movable-meeting-capsules",
+    "expire-meeting-audio",
+    "stop-when-call-ends",
+    "meeting-descriptive-filenames",
+    "meeting-notes-file",
+    "yearly-stats",
+    "shell-completions",
+    "print-start",
+    "vocabulary-biasing",
+    "history-multi-select",
+    "picker-active-first",
+    "release-notes-link",
+    "app-model-switching",
+    "quit-closes-window",
+    "api-browser-access",
+    "dictate-while-annotating",
+    "playground",
+    "settings-search",
+];
+
+/// Settings keys a released note may still name although they are gone:
+/// YOLO mode's length threshold (Hex 3.5 sends every dictation).
+const RETIRED_KEYS: &[&str] = &["labs.yolo_mode_seconds"];
+
 /// Each VibeHex release's notes: named by its version, dated, its Labs
-/// features and keys real, short plain bullets.
+/// features and keys real (or retired since, for a released note), short
+/// plain bullets.
 #[test]
 fn every_release_note_is_well_formed() {
     let files = on_disk();
@@ -205,13 +245,16 @@ fn every_release_note_is_well_formed() {
         if !(dated || (name == NEXT && note.date == "unreleased")) {
             problem(format!("date {:?} isn't YYYY-MM-DD", note.date));
         }
+        let released = name != NEXT;
         for lab in &note.labs {
-            if crate::labs::Feature::from_name(lab).is_none() {
+            let retired = released && RETIRED_LABS.contains(&lab.as_str());
+            if crate::labs::Feature::from_name(lab).is_none() && !retired {
                 problem(format!("{lab} is no Labs feature"));
             }
         }
         for key in &note.keys {
-            if !known.contains(&key.as_str()) {
+            let retired = released && RETIRED_KEYS.contains(&key.as_str());
+            if !known.contains(&key.as_str()) && !retired {
                 problem(format!("{key} isn't a `hex settings` key"));
             }
         }

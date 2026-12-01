@@ -92,6 +92,11 @@ const RULES: &[Rule] = &[
         "labs.second_dictation_shortcut",
     ),
     rule(
+        "model_switch_hotkey",
+        When::Set,
+        "labs.model_switch_shortcut",
+    ),
+    rule(
         "vocabulary_add_hotkey",
         When::Set,
         "labs.vocabulary_quick_add",
@@ -122,8 +127,6 @@ const RULES: &[Rule] = &[
         "labs.caps_lock_dictation",
     ),
     rule("labs.unload_idle_minutes", When::Any, "labs.unload_idle"),
-    // How long a dictation runs before YOLO mode presses Return.
-    rule("labs.yolo_mode_seconds", When::Any, "labs.yolo_mode"),
     // VibeHex: Screen vocabulary's terms for AI cleanup need the lab.
     rule(
         "labs.screen_vocabulary_cleanup",
@@ -303,6 +306,11 @@ mod tests {
                         .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.')
                         .collect();
                     let needs = needs.trim_end_matches('.');
+                    // A switch named with its own companion ("signed with
+                    // labs.signature_text") needs nothing more.
+                    if needs.starts_with(key.key) {
+                        continue;
+                    }
                     let named = requires(key.key, &json!(true));
                     assert!(
                         named.iter().any(|(known, _)| *known == needs),

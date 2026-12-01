@@ -29,6 +29,8 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("Recording: {title} ({elapsed})", ["Nagrywanie: {title} ({elapsed})", "录音中：{title}（{elapsed}）", "録音中: {title}（{elapsed}）", "Aufnahme: {title} ({elapsed})", "Grabando: {title} ({elapsed})", "Запис: {title} ({elapsed})"]),
     ("Recording: {title} ({elapsed}), microphone is silent", ["Nagrywanie: {title} ({elapsed}), mikrofon milczy", "录音中：{title}（{elapsed}），麦克风没有声音", "録音中: {title}（{elapsed}）、マイクが無音です", "Aufnahme: {title} ({elapsed}), Mikrofon ist stumm", "Grabando: {title} ({elapsed}), el micrófono está en silencio", "Запис: {title} ({elapsed}), мікрофон мовчить"]),
     ("Now: {}", ["Teraz: {}", "现在：{}", "進行中: {}", "Jetzt: {}", "Ahora: {}", "Зараз: {}"]),
+    ("median {median} s, slowest {slowest} s", ["mediana {median} s, najwolniej {slowest} s", "中位数 {median} 秒，最慢 {slowest} 秒", "中央値 {median} 秒、最遅 {slowest} 秒", "Median {median} s, langsamster {slowest} s", "mediana {median} s, más lento {slowest} s", "медіана {median} с, найповільніше {slowest} с"]),
+    ("Recording: {title} ({elapsed}), microphone muted", ["Nagrywanie: {title} ({elapsed}), mikrofon wyciszony", "录音中：{title}（{elapsed}），麦克风已静音", "録音中: {title}（{elapsed}）、マイクはミュート中", "Aufnahme: {title} ({elapsed}), Mikrofon stummgeschaltet", "Grabando: {title} ({elapsed}), micrófono silenciado", "Запис: {title} ({elapsed}), мікрофон вимкнено"]),
 ];
 
 #[rustfmt::skip]
@@ -54,6 +56,8 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
     ("Recording: {title} ({elapsed})", "Enregistrement : {title} ({elapsed})"),
     ("Recording: {title} ({elapsed}), microphone is silent", "Enregistrement : {title} ({elapsed}), le micro est muet"),
     ("Now: {}", "Maintenant : {}"),
+    ("median {median} s, slowest {slowest} s", "médiane {median} s, plus lent {slowest} s"),
+    ("Recording: {title} ({elapsed}), microphone muted", "Enregistrement : {title} ({elapsed}), micro coupé"),
 ];
 
 #[rustfmt::skip]
@@ -79,6 +83,8 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
     ("Recording: {title} ({elapsed})", "Gravando: {title} ({elapsed})"),
     ("Recording: {title} ({elapsed}), microphone is silent", "Gravando: {title} ({elapsed}), o microfone está sem som"),
     ("Now: {}", "Agora: {}"),
+    ("median {median} s, slowest {slowest} s", "mediana {median} s, mais lento {slowest} s"),
+    ("Recording: {title} ({elapsed}), microphone muted", "Gravando: {title} ({elapsed}), microfone silenciado"),
 ];
 
 #[rustfmt::skip]
@@ -104,6 +110,62 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
     ("Recording: {title} ({elapsed})", "Запись: {title} ({elapsed})"),
     ("Recording: {title} ({elapsed}), microphone is silent", "Запись: {title} ({elapsed}), микрофон молчит"),
     ("Now: {}", "Сейчас: {}"),
+    ("median {median} s, slowest {slowest} s", "медиана {median} с, медленнее всего {slowest} с"),
+    ("Recording: {title} ({elapsed}), microphone muted", "Запись: {title} ({elapsed}), микрофон выключен"),
+];
+
+#[rustfmt::skip]
+pub(super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("Local build, updates off", "Helyi build, frissítések kikapcsolva"),
+    ("Full screen. Click to record", "Teljes képernyő. Kattintson a felvételhez"),
+    ("Full screen. Click to capture", "Teljes képernyő. Kattintson a rögzítéshez"),
+    ("Ready anywhere. Hold {} to dictate", "Bárhol kész. Diktáláshoz tartsa nyomva: {}"),
+    ("Ready anywhere. Press {} to start and stop dictating", "Bárhol kész. A diktálás indításához és leállításához nyomja meg: {}"),
+    ("Ready anywhere. Use your desktop's shortcuts to dictate", "Bárhol kész. Diktáljon az asztali környezet billentyűparancsaival"),
+    ("Now: {}", "Most: {}"),
+    ("median {median} s, slowest {slowest} s", "medián {median} s, leglassabb {slowest} s"),
+    ("{rate} (lower is better)", "{rate} (a kisebb a jobb)"),
+    ("Loading model ({}s)", "Modell betöltése ({} mp)"),
+    ("Ready: {}", "Kész: {}"),
+    ("Dictations: {count}", "Diktálások: {count}"),
+    ("Words: {words}", "Szavak: {words}"),
+    ("Words per minute: {wpm}", "Szó percenként: {wpm}"),
+    ("Changed by Output: {percent}%", "A Kimenet módosította: {percent}%"),
+    ("Daily streak: {days}", "Napi sorozat: {days}"),
+    ("{audio} ms audio", "{audio} ms hang"),
+    ("{inference} ms inference", "{inference} ms feldolgozás"),
+    ("Language: {language}", "Nyelv: {language}"),
+    ("VibeHex records automatically", "A VibeHex automatikusan rögzít"),
+    ("Recording: {title} ({elapsed})", "Felvétel: {title} ({elapsed})"),
+    ("Recording: {title} ({elapsed}), microphone is silent", "Felvétel: {title} ({elapsed}), a mikrofon néma"),
+    ("Recording: {title} ({elapsed}), microphone muted", "Felvétel: {title} ({elapsed}), mikrofon némítva"),
+];
+
+#[rustfmt::skip]
+pub(super) const TURKISH: &[(&str, &str)] = &[
+    ("Local build, updates off", "Yerel derleme, güncellemeler kapalı"),
+    ("Full screen. Click to record", "Tam ekran. Kaydetmek için tıklayın"),
+    ("Full screen. Click to capture", "Tam ekran. Yakalamak için tıklayın"),
+    ("Ready anywhere. Hold {} to dictate", "Her yerde hazır. Dikte için {} tuşunu basılı tutun"),
+    ("Ready anywhere. Press {} to start and stop dictating", "Her yerde hazır. Dikteyi başlatıp durdurmak için {} tuşuna basın"),
+    ("Ready anywhere. Use your desktop's shortcuts to dictate", "Her yerde hazır. Dikte için masaüstünüzün kısayollarını kullanın"),
+    ("Now: {}", "Şimdi: {}"),
+    ("median {median} s, slowest {slowest} s", "ortanca {median} sn, en yavaş {slowest} sn"),
+    ("{rate} (lower is better)", "{rate} (düşük olan daha iyi)"),
+    ("Loading model ({}s)", "Model yükleniyor ({} sn)"),
+    ("Ready: {}", "Hazır: {}"),
+    ("Dictations: {count}", "Dikteler: {count}"),
+    ("Words: {words}", "Kelimeler: {words}"),
+    ("Words per minute: {wpm}", "Dakikadaki kelime: {wpm}"),
+    ("Changed by Output: {percent}%", "Çıktının değiştirdiği: %{percent}"),
+    ("Daily streak: {days}", "Günlük seri: {days}"),
+    ("{audio} ms audio", "{audio} ms ses"),
+    ("{inference} ms inference", "{inference} ms çıkarım"),
+    ("Language: {language}", "Dil: {language}"),
+    ("VibeHex records automatically", "VibeHex otomatik olarak kaydeder"),
+    ("Recording: {title} ({elapsed})", "Kaydediliyor: {title} ({elapsed})"),
+    ("Recording: {title} ({elapsed}), microphone is silent", "Kaydediliyor: {title} ({elapsed}), mikrofon sessiz"),
+    ("Recording: {title} ({elapsed}), microphone muted", "Kaydediliyor: {title} ({elapsed}), mikrofon kapalı"),
 ];
 
 #[cfg(test)]
@@ -130,6 +192,10 @@ mod tests {
         "src/rune_ui/capture_capsule/playground.rs",
         "src/rune_ui/capture_capsule/playground/",
         "src/rune_ui/capture_capsule/tuning.rs",
+        // A capture summary's `[hex-annotate … · locator]` header: the
+        // format agents read back, not the window's words.
+        "src/capture_host/annotate_read.rs",
+        "src/capture_host/paste_source.rs",
     ];
 
     /// A speaker's line in a transcript's Markdown (`**You** · 00:01`): the

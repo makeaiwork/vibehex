@@ -78,7 +78,7 @@ pub fn in_use(key: &str, value: &Value, after: &dyn Fn(&str) -> Option<Value>) -
         _ => {}
     }
     needs.iter().all(|(needs, want)| {
-        settings::unavailable(needs).is_none() && after(needs).as_ref() == Some(want)
+        settings::unavailable_to_cards(needs).is_none() && after(needs).as_ref() == Some(want)
     })
 }
 
@@ -110,7 +110,7 @@ pub fn card(
     let mut items = Vec::new();
     for key in KEYS {
         let asked = only.is_empty() || only.contains(key) || (mode && MODE.contains(key));
-        if !asked || settings::unavailable(key).is_some() {
+        if !asked || settings::unavailable_to_cards(key).is_some() {
             continue;
         }
         let Some(from) = current(settings, key) else {

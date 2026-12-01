@@ -100,19 +100,25 @@ pub(super) fn search(
         }
         // Its best passages, in the order they were said; a meeting
         // without notes or matches opens with its first words.
-        let mut passages: Vec<(u64, &str, Range<usize>)> = hits
+        let mut passages: Vec<(u64, String, Range<usize>)> = hits
             .iter()
             .filter(|hit| hit.meeting.id == meeting.id && !hit.notes)
             .take(budget.passages)
-            .map(|hit| (hit.start_ms, hit.speaker, hit.entries.clone()))
+            .map(|hit| (hit.start_ms, hit.speaker.clone(), hit.entries.clone()))
             .collect();
         if passages.is_empty() && notes.is_none() {
+            // Each line is called as the meeting calls it: a name it knows,
+            // else You or Them.
+            let labels = meeting.manifest.labels();
             passages = meeting
                 .entries
                 .iter()
                 .enumerate()
                 .take(budget.passages)
-                .map(|(index, entry)| (entry.start_ms, entry.source.label(), index..index + 1))
+                .map(|(index, entry)| {
+                    let speaker = labels.of(entry).to_string();
+                    (entry.start_ms, speaker, index..index + 1)
+                })
                 .collect();
         }
         passages.sort_by_key(|(start, _, _)| *start);
@@ -127,7 +133,7 @@ pub(super) fn search(
                 .map(|line| line.text.as_str())
                 .collect::<Vec<_>>()
                 .join(" ");
-            push(Some(start), speaker, text, lines);
+            push(Some(start), &speaker, text, lines);
         }
     }
     (searched, excerpts)

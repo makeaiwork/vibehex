@@ -30,8 +30,15 @@ fn lit(titles: &[&str]) -> Vec<String> {
 
 #[test]
 fn every_pane_is_named_as_its_sidebar_names_it() {
+    let mut named = Vec::new();
     for (pane, name) in panes() {
+        // A later name for a pane named already is an alias (Captures,
+        // one of Annotate's tabs now).
+        if named.contains(&pane) {
+            continue;
+        }
         assert_eq!(pane.title(), name);
+        named.push(pane);
     }
 }
 
@@ -64,20 +71,19 @@ fn a_pane_and_a_path_into_it_resolve() {
 #[test]
 fn a_lab_resolves_by_its_title_alone_or_under_labs() {
     let ui = ui();
-    // Settings search is a lab on every OS; Smart spacing only on a Mac.
-    let search = Some((To::Labs(Some("settings-search")), lit(&["Settings search"])));
-    assert_eq!(resolve(&ui, "Labs › Settings search"), search);
-    assert_eq!(resolve(&ui, "settings search"), search);
+    // Remove filler words is a lab on every OS; Smart spacing only on a Mac.
+    let fillers = Some((
+        To::Labs(Some("filler-words")),
+        lit(&["Remove filler words"]),
+    ));
+    assert_eq!(resolve(&ui, "Labs › Remove filler words"), fillers);
+    assert_eq!(resolve(&ui, "remove filler words"), fillers);
     if cfg!(target_os = "macos") {
         let smart = Some((To::Labs(Some("smart-spacing")), lit(&["Smart spacing"])));
         assert_eq!(resolve(&ui, "smart spacing"), smart);
         let quick = resolve(&ui, "Add to vocabulary from a selection");
         assert!(matches!(quick, Some((To::Labs(Some(_)), _))), "{quick:?}");
     }
-    // A card's note in brackets may go unwritten under Labs.
-    let meetings = Some((To::Labs(Some("meetings")), lit(&["Meetings (beta)"])));
-    assert_eq!(resolve(&ui, "Labs › Meetings"), meetings);
-    assert_eq!(resolve(&ui, "Labs › Meetings (beta)"), meetings);
     // A lab this Hex doesn't have: Labs itself, its deepest known part.
     assert_eq!(
         resolve(&ui, "Labs › No such lab"),
@@ -122,10 +128,12 @@ fn what_names_no_place_stays_bold() {
 
 #[test]
 fn a_pane_this_mac_hides_is_no_place() {
+    // Meetings shows while off since Hex 3.5 (its setup page); Assistant
+    // shows only while it is on.
     let mut ui = ui();
-    ui.settings.meetings.enabled = false;
+    ui.settings.assistant.enabled = false;
     ui.platform.developer = false;
-    assert_eq!(resolve(&ui, "Meetings › Settings"), None);
+    assert_eq!(resolve(&ui, "Assistant"), None);
 }
 
 #[test]
@@ -171,10 +179,10 @@ fn a_settings_path_opens_that_view() {
 #[test]
 fn a_lab_opens_labs_on_its_card_lit() {
     let mut ui = ui();
-    open_named(&mut ui, "Labs › Settings search", &mut Tx::default());
+    open_named(&mut ui, "Labs › Remove filler words", &mut Tx::default());
     assert!(ui.labs_open);
     assert_eq!(probe(&ui), Some(0), "its card's title is lit");
-    assert!(names(&ui, "Settings search"), "its card is lit whole");
+    assert!(names(&ui, "Remove filler words"), "its card is lit whole");
     assert!(!names(&ui, "Smart spacing"), "its neighbours aren't");
     assert!(
         ui.came_from.is_some(),

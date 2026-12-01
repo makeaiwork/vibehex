@@ -32,9 +32,10 @@ use crate::transcription::transcript::{Transcript, TranscriptSegment};
 
 use super::chunk_level;
 use super::echo::{EchoEnvelope, Signal};
+use super::entry::WordTiming;
+use super::speakers::LiveNames;
 use super::{
-    AudioPacket, MeetingManifest, MeetingSource, TranscriptEntry, coalesce_transcript,
-    format_duration, set_owner_only, sync_directory,
+    AudioPacket, MeetingManifest, MeetingSource, TranscriptEntry, set_owner_only, sync_directory,
 };
 
 mod wav;
@@ -252,16 +253,15 @@ pub(super) struct TrackTranscript {
     source: MeetingSource,
     origin_ms: u64,
     entries: Vec<TranscriptEntry>,
+    /// Native word timings for each entry in `entries` when produced by a
+    /// word-timed model; empty inner vectors for untimed models.
+    entry_words: Vec<Vec<WordTiming>>,
     /// Timed words, in capture-clock milliseconds, of a sentence the next
     /// chunk can still change: one that runs into its overlap.
     words: Vec<TranscriptSegment>,
     /// Capture-clock time before which entries are final: the next chunk's
     /// seam replaces only entries that start after it.
     settled_ms: u64,
-    /// Where a flush for a copy cut this track: a sentence always ends
-    /// there, so the copy's last sentence and the rest of it, published
-    /// later, are separate entries the paste cursor tells apart.
-    breaks: Vec<i64>,
 }
 
 impl TrackTranscript {
@@ -270,9 +270,9 @@ impl TrackTranscript {
             source,
             origin_ms,
             entries: Vec::new(),
+            entry_words: Vec::new(),
             words: Vec::new(),
             settled_ms: origin_ms,
-            breaks: Vec::new(),
         }
     }
 
@@ -301,12 +301,9 @@ impl TrackTranscript {
         let text = if segmented || !transcript.text.trim().is_empty() {
             transcript.text
         } else {
-            segments
-                .iter()
-                .map(|segment| segment.text.trim())
-                .filter(|text| !text.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
+            crate::transcription::cjk_spacing::join_pieces(
+                segments.iter().map(|segment| segment.text.as_str()),
+            )
         };
         let mut incoming: Vec<TranscriptEntry> = if segmented {
             segments
@@ -315,32 +312,31 @@ impl TrackTranscript {
                     let text = segment.text.trim().to_string();
                     let start = (segment.start_ms.max(0) as u64).min(duration_ms);
                     let end = (segment.end_ms.max(0) as u64).min(duration_ms);
-                    (!text.is_empty() && end > start).then(|| TranscriptEntry {
-                        words: Vec::new(),
-                        source: self.source,
-                        start_ms: chunk_ms + start,
-                        end_ms: chunk_ms + end,
-                        text,
+                    (!text.is_empty() && end > start).then(|| {
+                        TranscriptEntry::new(self.source, chunk_ms + start, chunk_ms + end, text)
                     })
                 })
                 .collect()
         } else {
             let text = text.trim();
             (!text.is_empty())
-                .then(|| TranscriptEntry {
-                    words: Vec::new(),
-                    source: self.source,
-                    start_ms: chunk_ms,
-                    end_ms: chunk_ms + duration_ms,
-                    text: text.into(),
-                })
+                .then(|| TranscriptEntry::new(self.source, chunk_ms, chunk_ms + duration_ms, text))
                 .into_iter()
                 .collect()
         };
         if chunk.overlap > 0 {
             if segmented {
                 let seam = chunk_ms + samples_ms(chunk.overlap) / 2;
-                self.entries.retain(|entry| entry.start_ms < seam);
+                let mut at = 0;
+                self.entries.retain(|entry| {
+                    let keep = entry.start_ms < seam;
+                    if !keep && at < self.entry_words.len() {
+                        self.entry_words.remove(at);
+                    } else {
+                        at += 1;
+                    }
+                    keep
+                });
                 incoming.retain(|entry| entry.start_ms >= seam);
             }
             if let (Some(previous), Some(first)) = (self.entries.last(), incoming.first_mut()) {
@@ -349,6 +345,7 @@ impl TrackTranscript {
             incoming.retain(|entry| !entry.text.is_empty());
         }
         self.entries.extend(incoming);
+        self.entry_words.resize(self.entries.len(), Vec::new());
     }
 
     /// Joins a chunk's timed words at the seam word by word, so a sentence
@@ -417,7 +414,7 @@ impl TrackTranscript {
     /// before `seam_ms` and closed by punctuation or a later sentence.
     fn publish_sentences(&mut self, seam_ms: u64, all: bool) {
         let seam_ms = seam_ms as i64;
-        let groups = sentence_groups(&self.words, &self.breaks);
+        let groups = sentence_groups(&self.words);
         let published = if all {
             groups.len()
         } else {
@@ -427,7 +424,9 @@ impl TrackTranscript {
                 .take_while(|(index, group)| {
                     let before_seam = |word: &TranscriptSegment| word.start_ms < seam_ms;
                     self.words[group.start..group.end].iter().all(before_seam)
-                        && (self.words[group.end - 1].text.ends_with(['.', '?', '!'])
+                        && (self.words[group.end - 1]
+                            .text
+                            .ends_with(['.', '?', '!', '。', '？', '！'])
                             || groups
                                 .get(index + 1)
                                 .is_some_and(|next| before_seam(&self.words[next.start])))
@@ -438,36 +437,46 @@ impl TrackTranscript {
             .get(published)
             .map_or(self.words.len(), |group| group.start);
         let mut words = self.words.drain(..end).collect::<Vec<_>>();
-        if let Some(last) = words.last() {
-            let last = word_middle(last);
-            self.breaks.retain(|&cut| cut > last);
-        }
         for group in groups.into_iter().take(published) {
             let group = words.drain(..group.len()).collect::<Vec<_>>();
-            self.entries
-                .push(super::words::sentence_entry(self.source, &group));
+            let end_ms = group.iter().map(|word| word.end_ms).max();
+            let text = crate::transcription::cjk_spacing::join_pieces(
+                group.iter().map(|word| word.text.as_str()),
+            );
+            let start_ms = group[0].start_ms.max(0) as u64;
+            let timed: Vec<WordTiming> = group
+                .into_iter()
+                .map(|word| WordTiming {
+                    start_ms: word.start_ms.max(0) as u64,
+                    end_ms: word.end_ms.max(0) as u64,
+                    text: word.text,
+                })
+                .collect();
+            self.entries.push(TranscriptEntry {
+                // VibeHex: the line keeps when each of its words starts.
+                words: super::words::word_times(&timed),
+                ..TranscriptEntry::new(
+                    self.source,
+                    start_ms,
+                    end_ms.unwrap_or_default().max(0) as u64,
+                    text,
+                )
+            });
+            self.entry_words.push(timed);
         }
     }
 }
 
-/// The middle of a word. Word boundaries move by tens of milliseconds when
-/// a later chunk hears more context, so a cut is placed by word middles.
-fn word_middle(word: &TranscriptSegment) -> i64 {
-    (word.start_ms + word.end_ms) / 2
-}
-
 /// Word ranges of each sentence in `words`: a sentence ends after sentence
-/// punctuation, before a pause, or at one of `breaks` (the end of the last
-/// word a copy took), between the words whose middles lie either side of it.
-fn sentence_groups(words: &[TranscriptSegment], breaks: &[i64]) -> Vec<std::ops::Range<usize>> {
+/// punctuation or before a pause.
+fn sentence_groups(words: &[TranscriptSegment]) -> Vec<std::ops::Range<usize>> {
     let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
     for (index, word) in words.iter().enumerate() {
         match groups.last_mut() {
             Some(group)
-                if !words[group.end - 1].text.ends_with(['.', '?', '!'])
-                    && !breaks.iter().any(|&cut| {
-                        word_middle(&words[group.end - 1]) < cut && cut <= word_middle(word)
-                    })
+                if !words[group.end - 1]
+                    .text
+                    .ends_with(['.', '?', '!', '。', '？', '！'])
                     && word.start_ms.saturating_sub(
                         words[group.clone()]
                             .iter()
@@ -484,116 +493,10 @@ fn sentence_groups(words: &[TranscriptSegment], breaks: &[i64]) -> Vec<std::ops:
     groups
 }
 
-/// A word both chunks heard inside their overlap, at nearly the same time,
-/// closest to the overlap's middle: the earlier chunk keeps it and the words
-/// before it, the later chunk supplies what follows. Returns how many pending
-/// words to keep and how many incoming words to skip. Splicing at a shared
-/// word neither drops nor repeats a word whose timestamp shifts across the
-/// middle between the two chunks.
-fn seam_anchor(
-    previous: &[TranscriptSegment],
-    incoming: &[TranscriptSegment],
-    overlap_start_ms: u64,
-    overlap_ms: u64,
-) -> Option<(usize, usize)> {
-    let start = overlap_start_ms as i64;
-    let end = start + overlap_ms as i64;
-    let middle = start + overlap_ms as i64 / 2;
-    let in_overlap = |word: &TranscriptSegment| word.start_ms >= start && word.start_ms < end;
-    let mut best: Option<(i64, usize, usize)> = None;
-    for (kept, old) in previous
-        .iter()
-        .enumerate()
-        .filter(|(_, word)| in_overlap(word))
-    {
-        let old_text = normalize_word(&old.text);
-        if old_text.is_empty() {
-            continue;
-        }
-        for (skipped, new) in incoming
-            .iter()
-            .enumerate()
-            .filter(|(_, word)| in_overlap(word))
-        {
-            if (old.start_ms - new.start_ms).abs() <= SEAM_ANCHOR_MS
-                && normalize_word(&new.text) == old_text
-            {
-                let distance = (old.start_ms - middle).abs();
-                if best.is_none_or(|(best, _, _)| distance < best) {
-                    best = Some((distance, kept + 1, skipped + 1));
-                }
-            }
-        }
-    }
-    best.map(|(_, kept, skipped)| (kept, skipped))
-}
-
-/// Removes words at the start of `next` that repeat the end of `previous`.
-fn strip_repeated_prefix(previous: &str, next: &str) -> String {
-    let previous_words = previous
-        .split_whitespace()
-        .map(normalize_word)
-        .collect::<Vec<_>>();
-    let next_words = next.split_whitespace().collect::<Vec<_>>();
-    let normalized_next = next_words
-        .iter()
-        .map(|word| normalize_word(word))
-        .collect::<Vec<_>>();
-    next_words[repeated_prefix(&previous_words, &normalized_next)..].join(" ")
-}
-
-/// How many words (two to twelve) at the start of `next` repeat the end of
-/// `previous`.
-fn repeated_prefix(previous: &[String], next: &[String]) -> usize {
-    let longest = previous.len().min(next.len()).min(SEAM_MAX_WORDS);
-    (2..=longest)
-        .rev()
-        .find(|&count| previous[previous.len() - count..] == next[..count])
-        .unwrap_or(0)
-}
-
-fn normalize_word(word: &str) -> String {
-    word.chars()
-        .filter(|character| character.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-fn tokens(text: &str) -> Vec<String> {
-    text.split(|character: char| !character.is_alphanumeric())
-        .filter(|token| !token.is_empty())
-        .map(str::to_lowercase)
-        .collect()
-}
-
-fn tokens_match(left: &str, right: &str) -> bool {
-    if left == right {
-        return true;
-    }
-    let left = left.chars().collect::<Vec<_>>();
-    let right = right.chars().collect::<Vec<_>>();
-    if left.len() < 3 || right.len() < 3 {
-        return false;
-    }
-    let distance = edit_distance(&left, &right);
-    1.0 - distance as f32 / left.len().max(right.len()) as f32 >= ECHO_SIMILARITY
-}
-
-fn edit_distance(left: &[char], right: &[char]) -> usize {
-    let mut previous = (0..=right.len()).collect::<Vec<_>>();
-    let mut current = vec![0; right.len() + 1];
-    for (row, left_char) in left.iter().enumerate() {
-        current[0] = row + 1;
-        for (column, right_char) in right.iter().enumerate() {
-            let substitution = previous[column] + usize::from(left_char != right_char);
-            current[column + 1] = substitution
-                .min(previous[column + 1] + 1)
-                .min(current[column] + 1);
-        }
-        std::mem::swap(&mut previous, &mut current);
-    }
-    previous[right.len()]
-}
+mod seam;
+use seam::{
+    normalize_word, repeated_prefix, seam_anchor, strip_repeated_prefix, tokens, tokens_match,
+};
 
 /// Drops microphone utterances that echo remote speech, which happens when
 /// the call plays through speakers. An utterance is echo when the signal
@@ -605,6 +508,19 @@ pub(super) fn suppress_echo(
     entries: Vec<TranscriptEntry>,
     signal: impl Fn(u64, u64) -> Option<Signal>,
 ) -> (Vec<TranscriptEntry>, u64) {
+    let (dropped, dropped_utterances) = suppress_echo_mask(&entries, signal);
+    let kept = entries
+        .into_iter()
+        .zip(dropped)
+        .filter_map(|(entry, dropped)| (!dropped).then_some(entry))
+        .collect();
+    (kept, dropped_utterances)
+}
+
+fn suppress_echo_mask(
+    entries: &[TranscriptEntry],
+    signal: impl Fn(u64, u64) -> Option<Signal>,
+) -> (Vec<bool>, u64) {
     let system = entries
         .iter()
         .filter(|entry| entry.source == MeetingSource::System)
@@ -674,12 +590,7 @@ pub(super) fn suppress_echo(
             }
         }
     }
-    let kept = entries
-        .into_iter()
-        .zip(dropped)
-        .filter_map(|(entry, dropped)| (!dropped).then_some(entry))
-        .collect();
-    (kept, dropped_utterances)
+    (dropped, dropped_utterances)
 }
 
 /// The share of `spoken` that remote speech within the echo window contains.
@@ -703,18 +614,51 @@ fn echo_score(spoken: &[String], start_ms: u64, end_ms: u64, remote: &[&Transcri
 
 /// Removes echo from both sources' entries, then moves them onto the
 /// meeting timeline. Entries and the envelope share the capture clock.
+#[cfg(test)]
 fn join_entries(
-    mut entries: Vec<TranscriptEntry>,
+    entries: Vec<TranscriptEntry>,
     origin_ms: u64,
     envelope: &EchoEnvelope,
 ) -> (Vec<TranscriptEntry>, u64) {
-    entries.sort_by_key(|entry| entry.start_ms);
-    let (mut entries, dropped) = suppress_echo(entries, |start, end| envelope.assess(start, end));
-    for entry in &mut entries {
+    let pairs = entries
+        .into_iter()
+        .map(|entry| (entry, Vec::new()))
+        .collect();
+    let (entries, _, dropped) = join_timed_entries(pairs, origin_ms, envelope);
+    (entries, dropped)
+}
+
+fn join_timed_entries(
+    mut pairs: Vec<(TranscriptEntry, Vec<WordTiming>)>,
+    origin_ms: u64,
+    envelope: &EchoEnvelope,
+) -> (Vec<TranscriptEntry>, Vec<Vec<WordTiming>>, u64) {
+    pairs.sort_by_key(|(entry, _)| entry.start_ms);
+    let raw = pairs
+        .iter()
+        .map(|(entry, _)| entry.clone())
+        .collect::<Vec<_>>();
+    let (dropped, count) = suppress_echo_mask(&raw, |start, end| envelope.assess(start, end));
+    let mut entries = Vec::new();
+    let mut words = Vec::new();
+    for ((mut entry, mut entry_words), is_dropped) in pairs.into_iter().zip(dropped) {
+        if is_dropped {
+            continue;
+        }
         entry.start_ms = entry.start_ms.saturating_sub(origin_ms);
         entry.end_ms = entry.end_ms.saturating_sub(origin_ms);
+        for word in &mut entry_words {
+            word.start_ms = word.start_ms.saturating_sub(origin_ms);
+            word.end_ms = word.end_ms.saturating_sub(origin_ms);
+        }
+        // VibeHex: the line's word starts move to the meeting's clock too.
+        for start in &mut entry.words {
+            *start = start.saturating_sub(origin_ms);
+        }
+        entries.push(entry);
+        words.push(entry_words);
     }
-    (entries, dropped)
+    (entries, words, count)
 }
 
 fn samples_ms(samples: usize) -> u64 {
@@ -985,28 +929,13 @@ impl RollingTrack {
 /// snapshot is the in-call transcript, and the final transcript reuses it
 /// shortly after Stop.
 pub(super) struct Rolling {
-    sender: Option<SyncSender<RollingInput>>,
-    flushes: Option<Receiver<FlushRequest>>,
-    flusher: RollingFlusher,
+    sender: Option<SyncSender<AudioPacket>>,
     incomplete: Arc<[AtomicBool; 2]>,
     worker: JoinHandle<RollingOutcome>,
 }
 
-/// What the capture writer sends the rolling worker, in capture order.
-enum RollingInput {
-    Audio(AudioPacket),
-    /// Transcribe everything sent before this, for a copy.
-    Flush(FlushRequest),
-}
-
-struct FlushRequest {
-    deadline: Instant,
-    reply: SyncSender<Vec<TranscriptEntry>>,
-}
-
 pub(super) struct RollingFeed {
-    sender: SyncSender<RollingInput>,
-    flushes: Receiver<FlushRequest>,
+    sender: SyncSender<AudioPacket>,
     incomplete: Arc<[AtomicBool; 2]>,
     /// Per-source audio gathered into blocks of about a second, so the
     /// bounded queue holds minutes of audio rather than ScreenCaptureKit's
@@ -1037,31 +966,12 @@ impl RollingFeed {
         if block.samples.len() >= block.sample_rate as usize {
             self.send(index);
         }
-        self.forward_copies();
     }
 
-    /// Sends partial blocks and any copies waiting; call once capture ends.
+    /// Sends partial blocks; call once capture ends.
     pub(super) fn flush(&mut self) {
-        self.send_blocks();
-        self.forward_copies();
-    }
-
-    fn send_blocks(&mut self) {
         self.send(0);
         self.send(1);
-    }
-
-    /// Forwards waiting copies behind the partial blocks, so each covers
-    /// every sample received so far.
-    fn forward_copies(&mut self) {
-        while let Ok(request) = self.flushes.try_recv() {
-            self.send_blocks();
-            if self.sender.try_send(RollingInput::Flush(request)).is_err() {
-                tracing::warn!(
-                    "rolling meeting transcription is behind; a copy gets what is ready"
-                );
-            }
-        }
     }
 
     fn send(&mut self, index: usize) {
@@ -1069,7 +979,7 @@ impl RollingFeed {
             return;
         };
         let source = block.source;
-        if self.sender.try_send(RollingInput::Audio(block)).is_err()
+        if self.sender.try_send(block).is_err()
             && !self.incomplete[index].swap(true, Ordering::Relaxed)
         {
             tracing::warn!(
@@ -1080,58 +990,27 @@ impl RollingFeed {
     }
 }
 
-/// Asks a recording's rolling worker for its transcript up to now.
-#[derive(Clone)]
-pub(super) struct RollingFlusher(SyncSender<FlushRequest>);
-
-impl RollingFlusher {
-    /// Transcribes everything captured so far and returns the joined
-    /// entries, as the in-call transcript will show them, or `None` when
-    /// that takes longer than `wait`.
-    /// Quitting ends the wait.
-    pub(super) fn transcribe_up_to_now(&self, wait: Duration) -> Option<Vec<TranscriptEntry>> {
-        const STEP: Duration = Duration::from_millis(50);
-        if crate::desktop::process_exit::quitting() {
-            return None;
-        }
-        let deadline = Instant::now() + wait;
-        let (reply, entries) = mpsc::sync_channel(1);
-        self.0.try_send(FlushRequest { deadline, reply }).ok()?;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match entries.recv_timeout(left.min(STEP)) {
-                Ok(entries) => return Some(entries),
-                Err(RecvTimeoutError::Timeout)
-                    if !left.is_zero() && !crate::desktop::process_exit::quitting() => {}
-                Err(_) => return None,
-            }
-        }
-    }
-}
-
 pub(super) struct RollingOutcome {
     tracks: [Option<TrackTranscript>; 2],
-    /// Where copies cut each track, so a track rebuilt from its WAV splits
-    /// its sentences at the same places.
-    cuts: [Vec<i64>; 2],
     envelope: EchoEnvelope,
     model: ChunkModel,
 }
 
 impl Rolling {
-    pub(super) fn start(directory: PathBuf, selection: TranscriptionSelection) -> Self {
+    pub(super) fn start(
+        directory: PathBuf,
+        selection: TranscriptionSelection,
+        names: LiveNames,
+    ) -> Self {
         let (sender, receiver) = mpsc::sync_channel(ROLLING_QUEUE_CAPACITY);
-        let (flusher, flushes) = mpsc::sync_channel(4);
         let incomplete = Arc::new([AtomicBool::new(false), AtomicBool::new(false)]);
         let worker_incomplete = incomplete.clone();
         let worker = thread::Builder::new()
             .name("meeting-transcription".into())
-            .spawn(move || run_rolling(&directory, &selection, receiver, &worker_incomplete))
+            .spawn(move || run_rolling(&directory, &selection, receiver, &worker_incomplete, names))
             .expect("meeting transcription thread must start");
         Self {
             sender: Some(sender),
-            flushes: Some(flushes),
-            flusher: RollingFlusher(flusher),
             incomplete,
             worker,
         }
@@ -1140,68 +1019,15 @@ impl Rolling {
     pub(super) fn feed(&mut self) -> Option<RollingFeed> {
         Some(RollingFeed {
             sender: self.sender.take()?,
-            flushes: self.flushes.take()?,
             incomplete: self.incomplete.clone(),
             blocks: [None, None],
         })
-    }
-
-    pub(super) fn flusher(&self) -> RollingFlusher {
-        self.flusher.clone()
     }
 
     /// Waits for the worker after the capture writer dropped its feed.
     pub(super) fn finish(mut self) -> Option<RollingOutcome> {
         self.sender.take();
         self.worker.join().ok()
-    }
-}
-
-/// The recording in this process that a copy can flush.
-static FLUSHERS: std::sync::Mutex<Vec<(String, RollingFlusher)>> =
-    std::sync::Mutex::new(Vec::new());
-
-/// Makes a recording's flusher reachable by its meeting id until dropped.
-pub(super) struct FlushRegistration(String);
-
-impl Drop for FlushRegistration {
-    fn drop(&mut self) {
-        FLUSHERS
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .retain(|(id, _)| *id != self.0);
-    }
-}
-
-pub(super) fn register_flusher(id: &str, flusher: RollingFlusher) -> FlushRegistration {
-    FLUSHERS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .push((id.to_string(), flusher));
-    FlushRegistration(id.to_string())
-}
-
-pub(super) enum Flushed {
-    /// The transcript through the request.
-    Fresh(Vec<TranscriptEntry>),
-    /// The worker did not answer in time.
-    TimedOut,
-    /// This process is not recording that meeting.
-    NotRecording,
-}
-
-/// Transcribes meeting `id` up to now when this process records it.
-pub(super) fn transcribe_up_to_now(id: &str, wait: Duration) -> Flushed {
-    let flusher = FLUSHERS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .iter()
-        .find(|(recording, _)| recording == id)
-        .map(|(_, flusher)| flusher.clone());
-    match flusher.map(|flusher| flusher.transcribe_up_to_now(wait)) {
-        Some(Some(entries)) => Flushed::Fresh(entries),
-        Some(None) => Flushed::TimedOut,
-        None => Flushed::NotRecording,
     }
 }
 
@@ -1214,13 +1040,11 @@ struct RollingWorker<'a, M> {
     model: M,
     model_failed: bool,
     microphone_shown_ms: u64,
-    /// Every copy's cut per track, capture-clock, for a track rebuilt from
-    /// its WAV after Stop.
-    cuts: [Vec<i64>; 2],
+    names: LiveNames,
 }
 
 impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
-    fn new(directory: &'a Path, model: M) -> Self {
+    fn new(directory: &'a Path, model: M, names: LiveNames) -> Self {
         Self {
             directory,
             tracks: [None, None],
@@ -1229,7 +1053,7 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
             model,
             model_failed: false,
             microphone_shown_ms: 0,
-            cuts: [Vec::new(), Vec::new()],
+            names,
         }
     }
 
@@ -1261,141 +1085,31 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
             &self.tracks,
             &mut self.microphone_shown_ms,
             &self.envelope,
+            &mut self.names,
         );
-    }
-
-    /// Answers a copy with the transcript through everything received: the
-    /// queued chunks as usual, then each track's audio not yet in a chunk,
-    /// transcribed into a copy of its transcript so no later chunk is
-    /// affected. Like every meeting chunk it waits while dictation is busy,
-    /// and it gives up, without replying, at the request's deadline.
-    fn serve_flush(&mut self, request: FlushRequest) {
-        let started = Instant::now();
-        let deadline = request.deadline;
-        let wait = || {
-            thread::sleep(PREEMPTED_RETRY.min(deadline.saturating_duration_since(Instant::now())))
-        };
-        let give_up = |model_failed: bool| {
-            model_failed || crate::desktop::process_exit::quitting() || Instant::now() >= deadline
-        };
-        while !self.pending.is_empty() {
-            if give_up(self.model_failed) {
-                return;
-            }
-            if crate::transcription::engine::dictation_busy() {
-                wait();
-            } else if self.transcribe_next() {
-                self.write_snapshot();
-            } else {
-                wait();
-            }
-        }
-        let mut provisional = self.tracks.each_ref().map(|track| {
-            track
-                .as_ref()
-                .filter(|track| !track.failed)
-                .map(|track| track.transcript.clone())
-        });
-        for (track, copy) in self.tracks.iter().zip(&mut provisional) {
-            let (Some(track), Some(copy)) = (track, copy) else {
-                continue;
-            };
-            // Every sample up to the request, however little follows the
-            // last chunk: a word straddling a hard cut is heard whole.
-            if let Some(mut chunk) = track.chunker.rest(1) {
-                chunk.start += track.base;
-                let transcript = if chunk.is_silent() {
-                    Transcript::default()
-                } else {
-                    loop {
-                        if give_up(false) {
-                            return;
-                        }
-                        if crate::transcription::engine::dictation_busy() {
-                            wait();
-                            continue;
-                        }
-                        match self.model.transcribe_chunk(&chunk) {
-                            Ok(Chunked::Done(transcript)) => break transcript,
-                            Ok(Chunked::Preempted) => wait(),
-                            Ok(Chunked::Unavailable(error)) | Err(error) => {
-                                tracing::warn!(%error, "could not transcribe the meeting up to a copy");
-                                return;
-                            }
-                        }
-                    }
-                };
-                copy.accept(&chunk, transcript);
-            }
-            // Everything fed is transcribed now, so microphone text waits
-            // for the system track only through the audio it has.
-            copy.settled_ms = copy.settled_ms.max(copy.origin_ms + samples_ms(track.fed));
-            copy.finish();
-        }
-        let view = rolling_view(
-            provisional.each_ref().map(Option::as_ref),
-            system_advancing(&self.tracks),
-            self.microphone_shown_ms,
-            &self.envelope,
-        );
-        tracing::info!(
-            elapsed_ms = started.elapsed().as_millis() as u64,
-            entries = view.entries.len(),
-            "transcribed the meeting up to a copy"
-        );
-        // The view is on the meeting's timeline; breaks are capture-clock.
-        let origin_ms = view_origin_ms(provisional.each_ref().map(Option::as_ref));
-        let cuts = [MeetingSource::System, MeetingSource::Microphone].map(|source| {
-            view.entries
-                .iter()
-                .filter(|entry| entry.source == source)
-                .map(|entry| (origin_ms + entry.end_ms) as i64)
-                .max()
-        });
-        if request.reply.try_send(view.entries).is_err() {
-            return;
-        }
-        // The copy ends at each source's last word; the rest of a sentence
-        // running past it is new for the next copy.
-        for ((track, all), cut) in self.tracks.iter_mut().zip(&mut self.cuts).zip(cuts) {
-            if let (Some(track), Some(cut)) = (track, cut)
-                && all.last().is_none_or(|&last| last < cut)
-            {
-                track.transcript.breaks.push(cut);
-                all.push(cut);
-            }
-        }
     }
 }
 
 fn run_rolling(
     directory: &Path,
     selection: &TranscriptionSelection,
-    receiver: Receiver<RollingInput>,
+    receiver: Receiver<AudioPacket>,
     incomplete: &[AtomicBool; 2],
+    names: LiveNames,
 ) -> RollingOutcome {
     crate::transcription::background_priority::deprioritize_background_thread();
-    let mut worker = RollingWorker::new(directory, ChunkModel::new(selection.clone()));
+    let mut worker = RollingWorker::new(directory, ChunkModel::new(selection.clone()), names);
     loop {
         let mut disconnected = false;
-        let mut flush = None;
         loop {
             match receiver.try_recv() {
-                Ok(RollingInput::Audio(packet)) => worker.ingest(incomplete, packet),
-                Ok(RollingInput::Flush(request)) => {
-                    flush = Some(request);
-                    break;
-                }
+                Ok(packet) => worker.ingest(incomplete, packet),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     disconnected = true;
                     break;
                 }
             }
-        }
-        if let Some(request) = flush {
-            worker.serve_flush(request);
-            continue;
         }
         if disconnected {
             break;
@@ -1411,8 +1125,7 @@ fn run_rolling(
             continue;
         }
         match receiver.recv_timeout(Duration::from_millis(200)) {
-            Ok(RollingInput::Audio(packet)) => worker.ingest(incomplete, packet),
-            Ok(RollingInput::Flush(request)) => worker.serve_flush(request),
+            Ok(packet) => worker.ingest(incomplete, packet),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -1423,7 +1136,6 @@ fn run_rolling(
         mut envelope,
         mut model,
         mut model_failed,
-        cuts,
         ..
     } = worker;
     for (index, track) in tracks.iter_mut().enumerate() {
@@ -1458,7 +1170,6 @@ fn run_rolling(
     };
     RollingOutcome {
         tracks: [complete(system, 0), complete(microphone, 1)],
-        cuts,
         envelope,
         model,
     }
@@ -1652,12 +1363,22 @@ impl FromIterator<RollingLine> for RollingView {
 /// regardless of which chunk finished first. A system track that stopped
 /// advancing is not waited for. Microphone entries through
 /// `microphone_shown_ms` were already shown and stay shown.
+#[cfg(test)]
 fn rolling_view(
     tracks: [Option<&TrackTranscript>; 2],
     system_advancing: bool,
     microphone_shown_ms: u64,
     envelope: &EchoEnvelope,
 ) -> RollingView {
+    rolling_view_timed(tracks, system_advancing, microphone_shown_ms, envelope).0
+}
+
+fn rolling_view_timed(
+    tracks: [Option<&TrackTranscript>; 2],
+    system_advancing: bool,
+    microphone_shown_ms: u64,
+    envelope: &EchoEnvelope,
+) -> (RollingView, Vec<Vec<WordTiming>>) {
     let origin_ms = view_origin_ms(tracks);
     let [system, microphone] = tracks;
     let system_settled = system.map(|track| track.settled_ms);
@@ -1673,13 +1394,19 @@ fn rolling_view(
         track
             .entries
             .iter()
-            .filter(move |entry| {
+            .enumerate()
+            .filter(move |(_, entry)| {
                 entry.start_ms < settled && through.is_none_or(|through| entry.end_ms <= through)
             })
-            .cloned()
+            .map(|(index, entry)| {
+                (
+                    entry.clone(),
+                    track.entry_words.get(index).cloned().unwrap_or_default(),
+                )
+            })
             .collect::<Vec<_>>()
     };
-    let entries = system
+    let pairs = system
         .map(|track| settled(track, None))
         .into_iter()
         .flatten()
@@ -1690,14 +1417,17 @@ fn rolling_view(
                 .flatten(),
         )
         .collect::<Vec<_>>();
-    let (entries, _) = join_entries(entries, origin_ms, envelope);
-    RollingView {
-        entries,
-        covered_ms: RollingCoverage {
-            system: system_settled.map(|through| through.saturating_sub(origin_ms)),
-            microphone: microphone_settled.map(|through| through.saturating_sub(origin_ms)),
+    let (entries, words, _) = join_timed_entries(pairs, origin_ms, envelope);
+    (
+        RollingView {
+            entries,
+            covered_ms: RollingCoverage {
+                system: system_settled.map(|through| through.saturating_sub(origin_ms)),
+                microphone: microphone_settled.map(|through| through.saturating_sub(origin_ms)),
+            },
         },
-    }
+        words,
+    )
 }
 
 /// Where a rolling view's timeline starts: the earliest track's first
@@ -1724,16 +1454,17 @@ fn system_advancing(tracks: &[Option<RollingTrack>; 2]) -> bool {
     })
 }
 
-/// Atomically replaces the in-call transcript.
+/// Atomically replaces the in-call transcript, named by Labs › Speaker names.
 fn write_rolling_snapshot(
     directory: &Path,
     tracks: &[Option<RollingTrack>; 2],
     microphone_shown_ms: &mut u64,
     envelope: &EchoEnvelope,
+    names: &mut LiveNames,
 ) {
     let result = (|| -> Result<()> {
         let [system, microphone] = tracks;
-        let view = rolling_view(
+        let (view, entry_words) = rolling_view_timed(
             [system, microphone].map(|track| track.as_ref().map(|track| &track.transcript)),
             system_advancing(tracks),
             *microphone_shown_ms,
@@ -1758,7 +1489,7 @@ fn write_rolling_snapshot(
             },
         )?;
         file.write_all(b"\n")?;
-        for entry in &view.entries {
+        for entry in &names.name_timed(directory, view.entries, &entry_words) {
             serde_json::to_writer(&mut file, entry)?;
             file.write_all(b"\n")?;
         }
@@ -1818,23 +1549,28 @@ impl TranscriptReader {
 /// Produces the final transcript, using complete rolling tracks and
 /// streaming any remaining track from its WAV. Returns the joined entries and
 /// the number of echo utterances removed.
+#[cfg(test)]
 pub(super) fn transcribe(
     directory: &Path,
     manifest: &MeetingManifest,
     selection: &TranscriptionSelection,
     rolling: Option<RollingOutcome>,
 ) -> Result<(Vec<TranscriptEntry>, u64)> {
+    let (entries, _, dropped) = transcribe_timed(directory, manifest, selection, rolling)?;
+    Ok((entries, dropped))
+}
+
+pub(super) fn transcribe_timed(
+    directory: &Path,
+    manifest: &MeetingManifest,
+    selection: &TranscriptionSelection,
+    rolling: Option<RollingOutcome>,
+) -> Result<(Vec<TranscriptEntry>, Vec<Vec<WordTiming>>, u64)> {
     crate::transcription::background_priority::deprioritize_background_thread();
-    let (mut rolled, mut cuts, mut envelope, mut model) = match rolling {
-        Some(outcome) => (
-            outcome.tracks,
-            outcome.cuts,
-            outcome.envelope,
-            outcome.model,
-        ),
+    let (mut rolled, mut envelope, mut model) = match rolling {
+        Some(outcome) => (outcome.tracks, outcome.envelope, outcome.model),
         None => (
             [None, None],
-            Default::default(),
             EchoEnvelope::default(),
             ChunkModel::new(selection.clone()),
         ),
@@ -1852,10 +1588,7 @@ pub(super) fn transcribe(
                 transcribe_file(
                     |chunk| model.transcribe_blocking(&chunk.samples),
                     &directory.join(&track.file),
-                    TrackTranscript {
-                        breaks: std::mem::take(&mut cuts[source_index(source)]),
-                        ..TrackTranscript::new(source, origin_ms)
-                    },
+                    TrackTranscript::new(source, origin_ms),
                     &mut envelope,
                 )?
             }
@@ -1871,12 +1604,20 @@ pub(super) fn transcribe(
     .min()
     .unwrap_or_default()
         / 1_000;
-    let entries = tracks.into_iter().flat_map(|track| track.entries).collect();
-    Ok(join_entries(entries, origin_ms, &envelope))
+    let pairs = tracks
+        .into_iter()
+        .flat_map(|mut track| {
+            let mut words = std::mem::take(&mut track.entry_words).into_iter();
+            track
+                .entries
+                .into_iter()
+                .map(move |entry| (entry, words.next().unwrap_or_default()))
+        })
+        .collect();
+    Ok(join_timed_entries(pairs, origin_ms, &envelope))
 }
 
-/// Transcribes a track's WAV into `transcript`, a new one that may carry
-/// the cuts copies made while recording.
+/// Transcribes a track's WAV into `transcript`, a new one.
 fn transcribe_file(
     mut transcribe: impl FnMut(&Chunk) -> Result<Transcript>,
     path: &Path,
@@ -2055,7 +1796,7 @@ pub(super) fn echo_report(
                 "  {} {:>6} {:<5} {:<6} {}",
                 if kept { "KEEP" } else { "drop" },
                 entry.start_ms,
-                entry.source.label(),
+                super::Labels::default().of(&entry),
                 match signal {
                     Some(Some(Signal::Bleed)) => "bleed",
                     Some(Some(Signal::Local)) => "local",
@@ -2069,142 +1810,8 @@ pub(super) fn echo_report(
     Ok(report)
 }
 
-pub(super) struct LocalTime {
-    year: i32,
-    month: u32,
-    day: u32,
-    weekday: u32,
-    hour: u32,
-    minute: u32,
-}
-
-impl LocalTime {
-    pub(super) fn from_ms(milliseconds: u64) -> Self {
-        let seconds = (milliseconds / 1_000) as libc::time_t;
-        // SAFETY: `localtime_r` and `localtime_s` write only into the
-        // provided zeroed `tm`.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        #[cfg(unix)]
-        unsafe {
-            libc::localtime_r(&seconds, &mut tm)
-        };
-        #[cfg(windows)]
-        unsafe {
-            libc::localtime_s(&mut tm, &seconds)
-        };
-        Self {
-            year: tm.tm_year + 1_900,
-            month: (tm.tm_mon + 1) as u32,
-            day: tm.tm_mday as u32,
-            weekday: tm.tm_wday as u32,
-            hour: tm.tm_hour as u32,
-            minute: tm.tm_min as u32,
-        }
-    }
-
-    /// `14:05` where the Mac's region uses a 24-hour clock, else `2:05 PM`.
-    pub(super) fn clock(&self) -> String {
-        super::hour_cycle::clock(self.hour, self.minute)
-    }
-
-    /// `2026-10-30T14:05:00`, as the Trash records a deletion.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub(super) fn iso(&self) -> String {
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:00",
-            self.year, self.month, self.day, self.hour, self.minute
-        )
-    }
-
-    /// `(year, month, day)`, for grouping meetings by local day.
-    pub(super) fn day(&self) -> (i32, u32, u32) {
-        (self.year, self.month, self.day)
-    }
-
-    pub(super) fn date(&self) -> String {
-        const WEEKDAYS: [&str; 7] = [
-            "Sunday",
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-        ];
-        const MONTHS: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-        format!(
-            "{}, {} {}, {}",
-            WEEKDAYS[self.weekday as usize % 7],
-            MONTHS[(self.month as usize + 11) % 12],
-            self.day,
-            self.year
-        )
-    }
-
-    pub(super) fn file_stamp(&self) -> String {
-        format!(
-            "{:04}-{:02}-{:02} {:02}{:02}",
-            self.year, self.month, self.day, self.hour, self.minute
-        )
-    }
-}
-
-pub(super) fn render_markdown(manifest: &MeetingManifest, entries: &[TranscriptEntry]) -> String {
-    let started = LocalTime::from_ms(manifest.created_at_ms);
-    let mut markdown = format!("# {}\n\n", super::display_title(manifest).trim());
-    markdown.push_str(&format!(
-        "- **Date:** {}, {}\n",
-        started.date(),
-        started.clock()
-    ));
-    if let Some(duration) = manifest.duration_ms {
-        markdown.push_str(&format!("- **Duration:** {}\n", format_duration(duration)));
-    }
-    if let Some(app) = &manifest.app {
-        markdown.push_str(&format!("- **App:** {app}\n"));
-    }
-    if let Some(calendar) = &manifest.calendar {
-        if calendar.title.trim() != manifest.title.trim() && !calendar.title.trim().is_empty() {
-            markdown.push_str(&format!("- **Calendar:** {}\n", calendar.title.trim()));
-        }
-        let attendees = calendar
-            .attendees
-            .iter()
-            .map(|name| name.trim())
-            .filter(|name| !name.is_empty())
-            .collect::<Vec<_>>();
-        if !attendees.is_empty() {
-            markdown.push_str(&format!("- **Attendees:** {}\n", attendees.join(", ")));
-        }
-    }
-    markdown.push_str("\n## Transcript\n\n");
-    let turns = coalesce_transcript(entries.iter().cloned());
-    if turns.is_empty() {
-        markdown.push_str("_No speech was transcribed._\n");
-    }
-    for turn in turns {
-        markdown.push_str(&format!(
-            "**{}** · {}\n{}\n\n",
-            manifest.speaker_label(turn.source),
-            format_duration(turn.start_ms),
-            turn.text.trim()
-        ));
-    }
-    markdown
-}
+pub(super) mod local_time;
+pub(super) use local_time::LocalTime;
 
 /// Writes the user-facing Markdown copy without replacing an existing file.
 /// `separate_notes` is Separate notes file: the transcript becomes
@@ -2224,7 +1831,7 @@ pub(super) fn export_markdown(
         .ok_or_else(|| eyre!("{} has no name", path.display()))?;
     let temporary = folder.join(format!(".{}.tmp", name.to_string_lossy()));
     let mut file = File::create(&temporary)?;
-    file.write_all(render_markdown(manifest, entries).as_bytes())?;
+    file.write_all(super::markdown::render_document(manifest, entries).as_bytes())?;
     file.sync_all()?;
     fs::rename(&temporary, &path)?;
     sync_directory(folder)?;
@@ -2345,13 +1952,7 @@ mod tests {
     use super::*;
 
     fn entry(source: MeetingSource, start_ms: u64, end_ms: u64, text: &str) -> TranscriptEntry {
-        TranscriptEntry {
-            words: Vec::new(),
-            source,
-            start_ms,
-            end_ms,
-            text: text.into(),
-        }
+        TranscriptEntry::new(source, start_ms, end_ms, text)
     }
 
     fn speech(seconds: usize) -> Vec<f32> {
@@ -2941,7 +2542,11 @@ mod tests {
         let directory =
             std::env::temp_dir().join(format!("hex-meeting-quit-{}", std::process::id()));
         fs::create_dir_all(&directory).unwrap();
-        let mut rolling = Rolling::start(directory.clone(), TranscriptionSelection::default());
+        let mut rolling = Rolling::start(
+            directory.clone(),
+            TranscriptionSelection::default(),
+            LiveNames::default(),
+        );
         let mut feed = rolling.feed().unwrap();
         // Set before any audio arrives so no chunk can start a load first.
         if mode == "quit" {
@@ -3005,602 +2610,6 @@ mod tests {
             sample_rate: RATE as u32,
             samples,
         }
-    }
-
-    const WORD_SLOT: usize = RATE / 2;
-    const WORD_LENGTH: usize = RATE * 3 / 10;
-
-    /// Hears a word in every loud 500 ms slot of the track, `w<slot>`, and
-    /// every fourth ends a sentence. The same audio always gives the same
-    /// words at the same track times, and a word the chunk cuts off is not
-    /// heard. `preempt` chunks are refused first, as while dictation holds
-    /// the model.
-    #[derive(Default)]
-    struct SlotWords {
-        preempt: usize,
-        calls: Vec<Instant>,
-    }
-
-    impl ChunkTranscriber for SlotWords {
-        fn transcribe_chunk(&mut self, chunk: &Chunk) -> Result<Chunked> {
-            self.calls.push(Instant::now());
-            if self.preempt > 0 {
-                self.preempt -= 1;
-                return Ok(Chunked::Preempted);
-            }
-            let end = chunk.start + chunk.samples.len();
-            let words = (chunk.start.div_ceil(WORD_SLOT)..)
-                .map(|slot| slot * WORD_SLOT)
-                .take_while(|&at| at + WORD_LENGTH <= end)
-                .filter(|&at| {
-                    let heard = &chunk.samples[at - chunk.start..at - chunk.start + WORD_LENGTH];
-                    heard.iter().map(|sample| sample * sample).sum::<f32>() / WORD_LENGTH as f32
-                        > 1e-4
-                })
-                .map(|at| {
-                    let slot = at / WORD_SLOT;
-                    TranscriptSegment {
-                        start_ms: samples_ms(at - chunk.start) as i64,
-                        end_ms: samples_ms(at - chunk.start + WORD_LENGTH) as i64,
-                        text: format!("w{slot}{}", if slot % 4 == 3 { "." } else { "" }),
-                    }
-                })
-                .collect();
-            Ok(Chunked::Done(Transcript {
-                words,
-                ..Transcript::default()
-            }))
-        }
-    }
-
-    /// Them for the first 12 s, then You from 15 s to 30 s: far enough
-    /// apart that echo suppression keeps both.
-    fn call_audio(source: MeetingSource, at: usize) -> f32 {
-        let speaks = match source {
-            MeetingSource::System => at < 12 * RATE,
-            MeetingSource::Microphone => (15 * RATE..30 * RATE).contains(&at),
-        };
-        if speaks {
-            0.1 * (at as f32 * std::f32::consts::TAU * 220.0 / RATE as f32).sin()
-        } else {
-            0.0
-        }
-    }
-
-    /// Every slot either source speaks a whole word in.
-    fn call_slots() -> Vec<usize> {
-        (0..12 * 2).chain(30..30 + 15 * 2).collect()
-    }
-
-    struct Call {
-        directory: PathBuf,
-        incomplete: [AtomicBool; 2],
-        fed: usize,
-        /// Each source's capture-clock arrival of its first packet.
-        arrival_us: [u64; 2],
-        audio: fn(MeetingSource, usize) -> f32,
-    }
-
-    impl Call {
-        fn new(name: &str) -> Self {
-            let directory = std::env::temp_dir()
-                .join(format!("hex-meeting-flush-{name}-{}", std::process::id()));
-            fs::create_dir_all(&directory).unwrap();
-            Self {
-                directory,
-                incomplete: [AtomicBool::new(false), AtomicBool::new(false)],
-                fed: 0,
-                arrival_us: [0, 0],
-                audio: call_audio,
-            }
-        }
-
-        /// Captures both sources through `seconds`, in 100 ms packets.
-        fn capture(&mut self, worker: &mut RollingWorker<SlotWords>, seconds: f32) {
-            let until = (seconds * RATE as f32) as usize;
-            while self.fed < until {
-                let length = (RATE / 10).min(until - self.fed);
-                for source in [MeetingSource::System, MeetingSource::Microphone] {
-                    let samples = (self.fed..self.fed + length)
-                        .map(|at| (self.audio)(source, at))
-                        .collect();
-                    worker.ingest(
-                        &self.incomplete,
-                        AudioPacket {
-                            arrival_us: self.arrival_us[source_index(source)]
-                                + samples_ms(self.fed) * 1_000,
-                            ..packet(source, self.fed as u64, samples)
-                        },
-                    );
-                }
-                self.fed += length;
-            }
-        }
-
-        /// What a plain read of the in-call transcript finds.
-        fn snapshot(&self) -> Vec<TranscriptEntry> {
-            super::super::read_ndjson::<RollingLine>(&self.directory.join(ROLLING_FILE))
-                .map(|lines| lines.into_iter().collect::<RollingView>().entries)
-                .unwrap_or_default()
-        }
-    }
-
-    impl Drop for Call {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.directory);
-        }
-    }
-
-    fn transcribe_queued(worker: &mut RollingWorker<SlotWords>) {
-        while !worker.pending.is_empty() {
-            assert!(worker.transcribe_next());
-        }
-        worker.write_snapshot();
-    }
-
-    fn flush(
-        worker: &mut RollingWorker<SlotWords>,
-        wait: Duration,
-    ) -> Option<Vec<TranscriptEntry>> {
-        let (reply, replies) = mpsc::sync_channel(1);
-        worker.serve_flush(FlushRequest {
-            deadline: Instant::now() + wait,
-            reply,
-        });
-        replies.try_recv().ok()
-    }
-
-    /// Stop: the rest of each track, then everything published.
-    fn stop(worker: &mut RollingWorker<SlotWords>) -> Vec<TranscriptEntry> {
-        for (index, track) in worker.tracks.iter_mut().enumerate() {
-            if let Some(track) = track {
-                track.end(index, &mut worker.envelope, &mut worker.pending);
-            }
-        }
-        transcribe_queued(worker);
-        for track in worker.tracks.iter_mut().flatten() {
-            track.transcript.finish();
-        }
-        rolling_view(
-            worker
-                .tracks
-                .each_ref()
-                .map(|track| track.as_ref().map(|track| &track.transcript)),
-            false,
-            0,
-            &worker.envelope,
-        )
-        .entries
-    }
-
-    fn slots(text: &str) -> Vec<usize> {
-        text.split_whitespace()
-            .filter_map(|word| {
-                word.trim_start_matches(|character: char| !character.is_ascii_digit())
-                    .trim_end_matches('.')
-                    .parse()
-                    .ok()
-            })
-            .collect()
-    }
-
-    /// Copies through the shared cursor's rules, returning the slots copied.
-    fn copy(
-        cursor: &mut super::super::MeetingPasteCursor,
-        entries: &[TranscriptEntry],
-    ) -> Vec<usize> {
-        let mut copied = Vec::new();
-        let _ = cursor.consume_entries("call", entries, |text| {
-            copied = slots(text);
-            Ok(())
-        });
-        copied
-    }
-
-    /// The last slot a source speaks a whole word in by `seconds`.
-    fn last_slot_by(seconds: f32) -> usize {
-        let at = (seconds * RATE as f32) as usize;
-        call_slots()
-            .into_iter()
-            .filter(|slot| slot * WORD_SLOT + WORD_LENGTH <= at)
-            .max()
-            .unwrap()
-    }
-
-    #[test]
-    fn a_copy_includes_speech_up_to_the_click() {
-        let mut call = Call::new("click");
-        let directory = call.directory.clone();
-        let mut worker = RollingWorker::new(&directory, SlotWords::default());
-        let mut cursor = super::super::MeetingPasteCursor::default();
-        for click in [9.3, 22.4] {
-            call.capture(&mut worker, click);
-            transcribe_queued(&mut worker);
-            let shown = call.snapshot();
-            let entries = flush(&mut worker, Duration::from_secs(3)).expect("flushed in time");
-            let newest = last_slot_by(click);
-            assert!(
-                shown
-                    .iter()
-                    .all(|entry| !slots(&entry.text).contains(&newest)),
-                "a plain read at {click} s already had w{newest}"
-            );
-            let copied = copy(&mut cursor, &entries);
-            assert_eq!(
-                copied.last(),
-                Some(&newest),
-                "copy at {click} s: {copied:?}"
-            );
-            // The flush is a copy: the in-call transcript is unchanged.
-            assert_eq!(call.snapshot(), shown);
-        }
-        // Both sources are in the copy, You only once Them is covered.
-        let entries = flush(&mut worker, Duration::from_secs(3)).unwrap();
-        assert!(
-            entries
-                .iter()
-                .any(|entry| entry.source == MeetingSource::System)
-        );
-        assert!(
-            entries
-                .iter()
-                .any(|entry| entry.source == MeetingSource::Microphone)
-        );
-    }
-
-    #[test]
-    fn repeated_copies_neither_repeat_nor_drop_words_as_later_chunks_overlap_them() {
-        copy_repeatedly(Call::new("repeated"));
-    }
-
-    /// On the capture clock, where each source starts at its own first
-    /// arrival, not at zero.
-    #[test]
-    fn repeated_copies_cut_tracks_that_start_at_different_capture_times() {
-        let mut call = Call::new("arrivals");
-        call.arrival_us = [5_000_000_000, 5_000_040_000];
-        copy_repeatedly(call);
-    }
-
-    fn copy_repeatedly(mut call: Call) {
-        let directory = call.directory.clone();
-        let mut worker = RollingWorker::new(&directory, SlotWords::default());
-        let mut cursor = super::super::MeetingPasteCursor::default();
-        let mut copied = Vec::new();
-        // Mid-word, mid-sentence, right after a hard cut, in a pause, twice
-        // in a row, and with chunks still queued (odd clicks skip the
-        // ordinary transcription, so the flush runs the queue first).
-        for (index, click) in [3.7, 9.3, 10.1, 12.75, 16.2, 16.3, 21.05, 27.6]
-            .into_iter()
-            .enumerate()
-        {
-            call.capture(&mut worker, click);
-            if index % 2 == 0 {
-                transcribe_queued(&mut worker);
-            }
-            let entries = flush(&mut worker, Duration::from_secs(3)).expect("flushed in time");
-            let new = copy(&mut cursor, &entries);
-            if let Some(&last) = new.last() {
-                assert_eq!(last, last_slot_by(click), "copy at {click} s: {new:?}");
-            }
-            copied.extend(new);
-        }
-        call.capture(&mut worker, 35.0);
-        let final_entries = stop(&mut worker);
-        copied.extend(copy(&mut cursor, &final_entries));
-        let mut sorted = copied.clone();
-        sorted.sort_unstable();
-        assert_eq!(sorted, call_slots(), "copied {copied:?}");
-        assert_eq!(sorted, copied, "copies come in order");
-        let final_slots = final_entries
-            .iter()
-            .flat_map(|entry| slots(&entry.text))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            final_slots,
-            call_slots(),
-            "the final transcript keeps every word once"
-        );
-    }
-
-    #[test]
-    fn a_copy_that_runs_out_of_time_gets_no_reply() {
-        let mut call = Call::new("timeout");
-        let directory = call.directory.clone();
-        // Dictation keeps the model the whole time.
-        let mut worker = RollingWorker::new(
-            &directory,
-            SlotWords {
-                preempt: usize::MAX,
-                ..SlotWords::default()
-            },
-        );
-        call.capture(&mut worker, 9.3);
-        let wait = Duration::from_millis(400);
-        let started = Instant::now();
-        assert!(flush(&mut worker, wait).is_none());
-        assert!(started.elapsed() >= wait);
-        assert!(
-            started.elapsed() < wait + PREEMPTED_RETRY * 2,
-            "{:?}",
-            started.elapsed()
-        );
-        // Nothing was lost: the audio is still there for the next attempt.
-        worker.model.preempt = 0;
-        let entries = flush(&mut worker, Duration::from_secs(3)).unwrap();
-        assert_eq!(
-            slots(
-                &entries
-                    .iter()
-                    .map(|entry| entry.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            ),
-            (0..=18).collect::<Vec<_>>()
-        );
-    }
-
-    // Busy without an engine is macOS's capture marker.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_copy_waits_out_dictation_and_a_preempted_chunk() {
-        let mut call = Call::new("dictation");
-        let directory = call.directory.clone();
-        let mut worker = RollingWorker::new(
-            &directory,
-            SlotWords {
-                preempt: 1,
-                ..SlotWords::default()
-            },
-        );
-        call.capture(&mut worker, 5.0);
-        let busy = crate::parakeet::dictation_busy_for_test();
-        let released = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(400));
-            let at = Instant::now();
-            drop(busy);
-            at
-        });
-        let entries = flush(&mut worker, Duration::from_secs(3)).expect("flushed in time");
-        let released = released.join().unwrap();
-        assert!(!worker.model.calls.is_empty());
-        assert!(
-            worker.model.calls.iter().all(|&call| call >= released),
-            "the model ran while dictation was busy"
-        );
-        assert!(
-            worker.model.calls.len() >= 2,
-            "the preempted chunk was retried"
-        );
-        assert!(!entries.is_empty());
-    }
-
-    #[test]
-    fn a_copy_reaches_only_the_recording_this_process_runs() {
-        assert!(matches!(
-            transcribe_up_to_now("not-recording", Duration::from_secs(3)),
-            Flushed::NotRecording
-        ));
-        // A recording whose worker never answers runs out of time.
-        let (sender, _requests) = mpsc::sync_channel(4);
-        let registration = register_flusher("silent", RollingFlusher(sender));
-        let started = Instant::now();
-        assert!(matches!(
-            transcribe_up_to_now("silent", Duration::from_millis(200)),
-            Flushed::TimedOut
-        ));
-        assert!(started.elapsed() >= Duration::from_millis(200));
-        drop(registration);
-        assert!(matches!(
-            transcribe_up_to_now("silent", Duration::from_secs(3)),
-            Flushed::NotRecording
-        ));
-    }
-
-    fn tone(at: usize) -> f32 {
-        0.1 * (at as f32 * std::f32::consts::TAU * 220.0 / RATE as f32).sin()
-    }
-
-    #[test]
-    fn a_copy_just_after_a_hard_cut_keeps_you_while_them_is_silent() {
-        let mut call = Call::new("hard-cut");
-        call.audio = |source, at| match source {
-            MeetingSource::System => 0.0,
-            MeetingSource::Microphone => tone(at),
-        };
-        let directory = call.directory.clone();
-        let mut worker = RollingWorker::new(&directory, SlotWords::default());
-        call.capture(&mut worker, 10.1);
-        transcribe_queued(&mut worker);
-        // Neither track has a pause, so both were cut hard at 10 s, and the
-        // system track is settled only to the middle of the overlap.
-        let system = &worker.tracks[0].as_ref().unwrap().transcript;
-        assert!(system.settled_ms <= 9_000, "{}", system.settled_ms);
-        let entries = flush(&mut worker, Duration::from_secs(3)).expect("flushed in time");
-        let copied = copy(&mut super::super::MeetingPasteCursor::default(), &entries);
-        assert_eq!(copied, (0..=19).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn a_copy_cut_holds_when_a_later_chunk_moves_the_words_slightly() {
-        let word = |slot: i64, shift: i64| TranscriptSegment {
-            start_ms: slot * 300 - shift,
-            end_ms: (slot + 1) * 300 - shift,
-            text: format!("w{slot}"),
-        };
-        let heard = |words: Vec<TranscriptSegment>, ms: usize| {
-            let chunk = Chunk {
-                start: 0,
-                overlap: 0,
-                tail: 0,
-                samples: vec![0.0; RATE * ms / 1_000],
-            };
-            let transcript = Transcript {
-                words,
-                ..Transcript::default()
-            };
-            (chunk, transcript)
-        };
-        // The copy took w0 to w2, spoken back to back.
-        let mut copied = TrackTranscript::new(MeetingSource::Microphone, 0);
-        let (chunk, transcript) = heard((0..3).map(|slot| word(slot, 0)).collect(), 900);
-        copied.accept(&chunk, transcript);
-        copied.finish();
-        let mut cursor = super::super::MeetingPasteCursor::default();
-        assert_eq!(copy(&mut cursor, &copied.entries), [0, 1, 2]);
-        // With more context the track hears every word 40 ms earlier, so w3
-        // now starts before the cut at the end of w2.
-        let mut track = TrackTranscript::new(MeetingSource::Microphone, 0);
-        track.breaks.push(900);
-        let (chunk, transcript) = heard((0..6).map(|slot| word(slot, 40)).collect(), 1_800);
-        track.accept(&chunk, transcript);
-        track.finish();
-        assert_eq!(copy(&mut cursor, &track.entries), [3, 4, 5]);
-    }
-
-    #[test]
-    fn a_track_rebuilt_from_its_wav_after_stop_keeps_the_copies_cuts() {
-        let mut call = Call::new("rebuild");
-        let directory = call.directory.clone();
-        let mut worker = RollingWorker::new(&directory, SlotWords::default());
-        let mut cursor = super::super::MeetingPasteCursor::default();
-        let mut copied = Vec::new();
-        // The second copy ends after the first word of a sentence.
-        for click in [9.3, 22.4] {
-            call.capture(&mut worker, click);
-            transcribe_queued(&mut worker);
-            let entries = flush(&mut worker, Duration::from_secs(3)).expect("flushed in time");
-            copied.extend(copy(&mut cursor, &entries));
-        }
-        call.capture(&mut worker, 35.0);
-        let rolled = stop(&mut worker);
-        // The microphone track fell behind, so Stop rebuilds it from its WAV.
-        let wav = directory.join("microphone.wav");
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: RATE as u32,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let mut writer = hound::WavWriter::create(&wav, spec).unwrap();
-        for at in 0..35 * RATE {
-            writer
-                .write_sample(call_audio(MeetingSource::Microphone, at))
-                .unwrap();
-        }
-        writer.finalize().unwrap();
-        let mut model = SlotWords::default();
-        let cuts = std::mem::take(&mut worker.cuts[1]);
-        assert_eq!(cuts.len(), 1, "{cuts:?}");
-        let rebuilt = transcribe_file(
-            |chunk| match model.transcribe_chunk(chunk)? {
-                Chunked::Done(transcript) => Ok(transcript),
-                Chunked::Preempted | Chunked::Unavailable(_) => unreachable!(),
-            },
-            &wav,
-            TrackTranscript {
-                breaks: cuts,
-                ..TrackTranscript::new(MeetingSource::Microphone, 0)
-            },
-            &mut EchoEnvelope::default(),
-        )
-        .unwrap();
-        let final_entries = rolled
-            .into_iter()
-            .filter(|entry| entry.source == MeetingSource::System)
-            .chain(rebuilt.entries)
-            .collect::<Vec<_>>();
-        copied.extend(copy(&mut cursor, &final_entries));
-        assert_eq!(copied, call_slots());
-    }
-
-    #[test]
-    fn a_copy_waiting_when_capture_ends_is_still_answered() {
-        let call = Call::new("feed-end");
-        let mut rolling = Rolling::start(call.directory.clone(), TranscriptionSelection::default());
-        let mut feed = rolling.feed().unwrap();
-        feed.offer(&packet(MeetingSource::System, 0, vec![0.0; RATE / 2]));
-        let flusher = rolling.flusher();
-        let asking = thread::spawn(move || flusher.transcribe_up_to_now(Duration::from_secs(30)));
-        thread::sleep(Duration::from_millis(100));
-        // Capture ends before another packet arrives.
-        feed.flush();
-        drop(feed);
-        assert!(asking.join().unwrap().is_some());
-        rolling.finish().unwrap();
-    }
-
-    const COPY_QUIT_CHILD: &str = "HEX_MEETING_COPY_QUIT_CHILD";
-
-    /// The child half of `a_copy_stops_waiting_when_hex_quits`.
-    #[test]
-    fn a_copy_stops_waiting_when_hex_quits_child() {
-        if std::env::var_os(COPY_QUIT_CHILD).is_none() {
-            return;
-        }
-        // A worker that never answers.
-        let (sender, _requests) = mpsc::sync_channel(4);
-        let flusher = RollingFlusher(sender);
-        thread::spawn(|| {
-            thread::sleep(Duration::from_millis(200));
-            crate::desktop::process_exit::begin_quitting_for_test();
-        });
-        let started = Instant::now();
-        let answered = flusher.transcribe_up_to_now(Duration::from_secs(3));
-        let waited = started.elapsed();
-        let started = Instant::now();
-        let again = flusher.transcribe_up_to_now(Duration::from_secs(3));
-        println!(
-            "answered={} waited_ms={} again={} again_ms={}",
-            answered.is_some(),
-            waited.as_millis(),
-            again.is_some(),
-            started.elapsed().as_millis()
-        );
-    }
-
-    #[test]
-    fn a_copy_stops_waiting_when_hex_quits() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "meeting::transcript::tests::a_copy_stops_waiting_when_hex_quits_child",
-                "--nocapture",
-            ])
-            .env(COPY_QUIT_CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let report = String::from_utf8_lossy(&output.stdout)
-            .split_whitespace()
-            .filter_map(|field| field.split_once('='))
-            .map(|(key, value)| (key.to_string(), value.to_string()))
-            .collect::<std::collections::HashMap<_, _>>();
-        assert_eq!(report["answered"], "false", "{report:?}");
-        let waited: u64 = report["waited_ms"].parse().unwrap();
-        assert!((200..1_000).contains(&waited), "{report:?}");
-        assert_eq!(report["again"], "false", "{report:?}");
-        let again: u64 = report["again_ms"].parse().unwrap();
-        assert!(again < 50, "{report:?}");
-    }
-
-    #[test]
-    fn the_feed_forwards_a_copy_after_the_audio_before_it() {
-        let call = Call::new("feed");
-        let directory = call.directory.clone();
-        let mut rolling = Rolling::start(directory.clone(), TranscriptionSelection::default());
-        let mut feed = rolling.feed().unwrap();
-        let flusher = rolling.flusher();
-        let asking = thread::spawn(move || flusher.transcribe_up_to_now(Duration::from_secs(30)));
-        // Half a second, less than a block: only a flush sends it.
-        thread::sleep(Duration::from_millis(100));
-        feed.offer(&packet(MeetingSource::System, 0, vec![0.0; RATE / 2]));
-        let entries = asking.join().unwrap().expect("answered");
-        assert!(entries.is_empty(), "silence has no words");
-        drop(feed);
-        let outcome = rolling.finish().unwrap();
-        let system = outcome.tracks[0].as_ref().unwrap();
-        assert_eq!(system.breaks, Vec::<i64>::new(), "no words, no cut");
     }
 
     #[test]
@@ -4280,7 +3289,7 @@ mod tests {
     fn imported_meetings_label_their_one_track_speaker() {
         let mut manifest = manifest();
         manifest.imported = true;
-        let markdown = render_markdown(
+        let markdown = super::super::markdown::render_document(
             &manifest,
             &[entry(MeetingSource::System, 1_000, 2_000, "Hi.")],
         );
@@ -4293,7 +3302,7 @@ mod tests {
 
     #[test]
     fn markdown_lists_metadata_and_labeled_turns() {
-        let markdown = render_markdown(
+        let markdown = super::super::markdown::render_document(
             &manifest(),
             &[
                 entry(MeetingSource::Microphone, 1_000, 2_000, "Hi."),
@@ -4316,7 +3325,7 @@ mod tests {
             title: "Q4 launch sync".into(),
             attendees: vec!["Ana Ruiz".into(), "Ben Ito".into()],
         });
-        let markdown = render_markdown(&manifest, &[]);
+        let markdown = super::super::markdown::render_document(&manifest, &[]);
         assert!(markdown.contains("- **App:** Zoom\n- **Attendees:** Ana Ruiz, Ben Ito\n"));
         assert!(!markdown.contains("**Calendar:**"));
     }

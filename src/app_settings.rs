@@ -16,9 +16,9 @@ use crate::dictation::vocabulary::{VocabularyEntry, serialize_saved};
 use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection};
 
 mod assistant_settings;
-mod browser_origins;
 #[cfg(hex_capture)]
 mod capture;
+mod chinese;
 mod dictation_processing;
 mod extra_shortcuts;
 mod files_settings;
@@ -35,11 +35,13 @@ mod screenshots;
 pub(crate) use persistence::LaunchLoad;
 pub(crate) use persistence::LaunchNote;
 mod shortcut_repair;
+mod slots;
+mod typing_speed;
 
 pub use assistant_settings::AssistantSettings;
-pub use browser_origins::{normalize_browser_origins, parse_browser_origins};
 #[cfg(hex_capture)]
 pub use capture::*;
+pub use chinese::{ChineseScript, chinese_script, cjk_spacing};
 pub use dictation_processing::{
     CleanupRunsOn, CleanupServerSettings, DictationMode, DictationPostProcessing,
     DictationProcessingSettings,
@@ -55,7 +57,17 @@ pub(crate) use microphone_key::{MicrophoneKey, MicrophoneKeyTap};
 pub use prompt_defaults::QuickPrompt;
 #[cfg_attr(not(target_os = "macos"), allow(unused_imports))]
 pub use screenshots::{
-    ScreenshotSettings, screenshot_hotkey, screenshot_record_hotkey, screenshot_settings,
+    ExportSize, MaxResolution, RECORD_MICROPHONE_DEFAULT, RECORD_MICROPHONE_NONE, RecordKind,
+    RecordingQuality, SCREENSHOT_FRAME_RATES, ScreenshotSettings, screenshot_hotkey,
+    screenshot_record_hotkey, screenshot_settings,
+};
+#[cfg(target_os = "macos")]
+pub use screenshots::{
+    pending_screenshot_choices, queue_screenshot_choice, settle_screenshot_choices,
+};
+pub use slots::{HotkeySlot, ShortcutRefusal, ShortcutValidationError, validate_shortcut};
+pub use typing_speed::{
+    DEFAULT_TYPING_WPM, MAX_TYPING_WPM, MIN_TYPING_WPM, clamp as clamp_typing_wpm,
 };
 
 const DEFAULT_RECORDING_DUCK_VOLUME: f32 = 0.2;
@@ -76,6 +88,9 @@ static MEETING_SUMMARIES: AtomicU8 = AtomicU8::new(MeetingSummaries::platform_de
 static MEETING_INDICATOR_ENABLED: AtomicBool =
     AtomicBool::new(meetings::DEFAULT_SHOW_RECORDING_INDICATOR);
 static MEETING_INDICATOR_CORNER: AtomicU8 = AtomicU8::new(MeetingIndicatorCorner::TopRight as u8);
+/// The display the recording capsule rests on (Labs › Indicator on any
+/// display): the OS's own name for it, `None` for the primary display.
+static MEETING_INDICATOR_DISPLAY: OnceLock<RwLock<Option<String>>> = OnceLock::new();
 /// [`MeetingRetention::encode`]d; [`RETENTION_UNSET`] until settings apply.
 static MEETING_RETENTION: AtomicU8 = AtomicU8::new(RETENTION_UNSET);
 /// [`MeetingRetention::encode`]d; [`RETENTION_UNSET`] until settings apply.
@@ -86,6 +101,7 @@ static MEETING_NOTES_FILE: AtomicBool = AtomicBool::new(false);
 const RETENTION_UNSET: u8 = u8::MAX;
 static MEETING_OUTPUT_FOLDER: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
 static MEETING_PROVIDERS: OnceLock<RwLock<Vec<MeetingProviderChoice>>> = OnceLock::new();
+static MEETING_DEFAULT_POLICY: AtomicU8 = AtomicU8::new(MeetingPolicy::Ask as u8);
 static CALENDAR_SETTINGS: OnceLock<RwLock<CalendarSettings>> = OnceLock::new();
 static MICROPHONE_POLICY: AtomicU8 = AtomicU8::new(0);
 static CUSTOM_TRANSFORMATIONS_SELECTED: AtomicBool = AtomicBool::new(false);
@@ -103,9 +119,6 @@ static CAPTURE_SETTINGS: OnceLock<RwLock<CaptureSettings>> = OnceLock::new();
 static SCRAWL_APP_RUNNING: AtomicBool = AtomicBool::new(false);
 #[cfg(hex_capture)]
 static CAPTURE_ON: AtomicBool = AtomicBool::new(false);
-/// [`CaptureSettings::capsule_flow`] for the capsule, without a lock.
-#[cfg(hex_capture)]
-static CAPSULE_FLOW: AtomicU8 = AtomicU8::new(0);
 
 #[derive(Default)]
 struct RuntimeTranscriptionSelection {
@@ -165,6 +178,11 @@ pub enum TranscriptionDevice {
     Cpu,
 }
 
+#[cfg(test)]
+impl TranscriptionDevice {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Gpu, Self::Cpu];
+}
+
 /// Where the recording HUD appears while dictating.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -174,6 +192,11 @@ pub enum IndicatorPosition {
     Top = 0,
     Bottom = 1,
     Hidden = 2,
+}
+
+#[cfg(test)]
+impl IndicatorPosition {
+    pub const ALL: [Self; 3] = [Self::Top, Self::Bottom, Self::Hidden];
 }
 
 /// Which release-service channel a direct install updates from
@@ -323,12 +346,21 @@ pub struct AppSettings {
     /// register or match.
     #[serde(default)]
     pub extra_dictation_hotkeys: Vec<ExtraDictationHotkey>,
+    /// Labs › Model switch shortcut: swaps the dictation selection with
+    /// this saved model and language, and back. Unset goes nowhere.
+    pub model_switch_other: Option<KeyboardModelChoice>,
+    /// Labs › Model switch shortcut: the shortcut that swaps the dictation
+    /// model. Unbound by default and ignored while its Labs toggle is off.
+    pub model_switch_hotkey: Option<HotkeyBinding>,
     /// Labs › Terminal paste shortcut: another shortcut that dictates like
     /// `dictation_hotkey` and always pastes with Ctrl+Shift+V (Windows,
     /// Linux). Unbound by default and ignored while its Labs toggle is off.
     pub terminal_paste_hotkey: Option<HotkeyBinding>,
     pub show_dock_icon: bool,
     pub transcription: TranscriptionSelection,
+    pub chinese_script: ChineseScript,
+    #[serde(default = "chinese::default_cjk_spacing")]
+    pub cjk_spacing: bool,
     /// Where the speech model runs (Linux and Windows).
     pub transcription_device: TranscriptionDevice,
     pub transcription_recents: Vec<TranscriptionSelection>,
@@ -343,6 +375,13 @@ pub struct AppSettings {
     )]
     pub retired_voice_action: Option<serde_json::Value>,
     pub history_retention: crate::history::HistoryRetention,
+    /// Words a minute the person types, which Dictation stats' time saved
+    /// compares against what they dictated; clamped to 10–200.
+    #[serde(
+        default = "typing_speed::default_wpm",
+        deserialize_with = "typing_speed::deserialize"
+    )]
+    pub typing_wpm: u32,
     pub meetings: MeetingSettings,
     #[cfg(hex_capture)]
     pub capture: CaptureSettings,
@@ -416,6 +455,7 @@ const MIGRATIONS: &[&str] = &[
     MEETING_RETENTION_DEFAULT_MIGRATION,
     MEETING_SUMMARIES_MIGRATION,
     MEETING_LABS_SETTINGS_MIGRATION,
+    labs::YEARLY_STATS_MERGE_MIGRATION,
 ];
 #[cfg(not(hex_capture))]
 const MIGRATIONS: &[&str] = &[
@@ -424,6 +464,7 @@ const MIGRATIONS: &[&str] = &[
     MEETING_RETENTION_DEFAULT_MIGRATION,
     MEETING_SUMMARIES_MIGRATION,
     MEETING_LABS_SETTINGS_MIGRATION,
+    labs::YEARLY_STATS_MERGE_MIGRATION,
 ];
 /// Scrawl's settings were read into `capture` once. Left out of
 /// `MIGRATIONS` so new settings import them too.
@@ -434,7 +475,7 @@ const SCRAWL_IMPORT_MIGRATION: &str = "scrawl-capture-settings";
 #[cfg(hex_capture)]
 const SCRAWL_ROUTING_IMPORT_MIGRATION: &str = "scrawl-routing-settings";
 /// Meeting retention first saved `forever` as its default; that default is
-/// now unchosen (24 hours for new meetings, older ones kept).
+/// now unchosen (7 days for new meetings, older ones kept).
 const MEETING_RETENTION_DEFAULT_MIGRATION: &str = "meeting-retention-default";
 /// Summarize with Apple Intelligence and Summarize with OpenCode became one
 /// choice, `meetings.summaries`.
@@ -479,16 +520,21 @@ impl Default for AppSettings {
             second_dictation_hotkey: None,
             vocabulary_add_hotkey: HotkeyBinding::vocabulary_add_default(),
             stop_hotkey: HotkeyBinding::stop_default(),
+            model_switch_other: None,
+            model_switch_hotkey: None,
             extra_dictation_hotkeys: Vec::new(),
             terminal_paste_hotkey: None,
             show_dock_icon: true,
             transcription: default_transcription(),
+            chinese_script: ChineseScript::default(),
+            cjk_spacing: chinese::default_cjk_spacing(),
             transcription_device: TranscriptionDevice::Auto,
             transcription_recents: Vec::new(),
             keyboard_model_switching: KeyboardModelSwitching::default(),
             dictation_processing: DictationProcessingSettings::default(),
             retired_voice_action: None,
             history_retention: crate::history::HistoryRetention::default(),
+            typing_wpm: DEFAULT_TYPING_WPM,
             meetings: MeetingSettings::default(),
             #[cfg(hex_capture)]
             capture: CaptureSettings::default(),
@@ -831,10 +877,7 @@ impl AppSettings {
             self.shortcut_mode == crate::dictation::ShortcutMode::Toggle,
             Ordering::Relaxed,
         );
-        MEETINGS_ENABLED.store(
-            self.meetings.available() && crate::labs::Feature::Meetings.shipped(),
-            Ordering::Release,
-        );
+        MEETINGS_ENABLED.store(self.meetings.available(), Ordering::Release);
         crate::labs::apply(&self.labs);
         screenshots::apply_screenshots(self);
         #[cfg(hex_capture)]
@@ -845,11 +888,6 @@ impl AppSettings {
                 .unwrap_or_else(|error| error.into_inner()) = self.capture.clone();
             CAPTURE_ON.store(self.capture_on(), Ordering::Release);
             crate::capture_host::record_own_windows(self.capture.show_overlays_in_recordings);
-            let flow = CapsuleFlow::ALL
-                .iter()
-                .position(|flow| *flow == self.capture.capsule_flow)
-                .unwrap_or_default();
-            CAPSULE_FLOW.store(flow as u8, Ordering::Release);
         }
         HEX_MICROPHONE_ENABLED.store(self.experimental.hex_microphone, Ordering::Release);
         crate::audio::hex_microphone::sync_from_settings(
@@ -867,6 +905,11 @@ impl AppSettings {
             self.meetings.recording_indicator_corner as u8,
             Ordering::Release,
         );
+        *MEETING_INDICATOR_DISPLAY
+            .get_or_init(Default::default)
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) =
+            self.meetings.recording_indicator_display.clone();
         MEETING_RETENTION.store(
             MeetingRetention::encode(self.meetings.retention),
             Ordering::Release,
@@ -890,6 +933,7 @@ impl AppSettings {
             .get_or_init(Default::default)
             .write()
             .unwrap_or_else(|error| error.into_inner()) = self.meetings.providers.clone();
+        MEETING_DEFAULT_POLICY.store(self.meetings.default_policy as u8, Ordering::Release);
         *CALENDAR_SETTINGS
             .get_or_init(Default::default)
             .write()
@@ -913,6 +957,7 @@ impl AppSettings {
             self.labs.voice_prompt,
         );
         crate::dictation::cleanup_server::set_saved(&self.dictation_processing.server);
+        chinese::apply_chinese_output(self.chinese_script, self.cjk_spacing);
         crate::dictation::vocabulary::apply(&self.vocabulary, self.vocabulary_boost);
     }
 
@@ -987,6 +1032,7 @@ impl AppSettings {
         }
         self.migrate_meeting_summaries();
         self.migrate_meeting_labs();
+        self.migrate_yearly_stats_lab();
         #[cfg(hex_capture)]
         if !self.has_migration(ANNOTATE_DEFAULT_MIGRATION) {
             self.capture.enabled = true;
@@ -1068,7 +1114,7 @@ impl AppSettings {
         }
         let model =
             crate::transcription::models::definition(TranscriptionModelId::ParakeetUnifiedEnglish);
-        if !installed(model) {
+        if !installed(&model) {
             return;
         }
         let selection = TranscriptionSelection {
@@ -1102,10 +1148,6 @@ impl AppSettings {
         RuntimeHotkeys {
             dictation: self.dictation_hotkey.runtime(),
             paste_last: self.paste_last_hotkey.as_ref().map(HotkeyBinding::runtime),
-            paste_meeting: self
-                .meetings
-                .available()
-                .then(|| HotkeyBinding::paste_meeting_default().runtime()),
             #[cfg(hex_capture)]
             capture: self.capture_on().then(|| self.capture.hotkey.runtime()),
             #[cfg(not(hex_capture))]
@@ -1126,6 +1168,9 @@ impl AppSettings {
                 .map(HotkeyBinding::runtime),
             vocabulary_add: self
                 .active_vocabulary_add_hotkey()
+                .map(HotkeyBinding::runtime),
+            model_switch: self
+                .active_model_switch_hotkey()
                 .map(HotkeyBinding::runtime),
             extra_dictation: std::array::from_fn(|index| {
                 self.active_extra_dictation_hotkey(index)
@@ -1179,6 +1224,20 @@ impl AppSettings {
             .filter(|binding| !self.hotkey_in_use(HotkeySlot::VocabularyAdd, binding))
     }
 
+    /// Labs › Model switch shortcut's binding while it takes effect: its
+    /// toggle on, a saved other model, bound with a key (every OS matches it
+    /// as a key press), and sharing no key with another active shortcut.
+    /// Otherwise nothing matches, suppresses, or registers it.
+    pub fn active_model_switch_hotkey(&self) -> Option<&HotkeyBinding> {
+        if !self.labs.model_switch_shortcut || self.model_switch_other.is_none() {
+            return None;
+        }
+        self.model_switch_hotkey
+            .as_ref()
+            .filter(|binding| binding.key.is_some())
+            .filter(|binding| !self.hotkey_in_use(HotkeySlot::ModelSwitch, binding))
+    }
+
     /// Labs › Transform typed text's binding while it takes effect: Linux,
     /// its toggle on, bound, and sharing no key with another active
     /// shortcut. Otherwise the listener registers nothing for it.
@@ -1213,7 +1272,7 @@ impl AppSettings {
         self.capture.enabled
     }
 
-    /// Labs › Annotate 15 s replay's shortcut while it takes effect: macOS 27+,
+    /// Labs › Annotate last 15 seconds shortcut while it takes effect: macOS 27+,
     /// Annotate and the Lab on, bound, and sharing no key with another active
     /// shortcut.
     #[cfg(hex_capture)]
@@ -1230,119 +1289,6 @@ impl AppSettings {
             .as_ref()
             .filter(|binding| !self.hotkey_in_use(HotkeySlot::CaptureReplay, binding))
     }
-
-    /// A shortcut saved as a bare left click swallowed every click, so its
-    /// owner couldn't change it in Settings. Such a shortcut goes back to its
-    /// default when settings load.
-    fn repair_bare_primary_clicks(&mut self) {
-        if self.dictation_hotkey.is_bare_primary_click() {
-            tracing::warn!("replaced a left-click dictation shortcut with the default");
-            self.dictation_hotkey = HotkeyBinding::default();
-        }
-        if self
-            .paste_last_hotkey
-            .as_ref()
-            .is_some_and(HotkeyBinding::is_bare_primary_click)
-        {
-            tracing::warn!("replaced a left-click paste-last shortcut with the default");
-            self.paste_last_hotkey = Some(HotkeyBinding::paste_last_default());
-        }
-        if self.cancel_hotkey.is_bare_primary_click() {
-            tracing::warn!("replaced a left-click cancel shortcut with the default");
-            self.cancel_hotkey = HotkeyBinding::cancel_default();
-        }
-        if self.stop_hotkey.is_bare_primary_click() {
-            tracing::warn!("replaced a left-click stop shortcut with the default");
-            self.stop_hotkey = HotkeyBinding::stop_default();
-        }
-        if self
-            .raw_dictation_hotkey
-            .as_ref()
-            .is_some_and(HotkeyBinding::is_bare_primary_click)
-        {
-            tracing::warn!("cleared a left-click raw dictation shortcut");
-            self.raw_dictation_hotkey = None;
-        }
-        if self
-            .typed_text_hotkey
-            .as_ref()
-            .is_some_and(HotkeyBinding::is_bare_primary_click)
-        {
-            tracing::warn!("cleared a left-click typed text shortcut");
-            self.typed_text_hotkey = None;
-        }
-        if self
-            .second_dictation_hotkey
-            .as_ref()
-            .is_some_and(HotkeyBinding::is_bare_primary_click)
-        {
-            tracing::warn!("cleared a left-click second dictation shortcut");
-            self.second_dictation_hotkey = None;
-        }
-        if self
-            .vocabulary_add_hotkey
-            .as_ref()
-            .is_some_and(HotkeyBinding::is_bare_primary_click)
-        {
-            tracing::warn!("cleared a left-click add-to-vocabulary shortcut");
-            self.vocabulary_add_hotkey = None;
-        }
-        if self
-            .terminal_paste_hotkey
-            .as_ref()
-            .is_some_and(HotkeyBinding::is_bare_primary_click)
-        {
-            tracing::warn!("cleared a left-click terminal paste shortcut");
-            self.terminal_paste_hotkey = None;
-        }
-        #[cfg(hex_capture)]
-        if self.capture.hotkey.is_bare_primary_click() {
-            tracing::warn!("replaced a left-click capture shortcut with the default");
-            self.capture.hotkey = HotkeyBinding::capture_default();
-        }
-        #[cfg(hex_capture)]
-        if self
-            .capture
-            .replay_hotkey
-            .as_ref()
-            .is_some_and(HotkeyBinding::is_bare_primary_click)
-        {
-            tracing::warn!("cleared a left-click capture replay shortcut");
-            self.capture.replay_hotkey = None;
-        }
-        self.screenshots.clear_left_click_record();
-    }
-}
-
-/// A shortcut Settings and `hex settings` record.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum HotkeySlot {
-    Dictation,
-    PasteLast,
-    RawDictation,
-    /// Labs › Transform typed text's shortcut (Linux).
-    TypedText,
-    #[cfg(hex_capture)]
-    Capture,
-    /// Labs › Annotate 15 s replay shortcut (macOS 27+).
-    #[cfg(hex_capture)]
-    CaptureReplay,
-    /// Labs › Second dictation shortcut.
-    SecondDictation,
-    /// Labs › Add to vocabulary from a selection (macOS).
-    VocabularyAdd,
-    /// Labs › More dictation shortcuts (macOS): row `index`'s binding.
-    ExtraDictation(usize),
-    /// Toggle mode's cancel shortcut.
-    Cancel,
-    /// Labs › Stop shortcut (macOS).
-    Stop,
-    /// Labs › Terminal paste shortcut (Windows, Linux).
-    TerminalPaste,
-    /// Labs › Screenshots (macOS).
-    Screenshot,
-    /// Labs › Screenshots' record shortcut (macOS, with Annotate).
-    ScreenshotRecord,
 }
 
 fn set_microphone_selection(device: Option<&str>) {
@@ -1498,6 +1444,21 @@ pub fn runtime_hotkeys() -> RuntimeHotkeys {
         hotkeys.capture_replay = None;
     }
     hotkeys
+}
+
+/// Paste Last's keycaps, from the settings last applied; none while it is
+/// unbound.
+#[cfg(all(target_os = "macos", hex_capture))]
+pub fn paste_last_keycaps() -> Vec<String> {
+    HOTKEYS
+        .get_or_init(Default::default)
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.paste_last_hotkey.as_ref())
+        .map(HotkeyBinding::keycaps)
+        .unwrap_or_default()
 }
 
 /// Tests install the shortcuts the listener matches, without a settings file.
@@ -1736,6 +1697,37 @@ mod tests {
             Some(MeetingRetention::Day)
         );
         assert!(AppSettings::default().has_migration(MEETING_LABS_SETTINGS_MIGRATION));
+    }
+
+    /// The retired Yearly stats lab is part of Dictation stats now: a saved
+    /// switch turns Dictation stats on once, and is never written back.
+    #[test]
+    fn retired_yearly_stats_becomes_dictation_stats_once() {
+        let migrated = |json: &str| {
+            let mut settings: AppSettings = serde_json::from_str(json).unwrap();
+            settings.apply_one_time_migrations_with(|_| true);
+            assert!(settings.has_migration(labs::YEARLY_STATS_MERGE_MIGRATION));
+            let written = serde_json::to_value(&settings).unwrap();
+            assert!(
+                written["labs"].get("yearly_stats").is_none(),
+                "the retired switch is never written"
+            );
+            assert!(settings.labs.yearly_stats.is_none());
+            settings.labs
+        };
+        assert!(migrated(r#"{"labs":{"yearly_stats":true}}"#).history_stats);
+        assert!(!migrated(r#"{"labs":{"yearly_stats":false}}"#).history_stats);
+        assert!(!migrated("{}").history_stats);
+
+        // A later choice sticks, even beside a stale retired switch.
+        let mut settings: AppSettings = serde_json::from_str(
+            r#"{"labs":{"history_stats":false,"yearly_stats":true},"migrations":["yearly-stats-merge"]}"#,
+        )
+        .unwrap();
+        settings.apply_one_time_migrations_with(|_| true);
+        assert!(!settings.labs.history_stats);
+        assert!(settings.labs.yearly_stats.is_none());
+        assert!(AppSettings::default().has_migration(labs::YEARLY_STATS_MERGE_MIGRATION));
     }
 
     #[test]
@@ -2001,11 +1993,11 @@ mod tests {
         settings.capture.replay_hotkey = Some(replay.clone());
         settings.screenshots.record_hotkey = Some(record.clone());
         if cfg!(target_os = "macos") {
-            // Annotate's checks count the saved record shortcut with
-            // Annotate and the Lab off, so neither can take it when it's
-            // turned on.
-            assert!(settings.hotkey_in_use(HotkeySlot::Capture, &record));
-            assert!(settings.hotkey_in_use(HotkeySlot::CaptureReplay, &record));
+            // With the Lab off, every Mac's saved record shortcut doesn't
+            // hold Annotate's keys; turning the Lab on clears one Annotate
+            // took.
+            assert!(!settings.hotkey_in_use(HotkeySlot::Capture, &record));
+            assert!(!settings.hotkey_in_use(HotkeySlot::CaptureReplay, &record));
             // The record check counts Annotate's saved shortcuts the same
             // way.
             assert!(settings.hotkey_in_use(HotkeySlot::ScreenshotRecord, &settings.capture.hotkey));
@@ -2015,11 +2007,11 @@ mod tests {
             assert!(!settings.hotkey_in_use(HotkeySlot::RawDictation, &record));
             settings.labs.screenshots = true;
             assert!(!settings.hotkey_in_use(HotkeySlot::RawDictation, &record));
+            // With the Lab on, Annotate's checks count it, Annotate on or off.
+            assert!(settings.hotkey_in_use(HotkeySlot::Capture, &record));
+            assert!(settings.hotkey_in_use(HotkeySlot::CaptureReplay, &record));
             settings.capture.enabled = true;
             assert!(settings.hotkey_in_use(HotkeySlot::RawDictation, &record));
-            // Annotate's check still counts the record key with the Lab off.
-            settings.labs.screenshots = false;
-            assert!(settings.hotkey_in_use(HotkeySlot::Capture, &record));
         } else {
             assert!(!settings.hotkey_in_use(HotkeySlot::Capture, &record));
             assert!(
@@ -2069,7 +2061,9 @@ mod tests {
 
         let (saved, loaded) = load(replay.clone(), Some(replay.clone()));
         if cfg!(target_os = "macos") {
-            assert!(saved.hotkey_in_use(HotkeySlot::CaptureReplay, &replay));
+            let mut lab = saved.clone();
+            lab.labs.screenshots = true;
+            assert!(lab.hotkey_in_use(HotkeySlot::CaptureReplay, &replay));
         }
         assert_eq!(loaded.screenshots.record_hotkey, None);
         assert!(!loaded.hotkey_in_use(HotkeySlot::CaptureReplay, &replay));
@@ -2839,6 +2833,27 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_typing_speed_loads_forty_and_a_saved_one_is_clamped() {
+        let missing: AppSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(missing.typing_wpm, crate::app_settings::DEFAULT_TYPING_WPM);
+
+        let slow: AppSettings = serde_json::from_str(r#"{"typing_wpm":5}"#).unwrap();
+        assert_eq!(slow.typing_wpm, crate::app_settings::MIN_TYPING_WPM);
+        let fast: AppSettings = serde_json::from_str(r#"{"typing_wpm":500}"#).unwrap();
+        assert_eq!(fast.typing_wpm, crate::app_settings::MAX_TYPING_WPM);
+        let saved: AppSettings = serde_json::from_str(r#"{"typing_wpm":65}"#).unwrap();
+        assert_eq!(saved.typing_wpm, 65);
+
+        let directory = TestSettingsDir::new("typing-wpm");
+        std::fs::write(&directory.path, br#"{"typing_wpm":900}"#).unwrap();
+        let loaded = AppSettings::load_from(&directory.path).unwrap();
+        assert_eq!(loaded.typing_wpm, crate::app_settings::MAX_TYPING_WPM);
+        let persisted: AppSettings =
+            serde_json::from_slice(&std::fs::read(&directory.path).unwrap()).unwrap();
+        assert_eq!(persisted.typing_wpm, crate::app_settings::MAX_TYPING_WPM);
+    }
+
+    #[test]
     fn an_unset_microphone_is_system_default_and_a_saved_one_is_kept() {
         let automatic: AppSettings = serde_json::from_str(r#"{"microphone":null}"#).unwrap();
         assert_eq!(automatic.microphone, None);
@@ -3343,20 +3358,7 @@ mod tests {
                 hotkeys.paste_last,
                 Some(HotkeyBinding::paste_last_default().runtime())
             );
-            #[cfg(debug_assertions)]
-            assert_eq!(
-                hotkeys.paste_meeting,
-                Some(HotkeyBinding::paste_meeting_default().runtime())
-            );
-            #[cfg(not(debug_assertions))]
-            assert_eq!(hotkeys.paste_meeting, None);
         }
-        let mut opted_in = AppSettings::default();
-        opted_in.meetings.enabled = true;
-        assert_eq!(
-            opted_in.runtime_hotkeys().paste_meeting,
-            Some(HotkeyBinding::paste_meeting_default().runtime())
-        );
     }
 
     /// Launched on Dvorak, then switched to U.S. (t1304): letter shortcuts,
@@ -3370,15 +3372,16 @@ mod tests {
             settings.map_or_else(RuntimeHotkeys::default, AppSettings::runtime_hotkeys)
         };
         test_layout::set([('v', 47)]);
-        let mut settings = AppSettings::default();
-        settings.meetings.enabled = true;
-        settings.raw_dictation_hotkey = Some(HotkeyBinding {
-            modifiers: HotkeyModifiers::option(),
-            key: Some(HotkeyKey {
-                code: 96,
-                label: "F5".into(),
+        let settings = AppSettings {
+            raw_dictation_hotkey: Some(HotkeyBinding {
+                modifiers: HotkeyModifiers::option(),
+                key: Some(HotkeyKey {
+                    code: 96,
+                    label: "F5".into(),
+                }),
             }),
-        });
+            ..AppSettings::default()
+        };
         let saved_on_dvorak = settings.paste_last_hotkey.clone().unwrap();
         assert_eq!(saved_on_dvorak.key.as_ref().unwrap().code, 47);
         let applied = RwLock::new(AppliedHotkeys {
@@ -3387,18 +3390,14 @@ mod tests {
         });
         let key = |applied: &RwLock<AppliedHotkeys>| {
             let runtime = applied.read().unwrap().runtime;
-            [
-                runtime.paste_last,
-                runtime.paste_meeting,
-                runtime.raw_dictation,
-            ]
-            .map(|hotkey| hotkey.and_then(|hotkey| hotkey.key_code))
+            [runtime.paste_last, runtime.raw_dictation]
+                .map(|hotkey| hotkey.and_then(|hotkey| hotkey.key_code))
         };
-        assert_eq!(key(&applied), [Some(47), Some(47), Some(96)]);
+        assert_eq!(key(&applied), [Some(47), Some(96)]);
 
         test_layout::set([('v', 9)]);
         AppliedHotkeys::resolve_again(&applied, resolve);
-        assert_eq!(key(&applied), [Some(9), Some(9), Some(96)]);
+        assert_eq!(key(&applied), [Some(9), Some(96)]);
 
         // A layout without the letter keeps the recorded key.
         test_layout::set([('x', 7)]);
@@ -3556,7 +3555,6 @@ mod tests {
         for binding in [
             HotkeyBinding::default(),
             HotkeyBinding::paste_last_default(),
-            HotkeyBinding::paste_meeting_default(),
         ] {
             let json = serde_json::to_value(&binding).unwrap();
             assert_eq!(

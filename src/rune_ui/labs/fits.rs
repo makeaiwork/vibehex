@@ -456,7 +456,26 @@ mod tests {
         press(&mut rt, &id, "fits-dismiss");
         let after = shown(&rt);
         assert!(!after.contains(&id), "{after:?}");
-        assert!(rt.find(&format!("lab-card-{id}")).is_some(), "below now");
+        // Below now: Hex 3.5's Discover shows a choice of labs, so the
+        // dismissed one is looked up the way a person would, by its title.
+        let title = Feature::ALL
+            .into_iter()
+            .find(|feature| feature.name() == id)
+            .unwrap()
+            .title();
+        rt.update(|ui, _| ui.lab_store.search = rune::TextEdit::new(title));
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(
+            rt.find(&format!("lab-card-{id}")).is_some()
+                || rt.find(&format!("lab-featured-{id}")).is_some(),
+            "below now"
+        );
+        rt.update(|ui, _| ui.lab_store.search = rune::TextEdit::new(""));
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
         let mut dismissed = Vec::new();
         rt.update(|ui, _| {
             dismissed = super::super::super::assistant::suggestions::dismissed(ui);

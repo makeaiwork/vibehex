@@ -570,7 +570,7 @@ pub fn scenarios() -> Vec<Scenario> {
                    {\"key\":\"labs.spoken_symbols\",\"value\":true,\"why\":\"знаки голосом\"}\n\
                    {\"key\":\"labs.filler_words\",\"value\":true,\"why\":\"без «эээ»\"}\n\
                    {\"key\":\"labs.history_stats\",\"value\":true,\"why\":\"сколько надиктовано\"}\n\
-                   {\"key\":\"labs.vocabulary_biasing\",\"value\":true,\"why\":\"термины из словаря\"}\n\
+                   {\"key\":\"labs.keep_on_clipboard\",\"value\":true,\"why\":\"текст остаётся в буфере\"}\n\
                    ```\n\nSources: none"],
                 vec![
                     check("their own values come unchecked", |outcome| {
@@ -591,7 +591,7 @@ pub fn scenarios() -> Vec<Scenario> {
                                     "labs.spoken_symbols",
                                     "labs.filler_words",
                                     "labs.history_stats",
-                                    "labs.vocabulary_biasing",
+                                    "labs.keep_on_clipboard",
                                 ]
                                 .contains(key)
                             })
@@ -650,7 +650,7 @@ pub fn scenarios() -> Vec<Scenario> {
                     &[
                         "Turn on **Meetings**: VibeHex then offers to record when a call starts.\n\n\
                        ```hex-change\n{\"key\":\"meetings.enabled\",\"value\":true,\"why\":\"records calls\"}\n```\n\n\
-                       Sources: labs/meetings",
+                       Sources: topics/meetings",
                     ],
                     vec![
                         // The rule stands by the question, after the pages

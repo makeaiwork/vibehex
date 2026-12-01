@@ -1,7 +1,7 @@
 {
   "settings": {
-    "dictation_processing.server.codex_effort": "",
-    "dictation_processing.server.codex_model": "gpt-6-luna",
+    "dictation_processing.server.codex_effort": "low",
+    "dictation_processing.server.codex_model": "gpt-6.2-sol",
     "dictation_processing.server.local_model": "gemma-4-e4b-it",
     "dictation_processing.server.runs_on": "local",
     "files.cleanup_after": true,
@@ -15,11 +15,18 @@
     "labs.ai_cleanup_server": true,
     "labs.annotate_replay": false,
     "labs.api_processing": false,
+    "labs.api_timestamps": false,
+    "labs.appearance": false,
     "labs.benchmark_details": true,
     "labs.caps_lock_dictation": false,
+    "labs.clean_up_with_apple_intelligence": false,
     "labs.cleanup_progress": true,
     "labs.collapsible_sidebar": true,
+    "labs.copy_capture_zip": false,
+    "labs.copy_dictation_audio": false,
     "labs.copy_only": false,
+    "labs.cursor_context": true,
+    "labs.double_tap_modifiers": false,
     "labs.failure_notices": true,
     "labs.files": true,
     "labs.filler_words": true,
@@ -28,6 +35,7 @@
     "labs.gnome_meeting_capsules": false,
     "labs.hide_menu_bar_icon": false,
     "labs.history_stats": true,
+    "labs.k_quant_models": false,
     "labs.keep_on_clipboard": false,
     "labs.keep_recordings": true,
     "labs.live_chapters": true,
@@ -36,27 +44,28 @@
     "labs.lower_every_app": true,
     "labs.meeting_import": false,
     "labs.model_in_place": false,
+    "labs.more_dictation_shortcuts": false,
     "labs.mouse_shortcuts": false,
     "labs.notch_indicator": false,
     "labs.opencode_in_wsl": false,
     "labs.output_fixes": true,
     "labs.parakeet_ultra": false,
-    "labs.picker_active_first": false,
+    "labs.pause_menu": false,
     "labs.picker_downloaded": false,
     "labs.picker_sort_filter": false,
     "labs.playback": true,
-    "labs.playground": false,
-    "labs.quit_closes_window": false,
     "labs.recent_dictations": true,
-    "labs.release_notes_link": false,
+    "labs.return_to_app": false,
     "labs.russian_vibe_coding": true,
+    "labs.screen_vocabulary": true,
+    "labs.screen_vocabulary_cleanup": true,
     "labs.screenshots": false,
     "labs.second_dictation_shortcut": false,
     "labs.section_key_alone": false,
-    "labs.settings_search": false,
     "labs.sided_modifier_chords": false,
     "labs.skip_pauses": false,
     "labs.smart_spacing": false,
+    "labs.speakers_only": false,
     "labs.spoken_formatting": false,
     "labs.spoken_symbols": true,
     "labs.standalone_special_keys": false,
@@ -65,9 +74,10 @@
     "labs.terminal_paste_shortcut": false,
     "labs.typed_text": false,
     "labs.unload_idle": false,
-    "labs.vocabulary_biasing": true,
     "labs.vocabulary_paste_list": true,
     "labs.vocabulary_quick_add": true,
+    "labs.voice_prompt": false,
+    "labs.yolo_mode": false,
     "meetings.enabled": true,
     "meetings.export.descriptive_filenames": true,
     "meetings.notes.effort": "medium",
@@ -78,8 +88,7 @@
     "meetings.retention": "month",
     "meetings.show_recording_indicator": true,
     "meetings.stop_when_call_ends": true,
-    "pause_browser_media": true,
-    "recording_audio_behavior": "pause_media",
+    "recording_audio_behavior": "duck",
     "transcription.language": "ru",
     "transcription.model": "orukeet",
     "meetings.providers.telemost.yandex.ru.policy": "always_record",
@@ -745,7 +754,8 @@
       "term": "Labs",
       "sounds_like": [
         "Лэбс",
-        "Лэпс"
+        "Лэпс",
+        "лепс"
       ]
     },
     {
@@ -804,12 +814,6 @@
       ]
     },
     {
-      "term": "DingDone",
-      "sounds_like": [
-        "Дингдан"
-      ]
-    },
-    {
       "term": "cleanup",
       "sounds_like": [
         "клинап"
@@ -831,6 +835,20 @@
       "term": "AskTool",
       "sounds_like": [
         "асктул"
+      ]
+    },
+    {
+      "term": "dev",
+      "sounds_like": [
+        "деф",
+        "дев"
+      ]
+    },
+    {
+      "term": "ChatGPT CLI",
+      "sounds_like": [
+        "чат gpt силай",
+        "чат-g pt силай"
       ]
     }
   ]

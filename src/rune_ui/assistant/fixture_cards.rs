@@ -211,7 +211,7 @@ pub(in super::super) fn cards_held(ui: &mut Ui) {
         turn(
             question,
             "**Meetings** records calls, AI cleanup runs on **Codex** with your ChatGPT plan, and **Files** transcribes recordings you drop in.",
-            &["labs/meetings", "topics/codex"],
+            &["topics/meetings", "topics/codex"],
             1,
         ),
         vec![
@@ -334,7 +334,7 @@ pub(in super::super) fn applied(ui: &mut Ui) {
         turn(
             question,
             "Да. Это делает раздел **Meetings**, сейчас он выключен в Labs. Нужны два шага:\n\n1. Включить Meetings в Labs.\n2. Для Zoom поставить **Always record** вместо Ask.\n\nЗаписи и заметки остаются на этом Mac. При первой записи macOS один раз спросит разрешение на запись системного звука.",
-            &["labs/meetings", "topics/meetings"],
+            &["topics/meetings", "labs/live-chapters"],
             1,
         ),
         vec![

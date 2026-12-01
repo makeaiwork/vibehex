@@ -25,7 +25,7 @@ or copy one section.
 **Leave it off when.** Short calls, or you don't want a model reading the
 transcript during the call.
 
-**Needs.** Labs › Meetings (beta) on, and a model that writes meeting notes:
+**Needs.** Meetings on (its pane's Turn on Meetings), and a model that writes meeting notes:
 Apple Intelligence (Mac), OpenCode with Meetings › Settings › After a meeting ›
 Summaries set to OpenCode, or the writer chosen in Meetings › Settings › Notes
 › Written by. Without one, no chapters appear. The row shows on Windows and
@@ -42,4 +42,4 @@ has a Copy section action in the Meetings pane.
 topic"; «Как разбить расшифровку встречи на главы»; «Темы встречи по ходу
 записи».
 
-<!-- sources: docs/features/meetings.md:1258-1342; docs/features/labs.md:1254-1259; src/meeting/generator.rs:166-207, 392-443; src/meeting.rs:542, 672-680; src/rune_ui/labs.rs:226-232 -->
+<!-- sources: src/rune_ui/meetings/setup.rs (Turn on Meetings); docs/features/meetings.md:1258-1342; docs/features/labs.md:1254-1259; src/meeting/generator.rs:166-207, 392-443; src/meeting.rs:542, 672-680; src/rune_ui/labs.rs:226-232 -->

@@ -219,7 +219,8 @@ fn panes() -> Vec<(Pane, &'static str)> {
         (Pane::Assistant, "Assistant"),
     ];
     #[cfg(hex_capture)]
-    panes.extend([(Pane::Annotate, "Annotate"), (Pane::Captures, "Captures")]);
+    // Captures is one of Annotate's tabs now: a place named in it opens Annotate.
+    panes.extend([(Pane::Annotate, "Annotate"), (Pane::Annotate, "Captures")]);
     panes
 }
 
@@ -356,7 +357,7 @@ fn probe(ui: &Ui) -> Option<usize> {
     let mut layer = Vec::new();
     let p = Paint::new(false, 1.0);
     lighting(&titles, || {
-        super::super::sidebar::body(ui, p, true, &mut layer)
+        super::super::sidebar::body(ui, p, true, None, &mut layer)
     })
     .1
 }

@@ -21,14 +21,14 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use super::transcript::{RollingLine, RollingView};
+use super::turn::{TurnOptions, coalesce_with_options};
 use super::{
-    Chapter, MeetingManifest, MeetingSource, MeetingStatus, TranscriptEntry, chapter_entries,
-    coalesce_transcript, display_title, format_duration, notes_markdown, recovered_status,
-    section_markdown, transcript_markdown,
+    Chapter, Labels, MeetingManifest, MeetingSource, MeetingStatus, TranscriptEntry,
+    chapter_entries, coalesce_transcript, display_title, format_duration, notes_markdown,
+    recovered_status, section_markdown, transcript_markdown,
 };
 use crate::dictation::vocabulary::VocabularyEntry;
 
-const TURN_GAP_MS: u64 = 3_000;
 const PASSAGE_WORDS: usize = 60;
 const SNIPPET_TOKENS: usize = 36;
 const CONTEXT_CHARS: usize = 120;
@@ -125,6 +125,7 @@ impl Meeting {
                 .map_or_else(|| self.duration_ms(now_ms), |next| next.start_ms)
                 .max(chapters[index].start_ms),
             entries: chapter_entries(&self.entries, chapters, index),
+            labels: self.manifest.labels(),
         })
     }
 
@@ -145,9 +146,10 @@ impl Meeting {
     }
 
     fn participants(&self) -> String {
+        let people = self.manifest.labels().everyone().collect::<Vec<_>>();
         match self.manifest.app.as_deref() {
-            Some(app) => format!("You, Them ({app})"),
-            None => "You, Them".into(),
+            Some(app) if !self.manifest.imported => format!("{} ({app})", people.join(", ")),
+            _ => people.join(", "),
         }
     }
 
@@ -168,6 +170,7 @@ pub struct ChapterView<'a> {
     pub chapter: &'a Chapter,
     pub end_ms: u64,
     pub entries: Vec<TranscriptEntry>,
+    pub labels: Labels<'a>,
 }
 
 impl ChapterView<'_> {
@@ -181,7 +184,7 @@ impl ChapterView<'_> {
 
     /// `## title`, its one line, and its turns, for copying one section.
     pub fn markdown(&self) -> String {
-        section_markdown(self.chapter, &self.entries)
+        section_markdown(self.chapter, &self.entries, self.labels)
     }
 }
 
@@ -196,9 +199,10 @@ fn status_name(status: MeetingStatus) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(PartialEq)]
 enum PassageKind {
-    Speech(MeetingSource),
+    /// Speech, with what its speaker is called.
+    Speech(String),
     Notes,
 }
 
@@ -235,9 +239,9 @@ impl Passage {
         }
     }
 
-    fn speaker(&self) -> &'static str {
-        match self.kind {
-            PassageKind::Speech(source) => source.label(),
+    fn speaker(&self) -> &str {
+        match &self.kind {
+            PassageKind::Speech(label) => label,
             PassageKind::Notes => "Notes",
         }
     }
@@ -339,14 +343,14 @@ impl Library {
         // A meeting past its retention is gone even before expiry moves it.
         let retention = crate::app_settings::meeting_retention();
         let now_ms = crate::desktop::events::now_ms();
+        let can_recover = super::recovery::can_recover();
         meetings.retain(|meeting| {
+            let directory = self.root.join(&meeting.id);
             super::retention::readable(
                 &meeting.manifest,
                 meeting.status,
-                self.root
-                    .join(&meeting.id)
-                    .join(super::FINAL_PENDING_FILE)
-                    .exists(),
+                directory.join(super::FINAL_PENDING_FILE).exists()
+                    || (can_recover && super::recovery::awaiting(&directory)),
                 retention,
                 now_ms,
             )
@@ -583,7 +587,7 @@ with get_transcript or search_transcripts for details, decisions, and action ite
         let transcript = if entries.is_empty() && range.is_bounded() {
             "No transcript entries in this range.".into()
         } else {
-            transcript_markdown(&entries)
+            transcript_markdown(&meeting.manifest, &entries)
         };
         let _ = write!(output, "\n## Transcript\n\n{transcript}\n");
         Ok(output)
@@ -820,38 +824,23 @@ fn file_name(path: &Path) -> String {
 }
 
 fn passages(manifest: &MeetingManifest, entries: &[TranscriptEntry]) -> Vec<Passage> {
-    // Each group's first entry is last: the entries it joins run to the next's.
-    let mut groups: Vec<(MeetingSource, u64, u64, usize, String, usize)> = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
-        let text = entry.text.trim();
-        let words = text.split_whitespace().count();
-        if let Some((source, _, end, count, joined, _)) = groups.last_mut()
-            && *source == entry.source
-            && entry.start_ms.saturating_sub(*end) <= TURN_GAP_MS
-            && *count + words <= PASSAGE_WORDS
-        {
-            joined.push(' ');
-            joined.push_str(text);
-            *end = (*end).max(entry.end_ms);
-            *count += words;
-        } else {
-            groups.push((
-                entry.source,
-                entry.start_ms,
-                entry.end_ms,
-                words,
-                text.into(),
-                index,
-            ));
-        }
-    }
-    let ends: Vec<usize> = groups.iter().skip(1).map(|group| group.5).collect();
-    let mut passages = groups
+    let speech =
+        |turn: &TranscriptEntry| PassageKind::Speech(manifest.labels().of(turn).to_string());
+    let coalesced = coalesce_with_options(
+        entries.iter().cloned(),
+        TurnOptions {
+            max_words: Some(PASSAGE_WORDS),
+            max_chars: None,
+        },
+    );
+    let mut passages = coalesced
+        .turns
         .into_iter()
-        .zip(ends.into_iter().chain([entries.len()]))
-        .map(|((source, start, _, _, text, first), end)| Passage {
-            entries: first..end,
-            ..Passage::new(PassageKind::Speech(source), start, text)
+        // VibeHex: each passage keeps the transcript entries it joins.
+        .zip(coalesced.entries)
+        .map(|(turn, joined)| Passage {
+            entries: joined,
+            ..Passage::new(speech(&turn), turn.start_ms, turn.text)
         })
         .collect::<Vec<_>>();
     if let Some(notes) = &manifest.notes {
@@ -1961,33 +1950,15 @@ fn render_transcript(meeting: &Meeting, window: TranscriptWindow, now_ms: u64) -
         return output;
     }
 
-    let mut turns: Vec<TranscriptEntry> = Vec::new();
-    let mut used = 0;
-    let mut next = None;
-    for (cursor, entry) in &selected {
-        let cost = entry.text.len() + 1;
-        if !turns.is_empty() && used + cost > window.max_chars {
-            next = Some(*cursor);
-            break;
-        }
-        match turns.last_mut() {
-            Some(turn)
-                if turn.source == entry.source
-                    && entry.start_ms.saturating_sub(turn.end_ms) <= TURN_GAP_MS =>
-            {
-                turn.text.push(' ');
-                turn.text.push_str(entry.text.trim());
-                turn.end_ms = turn.end_ms.max(entry.end_ms);
-                used += cost;
-            }
-            _ => {
-                let mut turn = (*entry).clone();
-                turn.text = turn.text.trim().into();
-                used += cost + 26;
-                turns.push(turn);
-            }
-        }
-    }
+    let coalesced = coalesce_with_options(
+        selected.iter().map(|(_, entry)| (*entry).clone()),
+        TurnOptions {
+            max_words: None,
+            max_chars: Some(window.max_chars),
+        },
+    );
+    let turns = coalesced.turns;
+    let next = coalesced.stopped_at.map(|index| selected[index].0);
     let shown_end = turns.last().map_or(0, |turn| turn.end_ms);
     let _ = writeln!(
         output,
@@ -1995,7 +1966,7 @@ fn render_transcript(meeting: &Meeting, window: TranscriptWindow, now_ms: u64) -
         format_duration(turns.first().map_or(0, |turn| turn.start_ms)),
         format_duration(shown_end),
         match window.speaker {
-            Some(source) => format!(" ({} only)", source.label()),
+            Some(source) => format!(" ({} only)", meeting.manifest.labels().track(source)),
             None => String::new(),
         }
     );
@@ -2005,7 +1976,7 @@ fn render_transcript(meeting: &Meeting, window: TranscriptWindow, now_ms: u64) -
             "[{} · {}] {}: {}",
             format_duration(turn.start_ms),
             clock_seconds(meeting.start_ms() + turn.start_ms),
-            turn.source.label(),
+            meeting.manifest.labels().of(turn),
             turn.text
         );
     }
@@ -2036,21 +2007,7 @@ unsafe extern "C" {
     fn mktime(tm: *mut libc::tm) -> libc::time_t;
 }
 
-fn local_tm(milliseconds: u64) -> libc::tm {
-    let seconds = (milliseconds / 1_000) as libc::time_t;
-    // SAFETY: `localtime_r` and `localtime_s` write only into the provided
-    // zeroed `tm`.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    #[cfg(unix)]
-    unsafe {
-        libc::localtime_r(&seconds, &mut tm)
-    };
-    #[cfg(windows)]
-    unsafe {
-        libc::localtime_s(&mut tm, &seconds)
-    };
-    tm
-}
+use super::transcript::local_time::local_tm;
 
 /// Local time with its UTC offset, such as `2026-10-15T14:58:31-07:00`.
 pub fn iso_local(milliseconds: u64) -> String {

@@ -65,6 +65,10 @@ const NEVER: &[&str] = &[
     "files.quick_prompts",
     "files.last_folder",
     "labs.sidebar_collapsed",
+    // A saved opt-in that left Labs in Hex 3.5: no switch in the window.
+    "labs.app_model_switching",
+    // Set by dragging the recording indicator to another display.
+    "meetings.recording_indicator_display",
 ];
 
 /// Keys the model may change though `hex settings` sets them another way.
@@ -254,7 +258,7 @@ impl<'a> Lines<'a> {
 
     /// The line of a key the registry lists, with its `kind` and `choices`.
     fn known(&self, key: &str, kind: &str, choices: &[&str]) -> Option<String> {
-        if never(key) || settings::unavailable(key).is_some() {
+        if never(key) || settings::unavailable_to_cards(key).is_some() {
             return None;
         }
         let place = names::place(key, self.settings)?;
@@ -692,7 +696,7 @@ mod tests {
             ));
             for change in changes {
                 let key = change["key"].as_str().unwrap();
-                if settings::unavailable(key).is_some() {
+                if settings::unavailable_to_cards(key).is_some() {
                     continue;
                 }
                 assert!(shown(key, &large), "{key} isn't in the large catalog");
@@ -832,8 +836,8 @@ mod tests {
                 .ends_with(" | none")
         );
         // Quick add is a Labs feature of some systems only.
-        if settings::unavailable("labs.vocabulary_quick_add").is_none()
-            && settings::unavailable("vocabulary_add_hotkey").is_none()
+        if settings::unavailable_to_cards("labs.vocabulary_quick_add").is_none()
+            && settings::unavailable_to_cards("vocabulary_add_hotkey").is_none()
         {
             assert!(
                 line(&every, "labs.vocabulary_quick_add")

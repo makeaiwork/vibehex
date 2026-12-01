@@ -340,12 +340,12 @@ Opened from a place link                         // rune_ui::assistant::places
   list, in one line: how many terms it holds, how many of them the speech
   model in use takes while it transcribes (`models::vocabulary_terms_read`,
   the count behind the sheet's "This model reads the first N of M terms";
-  for a Parakeet-family model only with Labs › Vocabulary biasing on), and
+  vocabulary biasing is a normal feature since Hex 3.5, no Labs switch), and
   whether Clean up with AI is on in the Global mode: on, cleanup reads the
   whole list with its sounds-like spellings (`processor::vocabulary_lines`
   has no cap), so no term is lost; off, the line says how many terms are
   used nowhere. `Vocabulary: 97 terms; while transcribing, Orukeet is
-  biased toward only the first 64 (Labs › Vocabulary biasing is on); AI
+  biased toward only the first 64; AI
   cleanup is on and reads all 97 …`. Told only "the first 64", a model
   answered that the other terms don't work.
 - One formatter writes them (`facts::text::told`): the `<state>` block, a
@@ -941,7 +941,7 @@ the gate, saying who proposes (`Origin`: an answer, a plan, the preset).
   2026-11-12; the Hex 3.4.0 merge moved the retired meeting labs' values to
   `meetings.export.descriptive_filenames` and `meetings.stop_when_call_ends`
   and dropped the other retired `labs.*` keys: now 86 settings keys, 10
-  shortcut keys, the prompt, 90 terms; the 23 labs Hex 3.4.0 added are not
+  shortcut keys, the prompt, 91 terms; the 23 labs Hex 3.4.0 added are not
   in it until the next export). It is an
   allow-list over the `hex settings` registry: every Labs switch, the
   speech model and language, dictation cleanup (on/off, `runs_on`, local
@@ -949,7 +949,8 @@ the gate, saying who proposes (`Origin`: an answer, a plan, the preset).
   toggles, Files' engines, efforts and toggles, `meetings.retention`, the
   Global prompt, Vocabulary with spellings, and the shortcuts. The
   Vocabulary leaves without the terms that are the owner's alone
-  (`PRIVATE_TERMS`: Monki, his own app; any case): 90 terms. They are
+  (`PRIVATE_TERMS`: Monki and DingDone, his own apps; any case, spaces,
+  hyphens and underscores ignored): 91 terms. They are
   also the list Labs › Russian vibe coding adds (`dictation::presets`
   reads this file), so the two can't differ, and the export writes them
   once more as text to paste (`docs/vocabulary/vibe-coding-ru.txt`). The
@@ -1131,11 +1132,10 @@ connected and while a model answers in another conversation.
   accent label), stacked when too narrow for both (`fresh::rows::pair`).
   "Now" is a number the app counted only with the recordings consent.
 - A setting the feature needs is set in its row, never "then go to
-  General" (owner rule): YOLO mode's "longer than [2 s ▾]" is a companion
-  like Unload model when idle's (`changes::companion::PAIRS`, the rule
-  `labs.yolo_mode_seconds` needs `labs.yolo_mode`; the choices read as
-  its Labs card's, "1 s" to "10 s"); its "Only in" app list is never in a
-  card. More dictation shortcuts (macOS) shows one line as the shortcuts
+  General" (owner rule): a companion such as Unload model when idle's
+  minutes is set in the same row (`changes::companion::PAIRS`). YOLO mode
+  has no length setting since Hex 3.5 (every dictation is sent); its "Only
+  in" app list is never in a card. More dictation shortcuts (macOS) shows one line as the shortcuts
   card draws a row: the keyboard glyph, "Extra shortcut 1", "Click the
   field and press the keys", and General's recorder, "Not set" until
   pressed (`fresh::shortcut`). It records through the shortcuts card's
@@ -1687,6 +1687,35 @@ path, from the route to the parsed turn.
 - A check that fails on a real engine is fixed where it is ours (a prompt
   rule, a gate, the routing) and never by weakening it; a check that was
   wrong is changed with the reason written beside it.
+
+## Code map
+
+`assistant` holds Assistant's guide (`docs/guide` in the binary), search,
+prompt, conversations store, and its own answer thread; the pane is
+`rune_ui::assistant`. What reaches a model is the question, the
+conversation so far, and guide text; `assistant::intent` reads from words
+alone whether a question is about recordings, and only
+`assistant::recordings`, through `recordings::Allowed` (the person's yes,
+`assistant.read_recordings`), reads meetings, Files texts, and History and
+adds the passages found (a test holds the rest of both folders to that).
+`assistant::releases` carries VibeHex's release notes (`docs/releases/
+<X.Y.Z-vibe.N>.md`, `next.md`) and the versions this install ran, for
+"what's new"; `scripts/publish-vibehex.sh notes` turns `next.md` into a
+release's notes.
+`assistant::agent` is agent mode, on remote engines only (Codex,
+OpenRouter, your own server, OpenCode; `assistant.agent` and
+`HEX_ASSISTANT_AGENT=0|1` say which): the model asks what to read in a
+`hex-read` block (`protocol`), the app runs read-only tools (`tools`,
+`table`) and asks again with the results, within `Limits`. `agent::net`
+is the one place that decides, before each request, whether it may search
+the web: never once the turn or its conversation holds anything of the
+person's own, and never for a question the app itself reads as about
+their own (`agent::own`). A tool reads recordings only through `recordings::read`
+with `&Allowed`; no tool changes anything (changes stay cards). What a
+turn read is its `Turn::trace` (`agent::trace`), worded for the pane by
+`agent::words`. Built-in models, setup stages, the preset and Requests
+answer in one request, as the router (`intent::route`) has it. The guide
+tells people about it in `docs/guide/topics/assistant-steps.md`.
 
 ## Surfaces, scenes, and tests
 

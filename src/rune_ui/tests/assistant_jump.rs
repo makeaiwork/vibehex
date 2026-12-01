@@ -117,8 +117,9 @@ fn a_citation_of_notes_opens_them_with_nothing_current() {
     assert!(rt.find("turn0").is_none(), "the transcript stays shut");
 }
 
-/// The bar between places stays under the header while the transcript
-/// scrolls deep into a long passage, not scrolled away with it.
+/// The bar between places stays under the detail's bar (Hex's utility bar,
+/// which took the old header's place) while the transcript scrolls deep
+/// into a long passage, not scrolled away with it.
 #[test]
 fn the_bar_between_places_stays_in_view_while_the_transcript_scrolls() {
     let mut state = Ui::with(AppSettings::default(), Service::Fixture(Vec::new()));
@@ -127,7 +128,7 @@ fn the_bar_between_places_stays_in_view_while_the_transcript_scrolls() {
     settle(&mut rt);
     let panel = element(&rt, "panel").rect;
     let bar = element(&rt, "cited-bar").rect;
-    let header = element(&rt, "detail-header").rect;
+    let header = element(&rt, "detail-bar").rect;
     assert!(
         bar[1] >= header[1] + header[3] && bar[1] + bar[3] <= panel[1] + panel[3],
         "the bar {bar:?} shows under the header {header:?}"

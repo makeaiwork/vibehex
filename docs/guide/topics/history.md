@@ -1,7 +1,7 @@
 ---
 topic: history
 title: History
-keys: [history_retention, paste_last_hotkey, labs.keep_recordings, labs.history_multi_select, labs.copy_dictation_audio]
+keys: [history_retention, paste_last_hotkey, labs.keep_recordings, labs.copy_dictation_audio]
 os: every OS
 ---
 
@@ -11,7 +11,7 @@ History is the list of your recent dictations: what was pasted, what the speech 
 
 ## See what it keeps
 
-Open **History** in the sidebar. Each row shows the text, its kind (Dictation; Raw for Dictate without processing; Printed for `hex dictation stop --print`, which is never pasted), the app and the time. Select one to see the full text, the **Raw transcript** (if cleanup changed it), and its facts: **Application**, **Processing** (the cleanup profile and how long it took), **Speech model** (the model that heard it, with the language chosen for that run) and **Latency**. **Copy** puts the text on the clipboard; **Delete…** asks once, then removes the entry. **Labs › Select multiple dictations** lets you Shift-click, Cmd-click (Ctrl on Windows and Linux) or drag to copy or delete several at once.
+Open **History** in the sidebar. Each row shows the text, its kind (Dictation; Raw for Dictate without processing; Printed for `hex dictation stop --print`, which is never pasted), the app and the time. Select one to see the full text, the **Raw transcript** (if cleanup changed it), and its facts: **Application**, **Processing** (the cleanup profile and how long it took), **Speech model** (the model that heard it, with the language chosen for that run) and **Latency**. **Copy** puts the text on the clipboard; **Delete…** asks once, then removes the entry. To handle several at once, Shift-click selects a range, Cmd-click (Ctrl on Windows and Linux) adds or removes one, and dragging across rows selects them all; the card then says how many and offers **Copy** (oldest first, a blank line between) and **Delete…** (asks once).
 
 On a Mac, a dictation that read something for itself (Labs › Enhanced screen vocabulary, Labs › Enhanced cursor context) keeps it too: press **What VibeHex read** at the end of the entry to see the **Names from the window** (the ones AI cleanup was given are marked) and the **Text near the cursor** (before, selected, after, secrets cut out), with a line saying what AI cleanup was given and whether it was asked again without the text. When a lab was on but found nothing, it says so: "No names could be read from this window." or "This app gave no text near the cursor." (some apps, such as Sublime Text, show VibeHex nothing). It stays on this computer and goes with the entry.
 
@@ -37,6 +37,6 @@ Replace keeps the text it swapped out. The entry then lists up to 5 **Earlier ve
 
 Open the retention menu and choose **Clear all history…**. The menu then gives way to a red **Clear all history** button and **Cancel**; press the button to confirm. This also deletes the kept audio.
 
-**Asked as.** "Where can I see my old dictations?"; "I lost what I dictated"; «Где посмотреть прошлые диктовки?»; «Текст надиктовал, но он не вставился. Как его вернуть?»; «Как заново расшифровать запись другой моделью?»; «Как очистить историю?»; "What did it read for this dictation?"; «Что VibeHex прочитал для этой диктовки?»
+**Asked as.** "Where can I see my old dictations?"; "I lost what I dictated"; «Где посмотреть прошлые диктовки?»; «Текст надиктовал, но он не вставился. Как его вернуть?»; «Как заново расшифровать запись другой моделью?»; «Как очистить историю?»; "Copy several dictations at once"; «Удалить сразу несколько записей из истории»; "What did it read for this dictation?"; «Что VibeHex прочитал для этой диктовки?»
 
-<!-- sources: upstream docs/features/README.md:908-924; upstream docs/features/labs.md:2084-2110 (Play); docs/features/README.md:660-692; docs/features/labs.md:790-834; docs/features/transcript-cli.md:42-50; src/history.rs:29-35, 49-100, 160-175, 540-552; src/history/versions.rs:1-15; src/history/read.rs; src/rune_ui/history/read.rs; src/history/recordings.rs:24; src/rune_ui/history.rs:316-331, 515-565, 702-800, 880-930, 1140-1215; src/rune_ui/general.rs:830-845; src/rune_ui/general/search.rs:62-80; src/app_settings/hotkeys.rs:683-700; src/desktop/tray_menu.rs:160; src/control/settings.rs:340-344 -->
+<!-- sources: src/rune_ui/history/selection.rs:1-30 (several selected, Copy, Delete…); src/labs/cli.rs:217-220 (history-multi-select graduated); upstream docs/features/README.md:908-924; upstream docs/features/labs.md:2084-2110 (Play); docs/features/README.md:660-692; docs/features/labs.md:790-834; docs/features/transcript-cli.md:42-50; src/history.rs:29-35, 49-100, 160-175, 540-552; src/history/versions.rs:1-15; src/history/read.rs; src/rune_ui/history/read.rs; src/history/recordings.rs:24; src/rune_ui/history.rs:316-331, 515-565, 702-800, 880-930, 1140-1215; src/rune_ui/general.rs:830-845; src/rune_ui/general/search.rs:62-80; src/app_settings/hotkeys.rs:683-700; src/desktop/tray_menu.rs:160; src/control/settings.rs:340-344 -->

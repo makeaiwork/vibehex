@@ -71,6 +71,9 @@ pub(crate) enum Request {
         language: String,
     },
     CancelModel,
+    /// Labs › Model switch shortcut, or `hex model switch`: swap the
+    /// dictation model with the saved other one, installed only.
+    SwapModel,
     /// The window saved `settings.json`; adopt it.
     ReloadSettings,
     /// The tray's Enable / Disable Hex.
@@ -97,6 +100,9 @@ pub(crate) enum ShortcutTarget {
     /// Labs › Second dictation shortcut: another key that dictates exactly
     /// like the dictation shortcut.
     SecondDictation,
+    /// Labs › Model switch shortcut: swaps the dictation model with the
+    /// saved other one.
+    ModelSwitch,
     /// Toggle mode's cancel shortcut.
     Cancel,
 }
@@ -168,6 +174,10 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 pub fn open(event_path: PathBuf, shutdown: &'static AtomicBool, start_hidden: bool) -> Result<()> {
+    // Rune ends a quitting app with `_exit` unless it is told an app has work
+    // after the loop. Hex does: the teardown below stops a meeting recording
+    // and joins its workers.
+    rune::orderly_exit();
     if let Err(error) = crate::windows::login_item::follow_current_version() {
         tracing::warn!(%error, "could not point Launch at login at this version of Hex");
     }
@@ -210,8 +220,9 @@ pub fn open(event_path: PathBuf, shutdown: &'static AtomicBool, start_hidden: bo
     };
     let hud = crate::rune_hud::install(&mut app);
     crate::rune_ui::live_text::install(&mut app, crate::rune_hud::live_text_place);
-    // The capture capsule, picker, and ink.
-    let _capture_overlays =
+    // The capture capsule, picker, and ink; the runtime thread keeps them to
+    // follow Show in screen recordings.
+    let capture_overlays =
         crate::rune_ui::capture_capsule::feed::CaptureOverlays::install(&mut app);
     let meetings = crate::meeting::runtime::Meetings::install(&mut app, shutdown)
         .inspect_err(|error| tracing::error!(%error, "meetings could not start"))
@@ -279,6 +290,7 @@ pub fn open(event_path: PathBuf, shutdown: &'static AtomicBool, start_hidden: bo
                 &runtime_shared,
                 shutdown,
                 hud,
+                capture_overlays,
                 runtime_tray.as_deref(),
                 dictations,
                 processing,
@@ -304,6 +316,12 @@ pub fn open(event_path: PathBuf, shutdown: &'static AtomicBool, start_hidden: bo
     // targets, which would skip the stop below; take the error, stop
     // everything, then report it.
     let result = app.try_run();
+    // The teardown below runs after the loop, with no deadline of its own;
+    // bound it like Linux's stop so a worker that never stops cannot hold the
+    // process open. Quitting is marked first, so a recording cannot start
+    // behind the teardown and one in flight keeps its longer bound.
+    crate::desktop::process_exit::begin_quitting();
+    crate::desktop::process_exit::arm_windows_deadline(if result.is_ok() { 0 } else { 1 });
     if result.is_ok() {
         // A frame reached the screen, or Hex quit cleanly: this launch's GPU
         // works. A failed start is neither, and keeps the marker so the next
@@ -311,12 +329,12 @@ pub fn open(event_path: PathBuf, shutdown: &'static AtomicBool, start_hidden: bo
         crate::windows::gpu_fallback::disarm();
     }
     shutdown.store(true, Ordering::Relaxed);
-    drop(requests);
-    let _ = runtime.join();
-    // A recording stops, keeping its audio for the next launch.
+    // A recording finalises its audio first; the runtime can take longer.
     if let Some(meetings) = meetings {
         meetings.join();
     }
+    drop(requests);
+    let _ = runtime.join();
     drop(local_api);
     drop(tray);
     if let Err(error) = &result {
@@ -359,6 +377,7 @@ fn run_runtime(
     shared: &Shared,
     shutdown: &AtomicBool,
     indicator: crate::rune_hud::HudSender,
+    mut capture_overlays: crate::rune_ui::capture_capsule::feed::CaptureOverlays,
     tray: Option<&rune::Tray>,
     dictations: crate::dictation::service::DictationQueue,
     processing: crate::dictation::modes::ProcessingState,
@@ -392,6 +411,9 @@ fn run_runtime(
             break;
         }
         host.refresh();
+        // Rune makes each overlay window per show from the options it kept at
+        // install, so follow the setting here, as macOS's pump does.
+        capture_overlays.follow_recordings();
         let published = Arc::new(host.publish());
         let changed = {
             let mut current = lock(&shared.published);
@@ -419,7 +441,8 @@ fn run_runtime(
         let dictation_audio = if tray.is_some() && crate::labs::copy_dictation_audio() {
             Some(
                 host.history()
-                    .and_then(|history| history.newest_recording(crate::history::now_ms()))
+                    .as_ref()
+                    .and_then(crate::history::recordings::newest_copyable)
                     .is_some(),
             )
         } else {
@@ -586,6 +609,10 @@ impl crate::control::host::Host for WindowsControl {
             model: selection.model,
             language: selection.language,
         })
+    }
+
+    fn model_switch(&self) -> std::result::Result<(), ControlError> {
+        self.send(Request::SwapModel)
     }
 
     fn cancel_model(&self) {
@@ -929,18 +956,12 @@ fn create_tray(window: rune::AppHandle<Ui>) -> Result<rune::Tray> {
                 }
             }
             Some(TrayCommand::CopyLastDictationAudio) => {
-                if !(crate::labs::copy_dictation_audio() && crate::labs::keep_recordings()) {
+                if !crate::labs::copy_dictation_audio() {
                     return;
                 }
-                let copied = runtime()
-                    .and_then(|runtime| runtime.history())
-                    .and_then(|history| history.newest_recording(crate::history::now_ms()))
-                    .ok_or_else(|| eyre!("no dictation with kept audio is in History"))
-                    .and_then(|path| {
-                        crate::history::recordings::copy_to_clipboard(&path)
-                            .map_err(|error| eyre!("{error:#}"))
-                    });
-                if let Err(error) = copied {
+                if let Err(error) = crate::history::recordings::copy_newest(
+                    runtime().and_then(|runtime| runtime.history()).as_ref(),
+                ) {
                     tracing::warn!(%error, "could not copy the last dictation's audio");
                 }
             }

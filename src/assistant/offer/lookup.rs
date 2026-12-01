@@ -5,11 +5,9 @@
 //! only when the question asks for a change.
 
 /// Switches that change only what the window shows of what is there.
-const VIEWS: [&str; 6] = [
+const VIEWS: [&str; 4] = [
     "labs.picker_downloaded",
     "labs.picker_sort_filter",
-    "labs.picker_active_first",
-    "labs.settings_search",
     "labs.history_stats",
     "labs.benchmark_details",
 ];

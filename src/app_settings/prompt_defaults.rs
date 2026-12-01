@@ -41,7 +41,7 @@ pub fn prompt_language(selection: &TranscriptionSelection) -> (&'static str, Bas
     let chosen = selection.language.as_str();
     let spoken = if !chosen.is_empty() && chosen != AUTO_LANGUAGE {
         Some(chosen)
-    } else if let [only] = model.languages
+    } else if let [only] = &*model.languages
         && *only != "*"
     {
         Some(*only)

@@ -5,6 +5,7 @@
 
 use crate::app_settings::AppSettings;
 use crate::assistant::changes::parts;
+use crate::dictation::vocabulary::VocabularyBoost;
 use crate::transcription::models::{self, VocabularyUse};
 use serde_json::Value;
 
@@ -12,7 +13,8 @@ use serde_json::Value;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reads {
     /// A Parakeet-family model is biased toward the first `read` terms,
-    /// and only while Labs › Vocabulary biasing is `on`.
+    /// and only while the vocabulary boost is `on` (not Off; Labs ›
+    /// Vocabulary biasing graduated in Hex 3.5).
     Bias { read: usize, on: bool },
     /// Whisper and Qwen read the first `read` terms as a hint.
     Prompt { read: usize },
@@ -51,7 +53,7 @@ impl Vocabulary {
             speech: match model.vocabulary_use() {
                 VocabularyUse::Bias => Reads::Bias {
                     read,
-                    on: settings.labs.vocabulary_biasing,
+                    on: settings.vocabulary_boost != VocabularyBoost::Off,
                 },
                 VocabularyUse::Prompt => Reads::Prompt { read },
                 VocabularyUse::None => Reads::None,

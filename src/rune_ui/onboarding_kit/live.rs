@@ -67,8 +67,12 @@ pub(crate) struct Live {
     /// macOS asks for Microphone and Accessibility; Windows only shows the
     /// Microphone row while its privacy switch is off.
     pub(crate) accessibility_row: bool,
-    /// macOS 27 calls Accessibility "Device Control and Data Access".
+    /// macOS 27 calls Accessibility "Device Control and Data Access", and
+    /// 27.3 calls it "System & App Protection Override".
     pub(crate) accessibility_renamed: bool,
+    /// Whether System Settings takes a tile dragged into the Accessibility
+    /// list; macOS 27.3 adds Hex with + instead.
+    pub(crate) accessibility_drag_supported: bool,
     /// The shortcut listener failed after setup and Hex won't relaunch by
     /// itself again: Reopen Hex.
     pub(crate) reopen: bool,
@@ -113,6 +117,26 @@ pub(crate) enum ModelStep {
     Chosen,
 }
 
+// VibeHex: the fork's model step keeps its three states (nothing downloads
+// before Download); these answer upstream's questions of it.
+impl ModelStep {
+    /// Whether this step holds the story on the download page.
+    pub(crate) fn holds(self) -> bool {
+        self == Self::Choosing
+    }
+
+    /// Whether the model list replaces the download card on the first page.
+    pub(crate) fn shows_list(self) -> bool {
+        self != Self::None
+    }
+
+    /// Whether the person decided on the list (Back returns to it on later
+    /// pages).
+    pub(crate) fn is_chosen(self) -> bool {
+        self == Self::Chosen
+    }
+}
+
 impl Live {
     /// macOS keeps showing the mic in use: Hex holds it open between
     /// dictations unless "Turn off the mic when not dictating" is on. A
@@ -123,7 +147,7 @@ impl Live {
 
     /// The story waits on the model step until the person decides.
     pub(crate) fn holds(&self) -> bool {
-        self.model_step == ModelStep::Choosing
+        self.model_step.holds()
     }
 }
 
@@ -294,6 +318,7 @@ pub(in crate::rune_ui) fn open(ui: &mut Ui) {
         restart: false,
         accessibility_row: ui.platform.caps.permissions,
         accessibility_renamed: ui.platform.accessibility_renamed,
+        accessibility_drag_supported: ui.platform.accessibility_drag_supported,
         reopen: false,
         assistant: Pane::Assistant.shown(ui),
         relaunch_failed: false,
@@ -350,7 +375,7 @@ pub(in crate::rune_ui) enum Page {
 /// The page the first run shows, for the window tests (Linux only).
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::rune_ui) fn page(ui: &Ui) -> Option<Page> {
-    Some(match ui.first_run.as_ref()?.step {
+    Some(match ui.first_run.as_ref()?.step() {
         Step::Pick | Step::Started => Page::Download,
         Step::Parked | Step::YourTurn | Step::Hearing | Step::Heard | Step::Done => Page::Demo,
         Step::Microphone | Step::Accessibility => Page::Permissions,
@@ -368,7 +393,7 @@ pub(in crate::rune_ui) fn fixture(ui: &mut Ui, page: Page) {
     if let Some(s) = ui.first_run.as_mut() {
         // From the start, as a new install plays it, whatever the tour's step.
         s.now = FIXTURE_START;
-        s.step = Step::Pick;
+        s.reset_to_pick();
         s.begin_live(FIXTURE_START);
     }
     fixture_resume(ui, page);
@@ -383,12 +408,12 @@ pub(in crate::rune_ui) fn fixture_resume(ui: &mut Ui, page: Page) {
         return;
     };
     let reached = |s: &Onboard| match page {
-        Page::Download => matches!(s.step, Step::Pick | Step::Started),
-        Page::Demo => s.step == Step::Heard,
-        Page::Permissions => matches!(s.step, Step::Microphone | Step::Accessibility),
-        Page::Waiting => s.step == Step::Waiting,
-        Page::Try => s.step == Step::Try,
-        Page::Ready => s.step == Step::Ready,
+        Page::Download => matches!(s.step(), Step::Pick | Step::Started),
+        Page::Demo => s.step() == Step::Heard,
+        Page::Permissions => matches!(s.step(), Step::Microphone | Step::Accessibility),
+        Page::Waiting => s.step() == Step::Waiting,
+        Page::Try => s.step() == Step::Try,
+        Page::Ready => s.step() == Step::Ready,
     };
     if page == Page::Ready {
         s.jump_to_ready();
@@ -474,11 +499,26 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     let (preparing, downloaded_bytes) = ui.view.as_ref().map_or((false, 0), |view| {
         let t = &view.transcription;
         (
-            started && model.is_some_and(|m| t.preparing == Some(m.id)),
+            started && model.as_ref().is_some_and(|m| t.preparing == Some(m.id)),
             t.downloaded_bytes,
         )
     });
-    let failure = super::super::model_import::download_failure(ui);
+    // A chosen file's failure names itself first; then a pick the window
+    // refused, while the tour still reports that pick and nothing else is
+    // being prepared (an import the person chose replaces it); then the
+    // service's (upstream #2756).
+    let preparing_any = ui
+        .view
+        .as_ref()
+        .is_some_and(|view| view.transcription.preparing.is_some());
+    let picked_failed =
+        !preparing_any && ui.tour.as_ref().is_some_and(|tour| tour.flow.pick_failed());
+    let failure = super::super::model_import::import_failure(ui)
+        .or_else(|| match picked_failed {
+            true => super::super::model_import::pick_failure(ui),
+            false => None,
+        })
+        .or_else(|| super::super::model_import::download_failure(ui));
     let using_file = super::super::model_import::using_file(ui);
     // The disk and macOS checks run a few times a second, not every frame.
     let checked = ui
@@ -491,11 +531,12 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     let (checked, here) = match checked {
         Some(checked) => (checked, None),
         None => {
-            let installed = ui.picker.selected_installed(&ui.settings);
+            // Ready means checked, not only on disk (upstream #2440).
+            let ready = ui.picker.selected_ready(&ui.settings);
             (
                 Checked {
                     at: now,
-                    status: ui.platform.setup_status(installed),
+                    status: ui.platform.setup_status(ready),
                 },
                 view.as_ref().map(|view| choice::here(ui, &view.choice)),
             )
@@ -525,6 +566,7 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     let asks_permissions = ui.platform.caps.permissions;
     let login = super::login::of(&ui.platform);
     let accessibility_renamed = ui.platform.accessibility_renamed;
+    let accessibility_drag_supported = ui.platform.accessibility_drag_supported;
     let relaunch_failed = ui.platform.relaunch_failed;
     let paste = ui.platform.paste;
     let live_window = !ui.is_fixture();
@@ -551,18 +593,14 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
 
     // Permissions, as the tour's setup rows show them.
     if let Some(view) = &view {
-        for row in &view.rows {
-            match row.item {
-                SetupItem::Microphone => live.microphone = row.status,
-                SetupItem::Accessibility => live.accessibility = row.status,
-                _ => {}
-            }
-        }
+        live.microphone = view.microphone;
+        live.accessibility = view.accessibility;
         live.restart = view.restart;
         if view.practice == Practice::TooShort && live.practice != Practice::TooShort {
             s.taps = s.taps.saturating_add(1);
         }
         live.accessibility_renamed = accessibility_renamed;
+        live.accessibility_drag_supported = accessibility_drag_supported;
         live.relaunch_failed = relaunch_failed;
         live.reopen = view.reopen;
         live.practice = view.practice;
@@ -593,9 +631,12 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     }
 
     // The download the person started; until they start one there is none
-    // to fail or stall.
-    live.failed =
-        started && !ready && !preparing && (tour_model == ItemStatus::Failed || failure.is_some());
+    // to fail or stall. A refused pick fills the page even when its own
+    // reason is gone, so Try again never vanishes.
+    live.failed = started
+        && !ready
+        && !preparing
+        && (tour_model == ItemStatus::Failed || failure.is_some() || picked_failed);
     live.progress = (preparing && !ready).then_some(match live.progress {
         Some((bytes, since)) if bytes == downloaded_bytes => (bytes, since),
         _ => (downloaded_bytes, now),
@@ -611,7 +652,7 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     s.toggle = toggle;
     live.release_microphone = release_microphone;
     if let Some(download) = s.download.as_mut() {
-        if let Some(total) = model.and_then(|m| m.download_bytes()) {
+        if let Some(total) = model.as_ref().and_then(|model| model.download_bytes()) {
             download.total = total;
         }
         if ready {
@@ -627,7 +668,7 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     // Hex's state arrives between frames, so the first run keeps polling;
     // a fixture shows one moment and stays still.
     advance_to(s, now, tx);
-    let ready = s.step == Step::Ready;
+    let ready = s.step() == Step::Ready;
     if live_window {
         tx.wake_after(FRAME);
     }
@@ -664,7 +705,7 @@ pub(in crate::rune_ui) fn overlay(ui: &Ui, p: Paint, reduced: bool, layer: &mut 
             .absolute(0.0, 0.0)
             .on_press(|_: &mut Ui| {}),
     );
-    if matches!(s.step, Step::Pick | Step::Started) {
+    if matches!(s.step(), Step::Pick | Step::Started) {
         choice::language_menu(p, s, layer);
     }
     // "All models…" opens the picker above the model step.
@@ -699,7 +740,7 @@ pub(in crate::rune_ui) fn skip(ui: &mut Ui) {
     if ui
         .first_run
         .as_ref()
-        .is_some_and(|s| s.step == Step::Waiting)
+        .is_some_and(|s| s.step() == Step::Waiting)
     {
         return finish(ui);
     }
@@ -719,7 +760,8 @@ pub(in crate::rune_ui) fn continue_without_model(ui: &mut Ui) {
     };
     let offered = s.live.as_ref().is_some_and(|live| {
         live.model_blocked()
-            || (live.model_step != ModelStep::None && matches!(s.step, Step::Pick | Step::Started))
+            || (live.model_step != ModelStep::None
+                && matches!(s.step(), Step::Pick | Step::Started))
     });
     if !offered {
         return;
@@ -759,7 +801,7 @@ fn finish_without_model(ui: &mut Ui) {
 /// Whether finishing now counts setup as finished: the permissions ready
 /// and the model here or on its way.
 pub(in crate::rune_ui) fn completes(ui: &Ui) -> bool {
-    let installed = ui.picker.selected_installed(&ui.settings);
+    let installed = ui.picker.selected_ready(&ui.settings);
     let on_its_way = ui.tour.as_ref().is_some_and(|tour| {
         tour.flow.choice().started().is_some() && tour.flow.view().model != ItemStatus::Failed
     });
@@ -856,6 +898,8 @@ pub(super) fn use_file(ui: &mut Ui) {
 }
 
 /// "Try again" where the download failed: the person's pick starts again.
+/// A refused pick's reason goes with it, so the next failure is the one this
+/// attempt earned.
 pub(super) fn retry_download(ui: &mut Ui) {
     let Some(live) = ui.first_run.as_mut().and_then(|s| s.live.as_mut()) else {
         return;
@@ -863,6 +907,9 @@ pub(super) fn retry_download(ui: &mut Ui) {
     live.failed = false;
     live.stalled = false;
     live.progress = None;
+    // A retry starts a fresh attempt: an old import's error must not name it.
+    ui.picker.import.error = None;
+    ui.found.error = None;
     onboarding::input(ui, Input::Grant(SetupItem::Model));
 }
 
@@ -885,8 +932,17 @@ pub(super) fn paste_later(ui: &mut Ui) {
     }
 }
 
-/// "Restart Hex" once macOS applies a grant only after a restart.
+/// "Restart Hex" once macOS applies a grant only after a restart. On macOS
+/// 27.3 this spends the one restart offered for the keystroke grant, so a row
+/// that stays untrusted afterward takes the reset flow instead.
 pub(super) fn restart_hex(ui: &mut Ui) {
+    if ui
+        .tour
+        .as_ref()
+        .is_some_and(|tour| tour.flow.restarts_for_post_event())
+    {
+        crate::desktop::onboarding::record_post_event_restart();
+    }
     onboarding::input(ui, Input::Restart);
 }
 
@@ -974,5 +1030,15 @@ mod tests {
         clock.frame_drawn(slow);
         assert!((clock.story - (frame.as_secs_f64() + MAX_STEP)).abs() < 1e-9);
         assert!(between <= clock.story);
+    }
+
+    #[test]
+    fn model_step_holds_only_while_choosing() {
+        let step = ModelStep::None;
+        assert!(!step.holds() && !step.shows_list() && !step.is_chosen());
+        let step = ModelStep::Choosing;
+        assert!(step.holds() && step.shows_list() && !step.is_chosen());
+        let step = ModelStep::Chosen;
+        assert!(!step.holds() && step.shows_list() && step.is_chosen());
     }
 }

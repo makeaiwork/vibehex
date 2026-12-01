@@ -50,29 +50,32 @@ impl Tour {
 
     /// The tour from Welcome, as on a new install: Run setup again.
     pub(super) fn replay(settings: &AppSettings, platform: &PlatformState) -> Tour {
-        let installed = super::picker::Picker::default().selected_installed(settings);
+        // VibeHex: the model step opens on the saved model, and a run that
+        // starts without one lets the person choose. Ready means checked
+        // (upstream's `selected_ready`).
+        let ready = super::picker::Picker::default().selected_ready(settings);
         Tour::new(
             Flow::new(
                 Step::Welcome,
-                platform.setup_status(installed),
+                platform.setup_status(ready),
                 platform.caps.permissions,
                 platform.caps.practice_dictation,
             )
             .preselect(&settings.transcription),
-            !installed,
+            !ready,
         )
     }
 
     /// The tour when this run still needs it.
     pub(super) fn start(settings: &AppSettings, platform: &PlatformState) -> Option<Tour> {
-        let installed = super::picker::Picker::default().selected_installed(settings);
-        let status = platform.setup_status(installed);
+        let ready = super::picker::Picker::default().selected_ready(settings);
+        let status = platform.setup_status(ready);
         let completed = crate::desktop::onboarding::completion_recorded();
         let resume = crate::desktop::onboarding::take_resume();
         let saved = (!completed)
             .then(crate::desktop::onboarding::saved_step)
             .flatten();
-        if installed && !cfg!(test) {
+        if ready && !cfg!(test) {
             model_choice::forget();
         }
         (resume.is_some() || (!completed && (!status.ready() || saved.is_some()))).then(|| {
@@ -86,13 +89,13 @@ impl Tour {
             // What the person decided before this launch: their download
             // goes on, and a run without a model stays without one. With a
             // model installed there is nothing left to resume.
-            let remembered = (!installed).then(model_choice::remembered).flatten();
+            let remembered = (!ready).then(model_choice::remembered).flatten();
             Tour::new(
                 match remembered {
                     Some(remembered) => flow.resume(remembered),
                     None => flow,
                 },
-                !installed,
+                !ready,
             )
         })
     }
@@ -100,25 +103,24 @@ impl Tour {
 
 /// The model General and the tour wait for while none is installed: the one
 /// the service prepares, whichever the person asked for, else the saved one.
-pub(super) fn awaited_model(ui: &Ui) -> Option<&'static ModelDefinition> {
+pub(super) fn awaited_model(ui: &Ui) -> Option<crate::transcription::models::ModelRef> {
     let selected = crate::transcription::models::validate(&ui.settings.transcription).ok();
     let preparing = ui
         .view
         .as_ref()
         .and_then(|view| view.transcription.preparing)
-        .filter(|_| !ui.picker.selected_installed(&ui.settings))
+        .filter(|_| !ui.picker.selected_ready(&ui.settings))
         .map(crate::transcription::models::definition);
     preparing.or(selected)
 }
 
 pub(super) fn progress(ui: &Ui) -> (bool, ModelProgress) {
-    let installed = ui.picker.selected_installed(&ui.settings);
+    let ready = ui.picker.selected_ready(&ui.settings);
     let transcription = ui.view.as_ref().map(|view| &view.transcription);
-    let downloading = awaited_model(ui).and_then(|model| downloading(ui, model));
+    let downloading = awaited_model(ui).and_then(|model| downloading(ui, &model));
     (
-        installed,
+        ready,
         ModelProgress {
-            installed,
             downloading,
             failed: downloading.is_none() && transcription.is_some_and(|t| t.error.is_some()),
         },
@@ -161,26 +163,30 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
     if ui.tour.is_some() {
         super::found::scan_for_setup(ui);
     }
-    let (installed, mut model) = progress(ui);
-    let installed = reached(ui, installed);
-    model.installed = installed;
+    let (ready, mut model) = progress(ui);
+    let ready = reached(ui, ready);
     // The pick's own download, whichever model is saved.
     if let Some(asked) = ui.tour.as_ref().and_then(|tour| tour.asked) {
-        model.downloading = downloading(ui, crate::transcription::models::definition(asked));
+        model.downloading = downloading(ui, &crate::transcription::models::definition(asked));
         model.failed &= model.downloading.is_none();
     }
     // A found file that failed its check failed the pick.
     model.failed |= ui.found.error.is_some() && !ui.found.adopting();
-    let status = ui.platform.setup_status(installed);
+    let status = ui.platform.setup_status(ready);
     let accessibility_stale = ui
         .platform
         .stale(crate::desktop::onboarding::PermissionKind::Accessibility);
+    let accessibility_split = ui.platform.accessibility_split;
+    let accessibility_restart_done = ui.platform.accessibility_restart_done;
     let live = ui.live();
     let Some(tour) = &mut ui.tour else {
         return false;
     };
     let before = tour.flow.view();
     let step = before.step;
+    tour.flow.set_post_event_split(accessibility_split);
+    tour.flow
+        .set_post_event_restart_done(accessibility_restart_done);
     let mut effect = tour.flow.on(Input::Status(status, model));
     tour.flow.set_accessibility_stale(accessibility_stale);
     if tour
@@ -193,7 +199,7 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         }
     }
     // The model the person asked for is here: nothing is left to resume.
-    if live && installed && tour.flow.choice().started().is_some() {
+    if live && ready && tour.flow.choice().started().is_some() {
         model_choice::forget();
     }
     let practicing = tour.flow.step() == Step::TryIt;
@@ -293,7 +299,14 @@ fn start_model(ui: &mut Ui) {
 /// Asks the service for `selection`, the person's choice, and remembers it
 /// so a launch that interrupts the download goes on with it.
 pub(super) fn prepare(ui: &mut Ui, selection: TranscriptionSelection) {
-    if crate::transcription::models::validate(&selection).is_err() {
+    // A model this build can't run (a found file whose Labs switch is off,
+    // an import that is gone) must say so, with Try again: left alone, the
+    // tour waits on a download that never starts (upstream #2756).
+    if let Err(error) = crate::transcription::models::validate(&selection) {
+        ui.found.error = Some(format!("{error:#}"));
+        if let Some(tour) = &mut ui.tour {
+            tour.flow.model_failed();
+        }
         return;
     }
     if ui.live() {
@@ -547,14 +560,16 @@ pub(super) fn mac_fixture(ui: &mut Ui, state: MacStep) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::onboarding::ItemStatus;
 
     #[test]
     fn mac_stale_fixture_marks_accessibility_stale_and_dispatches_reset() {
         let mut ui = crate::rune_ui::mac_fixture();
         mac_fixture(&mut ui, MacStep::SetupStale);
-        let rows = ui.tour.as_ref().unwrap().flow.view().rows;
-        assert!(rows.iter().any(|row| row.item == SetupItem::Accessibility
-            && row.status == crate::desktop::onboarding::ItemStatus::Stale));
+        assert_eq!(
+            ui.tour.as_ref().unwrap().flow.view().accessibility,
+            ItemStatus::Stale
+        );
         input(&mut ui, Input::Grant(SetupItem::Accessibility));
         assert!(
             !ui.platform

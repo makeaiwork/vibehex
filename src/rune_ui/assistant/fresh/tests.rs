@@ -161,10 +161,10 @@ fn add_moves_a_feature_into_the_list() {
     assert!(rt.find("more0/add").is_none(), "with nothing to add");
 }
 
-/// Apply saves each checked switch with what its row sets: YOLO mode with
-/// the seconds picked in its row, More dictation shortcuts with the key
-/// recorded there (a Mac's), checked against General's rules first. Undo
-/// puts it all back.
+/// Apply saves each checked switch with what its row sets: YOLO mode (no
+/// seconds since Hex 3.5: every dictation is sent), More dictation
+/// shortcuts with the key recorded there (a Mac's), checked against
+/// General's rules first. Undo puts it all back.
 #[test]
 fn apply_saves_the_switch_and_what_its_row_sets() {
     let mut ui = super::super::super::scenes::mac_fixture();
@@ -173,15 +173,10 @@ fn apply_saves_the_switch_and_what_its_row_sets() {
     let before = ui.settings.clone();
     let row = |key: &str| card.items.iter().position(|item| item.key == key).unwrap();
     let yolo = row("labs.yolo_mode");
-    let three = card.items[yolo]
-        .companion
-        .as_ref()
-        .expect("YOLO mode's seconds in its row")
-        .options
-        .iter()
-        .position(|option| *option == serde_json::json!("3"))
-        .unwrap();
-    act::pick_companion(&mut ui, at, yolo, false, three);
+    assert!(
+        card.items[yolo].companion.is_none(),
+        "YOLO mode has no seconds"
+    );
     #[cfg(target_os = "macos")]
     let key = {
         use super::super::super::ShortcutTarget;
@@ -220,7 +215,6 @@ fn apply_saves_the_switch_and_what_its_row_sets() {
         applied.decision
     );
     assert!(ui.settings.labs.yolo_mode);
-    assert_eq!(ui.settings.labs.yolo_mode_seconds, 3);
     #[cfg(target_os = "macos")]
     {
         assert!(ui.settings.labs.more_dictation_shortcuts);
@@ -234,10 +228,6 @@ fn apply_saves_the_switch_and_what_its_row_sets() {
     act::undo(&mut ui, at);
     assert_eq!(act::card(&ui, at).unwrap().decision, Decision::Undone);
     assert!(!ui.settings.labs.yolo_mode);
-    assert_eq!(
-        ui.settings.labs.yolo_mode_seconds,
-        before.labs.yolo_mode_seconds
-    );
     assert!(!ui.settings.labs.more_dictation_shortcuts);
     assert_eq!(
         ui.settings.extra_dictation_hotkeys,

@@ -25,8 +25,10 @@ pub(super) fn group(ui: &Ui, p: Paint) -> Option<El> {
 
 /// An available update, as a secondary button with a dot.
 fn control(ui: &Ui, p: Paint) -> Option<El> {
+    let offer = crate::updater::offer(&ui.view.as_ref()?.update_status)?;
+    let action = offer.action;
     // An available update is a state, not the screen's main action.
-    action(ui).map(|(label, action)| {
+    Some(
         row()
             .key("sidebar-update-control")
             .gap(8.0)
@@ -36,29 +38,17 @@ fn control(ui: &Ui, p: Paint) -> Option<El> {
             .child(controls::button(
                 p,
                 "sidebar-update",
-                &label,
+                &offer.label,
                 controls::ButtonKind::Secondary,
                 move |ui: &mut Ui, _| ui.send(Request::Desktop(action.clone())),
-            ))
-    })
+            )),
+    )
 }
 
-/// The update there is to take, and its button's words.
+/// The update there is to take, and its button's words (About's button
+/// too): upstream's one offer for every surface.
 pub(super) fn action(ui: &Ui) -> Option<(String, DesktopAction)> {
-    match ui.view.as_ref().map(|view| &view.update_status) {
-        Some(DesktopUpdateStatus::ReadyToRestart) => Some((
-            tr("Restart to update").to_owned(),
-            DesktopAction::RestartIntoUpdate,
-        )),
-        Some(DesktopUpdateStatus::Available) => {
-            Some((tr("Download update").to_owned(), DesktopAction::OpenUpdate))
-        }
-        Some(DesktopUpdateStatus::SwitchAvailable { channel, version }) => Some((
-            crate::updater::switch_label(channel, version),
-            DesktopAction::ConfirmUpdateSwitch,
-        )),
-        _ => None,
-    }
+    crate::updater::offer(&ui.view.as_ref()?.update_status).map(|offer| (offer.label, offer.action))
 }
 
 /// Under Download update on Windows, why this Hex can't update itself and
