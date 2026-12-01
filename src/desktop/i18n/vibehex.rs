@@ -10,6 +10,7 @@ pub(super) mod agent;
 pub(super) mod assistant;
 pub(super) mod built_in;
 pub(super) mod changes;
+pub(super) mod cloud;
 pub(super) mod codex;
 pub(super) mod files;
 pub(super) mod follow;
@@ -52,6 +53,7 @@ pub(super) fn rows() -> impl Iterator<Item = &'static (&'static str, [&'static s
         .chain(screen::TRANSLATIONS)
         .chain(nearby::TRANSLATIONS)
         .chain(read::TRANSLATIONS)
+        .chain(cloud::TRANSLATIONS)
         .chain(naming::TRANSLATIONS)
         .chain(undotted::TRANSLATIONS)
         .chain(whats_new::TRANSLATIONS)
@@ -75,6 +77,7 @@ pub(super) fn french() -> impl Iterator<Item = &'static (&'static str, &'static 
         .chain(nearby::FRENCH)
         .chain(read::FRENCH)
         .chain(whats_new::FRENCH)
+        .chain(cloud::FRENCH)
 }
 
 /// VibeHex's Brazilian Portuguese strings, in the same order.
@@ -95,6 +98,7 @@ pub(super) fn portuguese() -> impl Iterator<Item = &'static (&'static str, &'sta
         .chain(nearby::PORTUGUESE)
         .chain(read::PORTUGUESE)
         .chain(whats_new::PORTUGUESE)
+        .chain(cloud::PORTUGUESE)
 }
 
 /// VibeHex's Russian strings, in the same order.
@@ -115,6 +119,7 @@ pub(super) fn russian() -> impl Iterator<Item = &'static (&'static str, &'static
         .chain(nearby::RUSSIAN)
         .chain(read::RUSSIAN)
         .chain(whats_new::RUSSIAN)
+        .chain(cloud::RUSSIAN)
 }
 
 /// VibeHex's Hungarian strings: its lab cards and the Labs page's words,
@@ -126,6 +131,7 @@ pub(super) fn hungarian() -> impl Iterator<Item = &'static (&'static str, &'stat
         pairs(hungarian::TRANSLATIONS, naming::HUNGARIAN)
             .chain(undotted::HUNGARIAN)
             .chain(whats_new::HUNGARIAN)
+            .chain(cloud::HUNGARIAN)
     };
     translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())
 }
@@ -137,6 +143,7 @@ pub(super) fn turkish() -> impl Iterator<Item = &'static (&'static str, &'static
         pairs(turkish::TRANSLATIONS, naming::TURKISH)
             .chain(undotted::TURKISH)
             .chain(whats_new::TURKISH)
+            .chain(cloud::TURKISH)
     };
     translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())
 }

@@ -41,6 +41,10 @@ pub(super) fn body(ui: &Ui, p: Paint, entries: &[Entry], language: &str) -> El {
         body = body.child(group(ui, p, key, &heading, first, models, language));
         first = false;
     }
+    // VibeHex: the cloud model, after the local ones that speak the language.
+    if let Some(cloud) = super::cloud::section(ui, p, 0.0) {
+        body = body.child(cloud);
+    }
     if !others.is_empty() {
         // A model on its way stays in sight.
         let open = ui.picker.others_open || others.iter().any(|entry| entry.preparing());

@@ -50,6 +50,7 @@ pub enum TranscriptionModelId {
     KbWhisperMedium,
     GraniteSpeech5,
     AppleSpeech,
+    OpenAiTranscribe, // VibeHex: cloud speech (`transcription::cloud`)
     Custom(CustomModelId),
 }
 
@@ -90,6 +91,7 @@ impl TranscriptionModelId {
             Self::KbWhisperMedium => "kb_whisper_medium",
             Self::GraniteSpeech5 => "granite_speech_5",
             Self::AppleSpeech => "apple_speech",
+            Self::OpenAiTranscribe => "openai_gpt_transcribe",
             Self::Custom(id) => id.as_str(),
         }
     }
@@ -132,6 +134,7 @@ impl FromStr for TranscriptionModelId {
             "kb_whisper_medium" => Ok(Self::KbWhisperMedium),
             "granite_speech_5" => Ok(Self::GraniteSpeech5),
             "apple_speech" => Ok(Self::AppleSpeech),
+            "openai_gpt_transcribe" => Ok(Self::OpenAiTranscribe),
             _ => CustomModelId::parse(value)
                 .map(Self::Custom)
                 .ok_or_else(|| eyre!("unknown transcription model: {value}")),
@@ -334,6 +337,8 @@ pub(crate) fn picker_models(language: &str) -> Vec<(ModelRef, Option<Recommendat
     let others = MODELS
         .iter()
         .filter(|model| model.available())
+        // VibeHex: a cloud model has the picker's own Cloud section.
+        .filter(|model| !matches!(model.runtime, ModelRuntime::Cloud))
         .filter(|model| recommended.iter().all(|choice| choice.model.id != model.id));
     let (supporting, switching): (Vec<_>, Vec<_>) =
         others.partition(|model| model.supports_language(language));
@@ -497,6 +502,8 @@ pub fn is_installed(model: &ModelDefinition, language: &str) -> bool {
         ModelRuntime::AppleSpeech => crate::apple_speech::AppleSpeech::is_ready(language),
         #[cfg(not(target_os = "macos"))]
         ModelRuntime::AppleSpeech => false,
+        // VibeHex: a cloud model is ready once its API key is saved.
+        ModelRuntime::Cloud => super::cloud::key_saved(),
     }
 }
 
@@ -1373,7 +1380,7 @@ mod tests {
             .iter()
             .filter_map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => Some(artifact.as_ref()),
-                ModelRuntime::AppleSpeech => None,
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud => None,
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
@@ -1410,7 +1417,9 @@ mod tests {
             .filter(|model| model.streams)
             .map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => artifact.variant.to_string(),
-                ModelRuntime::AppleSpeech => panic!("a streaming model has a GGUF artifact"),
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud => {
+                    panic!("a streaming model has a GGUF artifact")
+                }
             })
             .collect::<Vec<_>>();
         assert_eq!(
@@ -1480,6 +1489,10 @@ mod tests {
             (TranscriptionModelId::NbWhisperMedium, "nb_whisper_medium"),
             (TranscriptionModelId::KbWhisperMedium, "kb_whisper_medium"),
             (TranscriptionModelId::AppleSpeech, "apple_speech"),
+            (
+                TranscriptionModelId::OpenAiTranscribe,
+                "openai_gpt_transcribe",
+            ),
         ] {
             assert_eq!(id.as_str(), name);
             assert_eq!(name.parse::<TranscriptionModelId>().unwrap(), id);
@@ -1676,7 +1689,11 @@ mod tests {
                 .map(|(model, recommendation)| (model.id, recommendation))
                 .collect::<Vec<_>>()
         };
-        let available = MODELS.iter().filter(|model| model.available()).count();
+        // VibeHex: the cloud model has the picker's own Cloud section.
+        let available = MODELS
+            .iter()
+            .filter(|model| model.available() && !matches!(model.runtime, ModelRuntime::Cloud))
+            .count();
         for (language, _) in LANGUAGES {
             assert_eq!(ids(language).len(), available, "{language}");
         }
@@ -1894,7 +1911,8 @@ mod tests {
                 QwenCleoAsr17B,
                 IvritWhisperLargeV3Turbo,
                 NbWhisperMedium,
-                KbWhisperMedium
+                KbWhisperMedium,
+                OpenAiTranscribe, // VibeHex: its keywords
             ]
         );
         assert_eq!(
@@ -2070,7 +2088,7 @@ mod tests {
             &directory,
             match &model.runtime {
                 ModelRuntime::Gguf(artifact) => artifact,
-                ModelRuntime::AppleSpeech => unreachable!(),
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud => unreachable!(),
             },
             &model.name,
             &AtomicBool::new(false),

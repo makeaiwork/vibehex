@@ -77,6 +77,16 @@ pub(in super::super) fn engine_choices(ui: &Ui) -> Vec<EngineChoice> {
             local: false,
         });
     }
+    // VibeHex: OpenAI, once Output › AI cleanup runs on it.
+    if server.runs_on == CleanupRunsOn::Openai {
+        let model = crate::dictation::cleanup_server::Server::from_settings(server)
+            .map_or_else(String::new, |server| server.model);
+        choices.push(EngineChoice {
+            value: "openai".into(),
+            label: tr_fill("OpenAI: {}", &model),
+            local: false,
+        });
+    }
     choices.push(EngineChoice {
         value: "opencode".into(),
         label: "OpenCode".into(),
@@ -195,6 +205,9 @@ pub(in super::super) fn engine_label(engine: &crate::files::rewrite::Engine) -> 
         }
         Engine::Server(server) if server.provider == Provider::Codex => {
             tr_fill("Codex: {}", &model)
+        }
+        Engine::Server(server) if server.provider == Provider::OpenAi => {
+            tr_fill("OpenAI: {}", &model)
         }
         Engine::Server(_) => tr_fill("Your server: {}", &model),
         Engine::OpenCode(_) => "OpenCode".into(),

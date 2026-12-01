@@ -1,7 +1,7 @@
 ---
 topic: privacy
 title: Privacy and your data
-keys: [history_retention, assistant.read_recordings, labs.keep_recordings, labs.ai_cleanup_server, dictation_processing.server.runs_on, dictation_processing.default_mode, meetings.retention, meetings.audio_retention]
+keys: [history_retention, cloud_speech.prompt_on, assistant.read_recordings, labs.keep_recordings, labs.ai_cleanup_server, dictation_processing.server.runs_on, dictation_processing.default_mode, meetings.retention, meetings.audio_retention]
 os: every OS
 ---
 
@@ -14,7 +14,8 @@ there, what can leave and only when you choose it, and how to clear things.
 
 - **Your voice.** A speech model downloaded once turns it into text locally.
   Audio is not sent anywhere and is not kept, unless you choose Keep audio
-  too in History's menu (the same switch as Labs › Keep recordings).
+  too in History's menu (the same switch as Labs › Keep recordings), or you
+  choose the cloud speech model (below).
 - **History.** Finished dictations are kept for 7 days by default. The menu at
   the top of History, which reads "Kept 7 days", sets Off, 24 hours, 7 days,
   30 days, or Forever.
@@ -42,6 +43,12 @@ to a server at sign-in; everything else stays in `%APPDATA%\hex`.
   and later, Annotate also has macOS fetch Apple's on-device speech model at
   launch, from Apple.
 - **Update checks** ask GitHub for the newest version. No dictation goes.
+- **The cloud speech model** (Mac): while OpenAI gpt-transcribe is the
+  chosen speech model, the audio of every dictation, meeting, and file it
+  transcribes goes to OpenAI, with your Vocabulary terms, the names
+  Enhanced screen vocabulary read from the window, the recognition prompt
+  when it is on, and the language. Keys and tokens are left out. The OpenAI
+  key stays in the keychain. A local model keeps the audio here.
 - **AI cleanup** is off until you turn on Labs › Clean up on your own server
   and then Output › AI cleanup › Clean up with AI. Then each dictation, your
   instructions, and your Vocabulary go to the engine in "Runs on". OpenCode is a separate app on your computer, which then

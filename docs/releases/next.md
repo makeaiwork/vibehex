@@ -3,12 +3,13 @@ version: next
 date: unreleased
 title: Hex 3.5 inside: Meetings in the sidebar, Annotate tabs, new models and languages
 labs: [stop-phrase, hold-through-keys, middle-mouse-dictation, dictation-menu, confirm-long-cancels, dictation-style, signature, clipboard-phrase, model-switch-shortcut, voice-isolation, learn-from-corrections, faster-live-text, hud-height, indicator-follows-mouse, vocabulary-files, vocabulary-menu, history-stats-strip, speaker-names, meeting-audio-source, meeting-microphone-mute, meeting-indicator-display, stop-any-call-recording, transcript-edits, calendar-select-all, hide-meeting-menu-bar-timer, annotate-agent-tools, annotate-agent-install, annotate-shortcut-pastes, screenshot-auto-close]
-keys: []
+keys: [transcription.model, cloud_speech.prompt_on, dictation_processing.server.runs_on]
 highlights:
+  - en: Cloud speech recognition with OpenAI gpt-transcribe, on your own key
+    ru: Облачное распознавание речи OpenAI gpt-transcribe по вашему ключу
+    open: transcription.model
   - en: This What's new page, with a dot in the sidebar after each update
     ru: Эта страница «Что нового» и точка в боковой панели после каждого обновления
-  - en: Your text appears sooner, pasting takes about 136 ms less
-    ru: Текст появляется быстрее, вставка занимает примерно на 136 мс меньше
   - en: Meetings is always in the sidebar, and one Calls sheet sets each app
     ru: Встречи всегда в боковой панели, а одно окно звонков настраивает каждое приложение
     open: Meetings
@@ -47,6 +48,9 @@ highlights:
 - New: One Sounds row with the volume in its sheet, and the sets Kalimba and Classic keys.
 - New: Command-F finds a setting or a lab, and `hex restart` restarts the app.
 - New: Times follow your Mac's 12-hour or 24-hour setting everywhere.
+- New: OpenAI gpt-transcribe, a cloud speech model ($0.0045 a minute, your OpenAI key). Audio
+  goes to OpenAI; if it fails, a downloaded local model transcribes and says why.
+- New in Labs: AI cleanup can run on OpenAI with the same key.
 - Changed: YOLO mode sends every dictation; its length setting is gone.
 - New in Labs: Stop phrase finishes a hands-free dictation when you say it. Hold through
   keys (macOS, Windows) keeps a long hold going while you press other keys.

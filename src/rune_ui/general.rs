@@ -226,6 +226,7 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
         rows.push(row.into());
     }
     rows.extend(chinese::rows(ui, p, layer));
+    rows.extend(super::picker::cloud::general_rows(ui, p)); // VibeHex: its key and prompt
     let vocabulary_note = super::vocabulary::unused_note(ui);
     rows.push(
         icon_row(
@@ -258,6 +259,9 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
 pub(super) fn missing_model(ui: &Ui) -> Option<crate::desktop::onboarding::ModelProgress> {
     if !ui.live() && ui.picker.installed.is_none() {
         return None;
+    }
+    if super::picker::cloud::is_chosen(ui) {
+        return None; // VibeHex: the cloud model downloads nothing; its key row says what's missing
     }
     // A saved import that is missing or changed: Hex listens with a
     // downloaded model in its place, and the row's notice says how to fix it.

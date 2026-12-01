@@ -298,7 +298,8 @@ impl Model {
 fn usable(model: TranscriptionModelId) -> bool {
     models::MODELS
         .iter()
-        .any(|known| known.id == model && known.available())
+        // VibeHex: setup never suggests the cloud model; it is chosen in the picker.
+        .any(|known| known.id == model && known.available() && known.runtime.is_gguf())
 }
 
 /// The speech model for `language`: the one in use while it handles the

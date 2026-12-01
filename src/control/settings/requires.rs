@@ -56,7 +56,7 @@ const fn rule(key: &'static str, when: When, needs: &'static str) -> Rule {
 }
 
 /// The server settings Labs › Clean up on your own server shows.
-const CLEANUP_SERVER: [&str; 7] = [
+const CLEANUP_SERVER: [&str; 8] = [
     "dictation_processing.server.url",
     "dictation_processing.server.openrouter_model",
     "dictation_processing.server.custom_model",
@@ -64,6 +64,7 @@ const CLEANUP_SERVER: [&str; 7] = [
     "dictation_processing.server.codex_model",
     "dictation_processing.server.codex_effort",
     "dictation_processing.server.codex_wait_seconds",
+    "dictation_processing.server.openai_model", // VibeHex
 ];
 
 const RULES: &[Rule] = &[
@@ -79,6 +80,7 @@ const RULES: &[Rule] = &[
     rule(CLEANUP_SERVER[4], When::Any, "labs.ai_cleanup_server"),
     rule(CLEANUP_SERVER[5], When::Any, "labs.ai_cleanup_server"),
     rule(CLEANUP_SERVER[6], When::Any, "labs.ai_cleanup_server"),
+    rule(CLEANUP_SERVER[7], When::Any, "labs.ai_cleanup_server"),
     rule("meetings.", When::Any, "meetings.enabled"),
     rule(
         "meetings.questions.enabled",

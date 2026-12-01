@@ -19,4 +19,4 @@ src/rune_ui/history.rs 1567
 src/rune_ui/labs.rs 1564
 src/rune_ui/modes.rs 1509
 src/rune_ui/onboarding_kit/game.rs 2080
-src/rune_ui/scenes/mod.rs 1779
+src/rune_ui/scenes/mod.rs 1768

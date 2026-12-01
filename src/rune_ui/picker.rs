@@ -10,6 +10,7 @@
 //! ready. Downloaded models other than the active one can be deleted after a
 //! confirmation.
 
+pub(super) mod cloud; // VibeHex: the Cloud section
 mod compare;
 mod facts;
 
@@ -115,6 +116,8 @@ pub(super) struct Picker {
     pub(super) details: super::model_details::DetailsState,
     /// The installed model in use when the picker opened, listed first; fixed until the picker closes.
     in_use_first: Option<TranscriptionModelId>,
+    /// VibeHex: the Cloud section's key field and General's prompt.
+    pub(super) cloud: cloud::CloudState,
 }
 
 impl Picker {
@@ -391,6 +394,7 @@ pub(super) fn on_close(ui: &mut Ui) {
     ui.picker.setup_language = None; // VibeHex: the first run's picker
     ui.picker.in_use_first = None;
     ui.picker.clear_deletion();
+    ui.picker.cloud.reset(); // VibeHex
 }
 
 pub(super) fn cancel(ui: &mut Ui) {
@@ -567,7 +571,10 @@ fn sheet(ui: &Ui, p: Paint) -> [El; 2] {
                 &transcription_models::picker_models(&language),
             );
             header = header.pl(24.0).child(heading(&title));
-            compare::body(ui, p, &entries, &language)
+            col()
+                .key("compare-and-cloud")
+                .child(compare::body(ui, p, &entries, &language))
+                .children(cloud::section(ui, p, 24.0)) // VibeHex
         }
         View::All => {
             let shown = shown_models(ui, &language);

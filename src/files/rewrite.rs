@@ -108,6 +108,7 @@ impl Engine {
             Some("openrouter") => Server::from_settings(&runs_on(CleanupRunsOn::Openrouter)),
             Some("custom") => Server::from_settings(&runs_on(CleanupRunsOn::Custom)),
             Some("codex") => Server::from_settings(&runs_on(CleanupRunsOn::Codex)),
+            Some("openai") => Server::from_settings(&runs_on(CleanupRunsOn::Openai)), // VibeHex
             Some(other) if other.starts_with("codex:") => {
                 Server::from_settings(&CleanupServerSettings {
                     runs_on: CleanupRunsOn::Codex,
@@ -190,7 +191,12 @@ impl Engine {
     /// whose long silence is a stall, not work.
     pub fn streams_from_the_cloud(&self) -> bool {
         matches!(self, Self::Server(server)
-            if matches!(server.provider, Provider::Codex | Provider::OpenRouter))
+            if matches!(server.provider, Provider::Codex | Provider::OpenRouter | Provider::OpenAi))
+    }
+
+    /// VibeHex: whether it is OpenAI's API.
+    pub fn runs_on_openai(&self) -> bool {
+        matches!(self, Self::Server(server) if server.provider == Provider::OpenAi)
     }
 
     pub fn is_local(&self) -> bool {

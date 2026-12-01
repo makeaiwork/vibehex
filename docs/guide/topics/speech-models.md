@@ -7,9 +7,10 @@ os: every OS
 
 # Speech models
 
-A speech model is the program that turns your voice into text. It runs on your
-computer: after a one-time download, dictation needs no internet. Models differ
-in languages, speed, size, and accuracy, so you choose.
+A speech model is the program that turns your voice into text. The local ones
+run on your computer: after a one-time download, dictation needs no internet.
+One model runs in the cloud instead: OpenAI gpt-transcribe (below). Models
+differ in languages, speed, size, and accuracy, so you choose.
 
 ## Choose or switch a model
 
@@ -70,6 +71,12 @@ tuned for Norwegian by the National Library of Norway.
   See the Vocabulary article.
 - The list is the same on every OS; no model here is tied to one system.
 
+## Cloud: OpenAI gpt-transcribe (Mac)
+
+The picker's **Cloud** section, below the local models, has OpenAI
+gpt-transcribe ($0.0045 a minute, your OpenAI API key): the audio goes to
+OpenAI, the text arrives after you let go. See the Cloud speech model article.
+
 ## Auto
 
 Set **Language** to Auto and the model detects what you speak. Only models that
@@ -94,7 +101,8 @@ Parakeet Ultra, and Granite always hear the language from the audio, whatever th
 - **Many languages, or mixed:** Whisper large-v3-turbo or Qwen3-ASR 0.6B with Auto; both wait about 2 s
   after you stop.
 - **Slow computer:** choose the model badged Fastest for your language and read "Wait when you stop" in Compare.
-- **Offline:** every model here, once downloaded.
+- **Offline:** every local model, once downloaded.
+- **No download, with an OpenAI account:** OpenAI gpt-transcribe (audio goes to OpenAI).
 
 ## Add your own model file
 
@@ -104,5 +112,7 @@ checks and copies it. It has no live text and shows as Imported, not benchmarked
 which copies nothing. On a Mac, **Labs › Smaller model files** also takes Q6_K, Q5_K and Q4_K files. Files other apps saved are listed under **Found on this computer**.
 
 **Asked as.** "Which speech model should I use?"; "Can it work offline?"; «Какую модель выбрать для русского?»; «Какая модель лучше для русского с английскими терминами?»; «Как сменить модель распознавания»; «Где скачать другую модель»; "Where is my current speech model in the list?"; «Своя модель распознавания для каждого приложения».
+
+<!-- vibehex: the Cloud section, src/transcription/cloud.rs, src/transcription/cloud/request.rs, src/rune_ui/picker/cloud.rs, docs/features/vibehex.md#cloud-speech-model-openai-gpt-transcribe -->
 
 <!-- sources: src/rune_ui/picker.rs:116 (in_use_first), picker/list.rs:65-80, picker/compare.rs:24-35 (model in use first); src/labs/cli.rs:213-232 (vocabulary-biasing, picker-active-first, app-model-switching); src/control/settings/registry.rs:96-100 (labs.app_model_switching saved opt-in); src/transcription/app_model_switching.rs:1-14; src/dictation/vocabulary.rs:31, 258-300; upstream src/transcription/models.rs:139-143 and preparation.rs (stage), desktop/host.rs:25; upstream src/labs/catalog.rs (app-model-switching, k-quant-models); src/transcription/models.rs:166-178,300-320,335-360,436-657,672-752; src/transcription/model_benchmarks.rs:183-186; src/transcription/model_details.rs:72-120; src/transcription/artifacts.rs:44-60,191-224; src/transcription/custom_models.rs:37-47; src/transcription/gguf_session.rs:237; src/rune_ui/picker/facts.rs:215-238,170-182; src/rune_ui/picker/compare.rs:22-50,89-150; src/rune_ui/picker/list.rs:268-280; src/rune_ui/picker.rs:540; src/rune_ui/general.rs:141-210; src/rune_ui/model_details.rs:1-6; docs/features/README.md:341-352; docs/features/own-models.md -->

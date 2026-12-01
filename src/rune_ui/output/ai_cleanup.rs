@@ -176,6 +176,9 @@ fn runs_on_row(p: Paint, runs_on: CleanupRunsOn) -> El {
         CleanupRunsOn::Codex => 2,
         CleanupRunsOn::Custom => 3,
         CleanupRunsOn::Local => 4,
+        // VibeHex: last, after Built in where the app has it.
+        CleanupRunsOn::Openai if cfg!(target_os = "macos") => 5,
+        CleanupRunsOn::Openai => 4,
     };
     let description = match runs_on {
         CleanupRunsOn::Opencode => tr("The OpenCode service running on this computer"),
@@ -183,12 +186,14 @@ fn runs_on_row(p: Paint, runs_on: CleanupRunsOn) -> El {
         CleanupRunsOn::Custom => tr("Ollama, LM Studio, or any OpenAI-compatible URL"),
         CleanupRunsOn::Local => tr("A model VibeHex downloads and runs itself, offline"),
         CleanupRunsOn::Codex => tr("Your ChatGPT plan, through the Codex CLI on this computer"),
+        CleanupRunsOn::Openai => tr("OpenAI's models, with your API key"),
     };
     // The built-in engine ships in the macOS app only.
     let mut labels = vec!["OpenCode", "OpenRouter", "Codex", tr("Your own")];
     if cfg!(target_os = "macos") {
         labels.push(tr("Built in"));
     }
+    labels.push("OpenAI");
     setting_row(
         p,
         "ai-cleanup-runs-on",
@@ -204,7 +209,8 @@ fn runs_on_row(p: Paint, runs_on: CleanupRunsOn) -> El {
                     1 => CleanupRunsOn::Openrouter,
                     2 => CleanupRunsOn::Codex,
                     3 => CleanupRunsOn::Custom,
-                    4 => CleanupRunsOn::Local,
+                    4 if cfg!(target_os = "macos") => CleanupRunsOn::Local,
+                    4 | 5 => CleanupRunsOn::Openai,
                     _ => CleanupRunsOn::Opencode,
                 };
                 if ui.settings.dictation_processing.server.runs_on != runs_on {
@@ -350,6 +356,10 @@ fn model_row(
 ) -> El {
     let (value, placeholder) = match saved.runs_on {
         CleanupRunsOn::Openrouter => (&saved.openrouter_model, "google/gemini-2.5-flash-lite"),
+        CleanupRunsOn::Openai => (
+            &saved.openai_model,
+            crate::app_settings::OPENAI_CLEANUP_MODEL,
+        ),
         _ => (&saved.custom_model, "gemma-4-e4b-it-mlx"),
     };
     let field = draft_field(
@@ -463,12 +473,40 @@ fn key_row(ui: &Ui, p: Paint, provider: Provider) -> El {
     let saved = ui.live() && cleanup_server::keys::has(provider);
     let description = match (saved, provider) {
         (true, _) => tr("Saved outside settings.json"),
-        (false, Provider::OpenRouter) => tr("Required"),
+        (false, Provider::OpenRouter | Provider::OpenAi) => tr("Required"),
         (false, Provider::Custom) => tr("Not needed for LM Studio or Ollama"),
         (false, Provider::Local | Provider::Codex) => "",
     };
-    let typed = !ui.output.cleanup.key.text.trim().is_empty();
-    let input = TextInput::new(&ui.output.cleanup.key)
+    setting_row(
+        p,
+        "ai-cleanup-key-row",
+        tr("API key"),
+        Some(description),
+        key_controls(
+            p,
+            "ai-cleanup-key",
+            &ui.output.cleanup.key,
+            saved,
+            |ui| &mut ui.output.cleanup.key,
+            save_key,
+        ),
+    )
+}
+
+/// A key field over the credential store, for AI cleanup's key and the
+/// cloud speech model's (`picker::cloud`): what is typed is never shown and
+/// a saved key is never read back into it. Save shows while a key is typed,
+/// Remove while one is saved.
+pub(in crate::rune_ui) fn key_controls(
+    p: Paint,
+    key: &str,
+    edit: &TextEdit,
+    saved: bool,
+    slot: fn(&mut Ui) -> &mut TextEdit,
+    save: fn(&mut Ui),
+) -> El {
+    let typed = !edit.text.trim().is_empty();
+    let input = TextInput::new(edit)
         .secure()
         .placeholder(if saved {
             "••••••••"
@@ -476,44 +514,38 @@ fn key_row(ui: &Ui, p: Paint, provider: Provider) -> El {
             "sk-…"
         })
         .width(Some(FIELD - if typed || saved { 70.0 } else { 0.0 }))
-        .on_edit(|ui: &mut Ui| &mut ui.output.cleanup.key)
-        .on_submit(|ui: &mut Ui, _| save_key(ui))
+        .on_edit(slot)
+        .on_submit(move |ui: &mut Ui, _| save(ui))
         .build(p.k)
-        .key("ai-cleanup-key");
+        .key(key);
     let action = if typed {
         Some(button(
             p,
-            "ai-cleanup-key-save",
+            &format!("{key}-save"),
             tr("Save"),
             ButtonKind::Secondary,
-            |ui, _| save_key(ui),
+            move |ui, _| save(ui),
         ))
     } else if saved {
         Some(button(
             p,
-            "ai-cleanup-key-remove",
+            &format!("{key}-remove"),
             tr("Remove"),
             ButtonKind::Secondary,
-            |ui, _| {
-                ui.output.cleanup.key = TextEdit::default();
-                save_key(ui);
+            move |ui, _| {
+                *slot(ui) = TextEdit::default();
+                save(ui);
             },
         ))
     } else {
         None
     };
-    setting_row(
-        p,
-        "ai-cleanup-key-row",
-        tr("API key"),
-        Some(description),
-        row()
-            .key("controls")
-            .gap(8.0)
-            .center_y()
-            .child(input)
-            .children(action),
-    )
+    row()
+        .key("controls")
+        .gap(8.0)
+        .center_y()
+        .child(input)
+        .children(action)
 }
 
 /// Global's rewrite instructions, which every server and OpenCode receive
@@ -652,6 +684,7 @@ fn draft_field(
 fn saved_model(server: &CleanupServerSettings) -> &str {
     match server.runs_on {
         CleanupRunsOn::Openrouter => &server.openrouter_model,
+        CleanupRunsOn::Openai => &server.openai_model,
         _ => &server.custom_model,
     }
 }
@@ -684,6 +717,7 @@ fn save_model(ui: &mut Ui) {
                 CleanupRunsOn::Openrouter => {
                     settings.dictation_processing.server.openrouter_model = model
                 }
+                CleanupRunsOn::Openai => settings.dictation_processing.server.openai_model = model,
                 _ => settings.dictation_processing.server.custom_model = model,
             },
         );
@@ -874,5 +908,25 @@ pub(super) fn fixture(ui: &mut Ui) {
             ],
         );
         ui.output.cleanup.test = Test::Passed(server, Duration::from_millis(820));
+    }
+}
+
+/// VibeHex: [`fixture`] on OpenAI with its listed models and a Test passed.
+pub(super) fn openai_fixture(ui: &mut Ui) {
+    ui.settings.dictation_processing.server.runs_on = CleanupRunsOn::Openai;
+    if let Some(server) = Server::from_settings(&ui.settings.dictation_processing.server) {
+        let model = |id: &str| ServerModel {
+            id: id.into(),
+            name: String::new(),
+        };
+        ui.output.cleanup.models = Models::Loaded(
+            source(&server),
+            vec![
+                model("gpt-6-luna"),
+                model("gpt-6.1-terra"),
+                model("gpt-6.2-sol"),
+            ],
+        );
+        ui.output.cleanup.test = Test::Passed(server, Duration::from_millis(640));
     }
 }

@@ -1,7 +1,7 @@
 ---
 topic: ai-cleanup
 title: AI cleanup and the models behind it
-keys: [dictation_processing.default_mode, labs.ai_cleanup_server, dictation_processing.server.runs_on, dictation_processing.server.codex_model, dictation_processing.server.codex_effort, dictation_processing.server.codex_wait_seconds, dictation_processing.server.url, dictation_processing.server.openrouter_model, dictation_processing.server.custom_model, dictation_processing.server.local_model]
+keys: [dictation_processing.default_mode, labs.ai_cleanup_server, dictation_processing.server.runs_on, dictation_processing.server.codex_model, dictation_processing.server.codex_effort, dictation_processing.server.codex_wait_seconds, dictation_processing.server.url, dictation_processing.server.openrouter_model, dictation_processing.server.custom_model, dictation_processing.server.local_model, dictation_processing.server.openai_model]
 os: every OS (Built in: macOS)
 ---
 
@@ -25,6 +25,10 @@ choose in **Output › AI cleanup › Runs on**:
   when it runs out, dictations paste without AI cleanup. Codex gets the dictation,
   your instructions and Vocabulary, and what the Mac Labs features below add.
 - **OpenRouter**: hundreds of models with one API key.
+- **OpenAI**: OpenAI's own models with your OpenAI API key, the same key the
+  cloud speech model uses (one key for both). The model is gpt-6-luna,
+  OpenAI's most efficient one, unless you type or choose another in Model
+  (`dictation_processing.server.openai_model`). The dictation goes to OpenAI.
 - **Your own**: LM Studio (`http://127.0.0.1:1234/v1`) or Ollama
   (`http://127.0.0.1:11434/v1`), or any OpenAI-compatible address. Fill in
   the URL, choose a Model, no key needed for these two.
@@ -56,6 +60,6 @@ pieces of about three minutes, so there is no length limit.
 
 **Asked as.** "Can I use ChatGPT to clean up dictation?"; "How do I connect
 LM Studio?"; «Как подключить модель для чистки текста»; «Можно без
-интернета?».
+интернета?»; "Can AI cleanup use my OpenAI key?"; «Чистка через OpenAI».
 
 <!-- sources: docs/features/labs.md:913-1000; src/dictation/processor.rs (prompt_parts); src/dictation/caret_prompt/cleanup.rs; src/dictation/screen_vocabulary/cleanup.rs; src/dictation/cleanup_server/codex.rs; src/dictation/cleanup_server/local_models.rs -->

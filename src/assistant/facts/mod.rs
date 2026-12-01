@@ -127,6 +127,8 @@ pub enum Kind {
     /// The person's own server.
     Server,
     OpenCode,
+    /// VibeHex: OpenAI's API.
+    OpenAi,
 }
 
 impl Kind {
@@ -138,6 +140,7 @@ impl Kind {
             Self::OpenRouter => "OpenRouter",
             Self::Server => "Your server",
             Self::OpenCode => "OpenCode",
+            Self::OpenAi => "OpenAI",
         }
     }
 }
@@ -183,6 +186,11 @@ impl Runs {
                 Provider::OpenRouter => Self {
                     id: "openrouter".into(),
                     kind: Kind::OpenRouter,
+                    model: server.model.clone(),
+                },
+                Provider::OpenAi => Self {
+                    id: "openai".into(),
+                    kind: Kind::OpenAi,
                     model: server.model.clone(),
                 },
                 Provider::Custom => Self {
