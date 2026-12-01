@@ -124,7 +124,9 @@ impl Language {
 /// The person's use, from History and the meetings, with `known` the
 /// words Vocabulary has (terms and how they sound).
 pub fn read(_allowed: &Allowed, sources: &Sources, known: &[String], now_ms: u64) -> Usage {
-    let entries = crate::history::read_snapshot(&sources.history).unwrap_or_default();
+    // A dictation kept with no text (`history::untranscribed`) said nothing yet.
+    let entries =
+        crate::history::untranscribed::transcribed_snapshot(&sources.history).unwrap_or_default();
     let mut usage = from_entries(&entries, known, now_ms);
     if let Ok(scan) = Library::new(&sources.meetings).scan() {
         let done = scan.meetings.iter().filter(|meeting| !meeting.in_progress);

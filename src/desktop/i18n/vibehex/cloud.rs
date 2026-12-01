@@ -1,6 +1,7 @@
 //! Strings of the cloud speech model (OpenAI gpt-transcribe): the picker's
-//! Cloud section, General's key and recognition prompt, its notices, and AI
-//! cleanup on OpenAI.
+//! Cloud section, General's key and recognition prompt, its notices, the
+//! History entry of a dictation it couldn't transcribe, and AI cleanup on
+//! OpenAI.
 //! The six columns of [`super::super::TRANSLATIONS`] (Polish, Chinese
 //! (Simplified), Japanese, German, Spanish, Ukrainian), then French,
 //! Brazilian Portuguese, Russian, Hungarian and Turkish.
@@ -24,11 +25,17 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("{model}, in place of OpenAI: {reason}", ["{model} zamiast OpenAI: {reason}", "{model}（代替 OpenAI）：{reason}", "{model}（OpenAI の代わり）：{reason}", "{model} anstelle von OpenAI: {reason}", "{model}, en lugar de OpenAI: {reason}", "{model} замість OpenAI: {reason}"]),
     ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", ["na koncie OpenAI skończyły się środki, doładuj je na platform.openai.com/settings/organization/billing", "你的 OpenAI 账户余额已用完，请在 platform.openai.com/settings/organization/billing 充值", "OpenAI アカウントのクレジットが残っていません。platform.openai.com/settings/organization/billing で追加してください", "dein OpenAI-Konto hat kein Guthaben mehr, lade es auf platform.openai.com/settings/organization/billing auf", "tu cuenta de OpenAI no tiene créditos, añade más en platform.openai.com/settings/organization/billing", "на акаунті OpenAI закінчилися кошти, поповніть їх на platform.openai.com/settings/organization/billing"]),
     ("OpenAI: {}", ["OpenAI: {}", "OpenAI：{}", "OpenAI：{}", "OpenAI: {}", "OpenAI: {}", "OpenAI: {}"]),
+    ("Not transcribed", ["Bez transkrypcji", "未转写", "文字起こしされていません", "Nicht transkribiert", "Sin transcribir", "Не розпізнано"]),
+    ("Runs {model}, the speech model chosen now. The recording is kept until it is transcribed or deleted.", ["Używa {model}, wybranego teraz modelu mowy. Nagranie zostaje, dopóki nie zostanie przepisane lub usunięte.", "使用当前选择的语音模型 {model}。录音会一直保留，直到转写完成或被删除。", "いま選んでいる音声モデル {model} を使います。録音は文字起こしされるか削除されるまで残ります。", "Nutzt {model}, das jetzt gewählte Sprachmodell. Die Aufnahme bleibt, bis sie transkribiert oder gelöscht wird.", "Usa {model}, el modelo de voz elegido ahora. La grabación se guarda hasta que se transcriba o se elimine.", "Розпізнає {model}, вибрана зараз модель. Запис зберігається, доки його не розпізнають або не видалять."]),
+    ("The recording is kept in History.", ["Nagranie zostało zachowane w Historii.", "录音已保留在历史记录中。", "録音は履歴に残っています。", "Die Aufnahme ist im Verlauf gespeichert.", "La grabación se guarda en el Historial.", "Запис збережено в Історії."]),
     ("OpenAI's models, with your API key", ["Modele OpenAI z twoim kluczem API", "OpenAI 的模型，使用你的 API 密钥", "OpenAI のモデル。あなたの API キーで", "Modelle von OpenAI, mit deinem API-Schlüssel", "Modelos de OpenAI, con tu clave de API", "Моделі OpenAI з вашим ключем API"]),
 ];
 
 #[rustfmt::skip]
 pub(in super::super) const FRENCH: &[(&str, &str)] = &[
+    ("Not transcribed", "Non transcrit"),
+    ("Runs {model}, the speech model chosen now. The recording is kept until it is transcribed or deleted.", "Utilise {model}, le modèle vocal choisi maintenant. L'enregistrement est conservé jusqu'à ce qu'il soit transcrit ou supprimé."),
+    ("The recording is kept in History.", "L'enregistrement est conservé dans l'historique."),
     ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "votre compte OpenAI n'a plus de crédits, ajoutez-en sur platform.openai.com/settings/organization/billing"),
     ("Cloud", "Cloud"),
     ("OpenAI's speech recognition, in the cloud", "La reconnaissance vocale d'OpenAI, dans le cloud"),
@@ -51,6 +58,9 @@ pub(in super::super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(in super::super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("Not transcribed", "Não transcrito"),
+    ("Runs {model}, the speech model chosen now. The recording is kept until it is transcribed or deleted.", "Usa {model}, o modelo de voz escolhido agora. A gravação fica guardada até ser transcrita ou apagada."),
+    ("The recording is kept in History.", "A gravação fica guardada no Histórico."),
     ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "sua conta da OpenAI ficou sem créditos, adicione mais em platform.openai.com/settings/organization/billing"),
     ("Cloud", "Nuvem"),
     ("OpenAI's speech recognition, in the cloud", "O reconhecimento de fala da OpenAI, na nuvem"),
@@ -73,6 +83,9 @@ pub(in super::super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(in super::super) const RUSSIAN: &[(&str, &str)] = &[
+    ("Not transcribed", "Не распознано"),
+    ("Runs {model}, the speech model chosen now. The recording is kept until it is transcribed or deleted.", "Распознает {model}, модель речи, выбранная сейчас. Запись хранится, пока её не распознают или не удалят."),
+    ("The recording is kept in History.", "Запись сохранена в Истории."),
     ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "на аккаунте OpenAI закончились деньги, пополните баланс на platform.openai.com/settings/organization/billing"),
     ("Cloud", "Облако"),
     ("OpenAI's speech recognition, in the cloud", "Распознавание речи OpenAI в облаке"),
@@ -95,6 +108,9 @@ pub(in super::super) const RUSSIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(in super::super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("Not transcribed", "Nincs átírva"),
+    ("Runs {model}, the speech model chosen now. The recording is kept until it is transcribed or deleted.", "A most választott beszédmodell, a(z) {model} írja át. A felvétel megmarad, amíg át nem írják vagy nem törlik."),
+    ("The recording is kept in History.", "A felvétel megmarad az Előzményekben."),
     ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "az OpenAI-fiókodon elfogyott a kredit, tölts fel a platform.openai.com/settings/organization/billing oldalon"),
     ("Cloud", "Felhő"),
     ("OpenAI's speech recognition, in the cloud", "Az OpenAI beszédfelismerése a felhőben"),
@@ -117,6 +133,9 @@ pub(in super::super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(in super::super) const TURKISH: &[(&str, &str)] = &[
+    ("Not transcribed", "Yazıya dökülmedi"),
+    ("Runs {model}, the speech model chosen now. The recording is kept until it is transcribed or deleted.", "Şu an seçili konuşma modeli {model} kullanılır. Kayıt, yazıya dökülene ya da silinene kadar saklanır."),
+    ("The recording is kept in History.", "Kayıt Geçmiş'te saklanır."),
     ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "OpenAI hesabınızda kredi kalmadı, platform.openai.com/settings/organization/billing adresinden ekleyin"),
     ("Cloud", "Bulut"),
     ("OpenAI's speech recognition, in the cloud", "OpenAI'nin bulutta konuşma tanıması"),

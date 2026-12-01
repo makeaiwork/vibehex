@@ -284,10 +284,18 @@ fn lines(words: &str, font: rune::TextStyle) -> usize {
     (height / line.max(1.0)).round() as usize
 }
 
+/// The `history` scene: the rewritten dictation with what VibeHex read for
+/// it.
+pub(in crate::rune_ui) fn scene(ui: &mut super::super::Ui) {
+    *ui = super::super::portal_fixture();
+    ui.history = HistoryPane::fixture_read();
+    ui.pane = super::super::Pane::History;
+}
+
 impl HistoryPane {
     /// The History scene's entries, the rewritten one with what VibeHex
     /// read for it (the section folded, as it opens).
-    pub(in crate::rune_ui) fn fixture_read() -> Self {
+    fn fixture_read() -> Self {
         let mut pane = Self::fixture();
         if let Some(entry) = pane.entries.iter_mut().find(|entry| entry.id == 2) {
             entry.read = Some(fixture());
@@ -321,6 +329,7 @@ fn fixture() -> HistoryRead {
         screen_tried: true,
         nearby_tried: true,
         cloud_fallback: None,
+        untranscribed: None,
     }
 }
 

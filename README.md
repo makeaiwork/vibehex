@@ -36,9 +36,16 @@ separately, so it is not an official Hex release.
   answers into one list of changes, each with the reason it fits.
 - **Answers from your recordings.** Ask about your meetings, files and
   dictations; each point links to the line it came from.
+- **Cloud speech recognition, if you want it.** OpenAI gpt-transcribe sits
+  beside the local models. It hears your Vocabulary, the names on screen and
+  a short recognition prompt of your own, so product names and terms come out
+  right. You pay OpenAI by the minute ($0.0045) on your own API key, kept in
+  the keychain; if OpenAI doesn't answer, a downloaded local model
+  transcribes instead.
 - **AI cleanup with no server.** A cleanup model runs inside VibeHex,
   offline, and you see its speed, quality and memory before you download it.
-  Or clean up on Codex with your ChatGPT plan, OpenRouter, or your own server.
+  Or clean up on Codex with your ChatGPT plan, OpenRouter, the OpenAI API,
+  or your own server.
 - **Fix a word from any app.** Select a misheard word, press a shortcut and
   type the right spelling: it goes into Vocabulary and is replaced in place.
 - **Files.** Drop audio or video to transcribe it, clean it up, and rework
@@ -92,8 +99,8 @@ play from there. Works for meetings and files.
 
 - **Cleanup with no setup.** Download a cleanup model and VibeHex runs it
   inside the app, with no server or API key. It can also run on OpenRouter,
-  your own server such as LM Studio or Ollama, or Codex with your ChatGPT
-  plan. A long dictation is cleaned in pieces; a bar in place of the HUD
+  the OpenAI API (the same key as the cloud speech model), your own server
+  such as LM Studio or Ollama, or Codex with your ChatGPT plan. A long dictation is cleaned in pieces; a bar in place of the HUD
   shows the progress, and Paste now pastes what is ready.
 - **Technical words come out right.** Russian vibe coding adds 90 terms such
   as Claude Code, GitHub and MCP, fixes for words that often come out wrong
@@ -203,9 +210,10 @@ Hex labs it reworked), and stays off until you turn it on. Russian vibe coding t
 - hold the shortcut, speak, then let go
 - VibeHex transcribes on your Mac and pastes into whatever app you're in
 - the first run asks which speech model to download; after that nothing leaves your Mac
-  unless you choose a cloud engine for cleanup
+  unless you choose the cloud speech model or a cloud engine for cleanup
 - experimental features live in Labs, in the sidebar just above About; Assistant
-  sits at the bottom and tells you what's new after an update
+  sits at the bottom, with What's new under it: each release's highlights and new
+  Labs, marked with a dot after an update
 
 ## Download
 

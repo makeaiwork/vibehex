@@ -25,7 +25,7 @@ choose in **Output › AI cleanup › Runs on**:
   when it runs out, dictations paste without AI cleanup. Codex gets the dictation,
   your instructions and Vocabulary, and what the Mac Labs features below add.
 - **OpenRouter**: hundreds of models with one API key.
-- **OpenAI**: OpenAI's own models with your OpenAI API key, the same key the
+- **OpenAI API**: OpenAI's own models with your OpenAI API key, the same key the
   cloud speech model uses (one key for both). The model is gpt-6-luna,
   OpenAI's most efficient one, unless you type or choose another in Model
   (`dictation_processing.server.openai_model`). The dictation goes to OpenAI.

@@ -393,7 +393,7 @@ pub fn section(settings: &AppSettings, reading: &Reading, facts: &Facts) -> Stri
     }
     if reading.every || reading.keys.iter().any(|key| key.starts_with("meetings.")) {
         out.push_str(
-            "meetings.providers.<app>.policy | ask/always_record/never_offer | Meetings › Detected calls › <app>",
+            "meetings.providers.<app>.policy | ask/always_record/never_offer | Meetings › Settings › Calls › <app>",
         );
         out.push_str(if send { " |\n" } else { "\n" });
     }

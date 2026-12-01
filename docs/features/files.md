@@ -21,7 +21,8 @@ Labs › Files on (macOS)                         // labs::Feature::Files, rune_
 │   ├── Transcribe -> Extracting audio (scrawl-helper audio, AVFoundation, 16 kHz
 │   │   mono WAV in <support>/files/decoding, 30 min limit) -> Transcribing (the
 │   │   meeting chunker on dictation's engine, yielding to dictation; Settings'
-│   │   own model loads its own copy) -> the Original tab, with timestamps
+│   │   own model loads its own copy; the cloud speech model gets pieces of
+│   │   about 30 s, `ChunkSizes::CLOUD`) -> the Original tab, with timestamps
 │   ├── Clean up after transcription on -> Cleanup queued right after
 │   ├── Each row: "1 h 12 min, 2nd in line" with Queued; "Extracting audio" or
 │   │   "Transcribing, 54 min" with its percent; "42 min, Structure 45%" while

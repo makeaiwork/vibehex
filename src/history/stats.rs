@@ -145,7 +145,8 @@ pub fn summarize<'a>(
     let mut per_day: HashMap<i64, u64> = HashMap::new();
     let mut profiles: HashMap<&str, Vec<u64>> = HashMap::new();
     for entry in entries {
-        if entry.cancelled {
+        // VibeHex: nor a dictation kept with no text (`untranscribed`).
+        if entry.cancelled || entry.is_untranscribed() {
             continue;
         }
         stats.dictations += 1;

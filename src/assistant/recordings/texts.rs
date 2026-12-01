@@ -142,7 +142,8 @@ pub(super) fn dictations(
     query: &Query,
     budget: Budget,
 ) -> (usize, Vec<Excerpt>) {
-    let Ok(mut entries) = crate::history::read_snapshot(path) else {
+    // A dictation kept with no text (`history::untranscribed`) said nothing yet.
+    let Ok(mut entries) = crate::history::untranscribed::transcribed_snapshot(path) else {
         return (0, Vec::new());
     };
     entries.retain(|entry| {

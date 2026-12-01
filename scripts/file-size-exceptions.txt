@@ -12,11 +12,11 @@ src/capture_host.rs 2265
 src/capture_host/routing.rs 1503
 src/desktop/onboarding.rs 1545
 src/meeting/query.rs 2377
-src/meeting/transcript.rs 1819
+src/meeting/transcript.rs 1682
 src/rune_ui.rs 1513
 src/rune_ui/controls.rs 1510
-src/rune_ui/history.rs 1567
+src/rune_ui/history.rs 1537
 src/rune_ui/labs.rs 1564
 src/rune_ui/modes.rs 1509
 src/rune_ui/onboarding_kit/game.rs 2080
-src/rune_ui/scenes/mod.rs 1768
+src/rune_ui/scenes/mod.rs 1765
