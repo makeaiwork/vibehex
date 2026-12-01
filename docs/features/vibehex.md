@@ -1187,7 +1187,8 @@ updates and Release notes are in About ([about.md](about.md)).
   `labs.sidebar_collapsed` keeps it (scenes `sidebar-*`).
 - What's new is VibeHex's own: under Assistant at the sidebar's bottom, fed by
   VibeHex's release notes (highlights and the labs each release brought), with
-  a dot after an update; Hex's feed of the newest labs and its Sounds note are
+  a dot after an update; the newest and the new releases open, older ones
+  fold to their heading, which opens them; Hex's feed of the newest labs and its Sounds note are
   gone, its lab rows and date headings stay ([about.md](about.md#whats-new)).
 - AI cleanup's vocabulary guard (`dictation/vocabulary_guard`): around every AI
   cleanup, exact "sounds like" spellings are written as their term before the

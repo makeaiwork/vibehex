@@ -19,10 +19,15 @@
 //! shows no dot, and the next update does. The releases newer than that
 //! version carry New on their heading for the rest of the run. A
 //! development build has no dot and marks nothing.
+//!
+//! Folding: the newest release and every new one open with the page; the
+//! others show their heading only, which opens them. What the person
+//! opens or folds holds until the app quits.
 
 use super::*;
 use crate::assistant::releases::{self as notes, Note, highlights::Highlight, order};
 use crate::rune_ui::assistant::places::{Known, Spot, open_here};
+use crate::rune_ui::list_detail::{FOLDED, UNFOLDED};
 use crate::rune_ui::lists::Tone;
 use rune::{col, row, text};
 
@@ -37,6 +42,8 @@ pub(in crate::rune_ui) struct Seen {
     since: Option<String>,
     /// The sidebar's row carries the dot.
     dot: bool,
+    /// The releases opened or folded against their default this run.
+    flipped: std::collections::BTreeSet<String>,
 }
 
 impl Seen {
@@ -56,12 +63,27 @@ impl Seen {
             running: Some(running.to_owned()),
             dot: since.as_deref().is_some_and(|since| newer(running, since)),
             since,
+            ..Self::default()
         }
     }
 
     /// A scene's: running `running`, the page last opened on `since`.
     pub(in crate::rune_ui) fn scene(running: &str, since: &str) -> Self {
         Self::at_launch(Some(running), Some(since), None)
+    }
+
+    /// Whether the release at `index` (newest first), new or not, shows its
+    /// highlights and labs: the newest and the new ones do unless folded,
+    /// the others when opened.
+    fn open(&self, index: usize, version: &str, new: bool) -> bool {
+        (index == 0 || new) != self.flipped.contains(version)
+    }
+
+    /// Opens a folded release, or folds an open one.
+    fn flip(&mut self, version: &str) {
+        if !self.flipped.remove(version) {
+            self.flipped.insert(version.to_owned());
+        }
     }
 
     /// Whether `version`'s notes are new to the person.
@@ -196,7 +218,7 @@ pub(super) fn page(ui: &Ui, p: Paint) -> El {
     if Pane::Assistant.shown(ui) {
         page = page.child(ask(p));
     }
-    for note in releases(seen) {
+    for (index, note) in releases(seen).into_iter().enumerate() {
         let highlights = note
             .highlights
             .iter()
@@ -209,7 +231,8 @@ pub(super) fn page(ui: &Ui, p: Paint) -> El {
             .map(|(feature, icon)| super::lab_row(p, *feature, icon))
             .collect();
         let new = seen.is_new(&note.version);
-        page = page.child(release(p, note, new, today, highlights, labs));
+        let open = seen.open(index, &note.version, new);
+        page = page.child(release(p, note, (new, open), today, highlights, labs));
     }
     lists::scroll_body(p.k, "whats-new-scroll", page)
 }
@@ -281,11 +304,12 @@ fn highlight_row(ui: &Ui, p: Paint, known: &Known, index: usize, item: &Highligh
 }
 
 /// A release: its version, New while it is, and its date over its
-/// highlights, then the labs it brought under New in Labs.
+/// highlights, then the labs it brought under New in Labs; folded, the
+/// heading alone, which opens it.
 fn release(
     p: Paint,
     note: &Note,
-    new: bool,
+    (new, open): (bool, bool),
     today: Option<LocalDate>,
     highlights: Vec<El>,
     labs: Vec<El>,
@@ -306,21 +330,57 @@ fn release(
         .center_y()
         .children(tag)
         .child(text(when).key("date").font(p.label()).color(p.muted()));
+    let c = &p.k.c;
+    let version = note.version.clone();
+    // The whole line folds and opens the release, its hover fill just past
+    // the words on either side.
+    let header = row()
+        .key("header-row")
+        .mx(METRICS.row_px - FOLD_PAD)
+        .px(FOLD_PAD)
+        .py(2.0)
+        .gap(8.0)
+        .center_y()
+        .child(
+            row()
+                .key("title")
+                .gap(4.0)
+                .center_y()
+                .grow(1.0)
+                .child(p.section_label(&title))
+                .child(
+                    rune::icon(if open { &UNFOLDED } else { &FOLDED }, 14.0)
+                        .key("chevron")
+                        .color(c.icon_faint)
+                        .a11y_hidden(),
+                ),
+        )
+        .child(accessory)
+        .role("button")
+        .label(title.as_str())
+        .expanded(open)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, c.border_focus)
+        .radius(p.k.radius.sm)
+        .hover(c.hover)
+        .press(c.pressed)
+        .on_press(move |ui: &mut Ui| ui.whats_new.flip(&version));
+    let mut top = col().key("highlights").gap(METRICS.label_gap).child(header);
+    if open {
+        top = top.child(controls::card(p, "card", highlights));
+    }
     let mut section = col()
         .key(format!("release-{}", note.version))
         .gap(METRICS.split_gap)
-        .child(controls::section_with(
-            p,
-            "highlights",
-            &title,
-            accessory,
-            highlights,
-        ));
-    if !labs.is_empty() {
+        .child(top);
+    if open && !labs.is_empty() {
         section = section.child(controls::section(p, "labs", tr("New in Labs"), labs));
     }
     section
 }
+
+/// The hover fill's reach past a release heading's words.
+const FOLD_PAD: f32 = 4.0;
 
 /// The What's new scene, on a Mac: the page open on 3.4.0-vibe.8, updated
 /// to from 3.3.0-vibe.7, so 3.4.0-vibe.8 is new. Later releases leave it as
@@ -494,6 +554,39 @@ mod tests {
     /// A release shows the releases up to its own; a development build all
     /// of them and Next when it has highlights; each lab once, in the
     /// release that first named it.
+    #[test]
+    fn the_newest_and_the_new_releases_open_and_the_rest_fold() {
+        // Updated from vibe.6 to vibe.8: vibe.7 and vibe.8 are new.
+        let mut seen = Seen::scene("3.4.0-vibe.8", "3.3.0-vibe.6");
+        assert!(seen.open(0, "3.4.0-vibe.8", true));
+        assert!(seen.open(1, "3.3.0-vibe.7", true));
+        assert!(!seen.open(2, "3.3.0-vibe.6", false));
+        // No update: the newest still opens.
+        assert!(Seen::default().open(0, "next", false));
+        seen.flip("3.3.0-vibe.6");
+        seen.flip("3.4.0-vibe.8");
+        assert!(seen.open(2, "3.3.0-vibe.6", false));
+        assert!(!seen.open(0, "3.4.0-vibe.8", true));
+        seen.flip("3.3.0-vibe.6");
+        assert!(!seen.open(2, "3.3.0-vibe.6", false));
+    }
+
+    #[test]
+    fn a_folded_release_opens_from_its_heading() {
+        let mut rt = scene("whats-new", |_| {});
+        let (newest, older) = ("release-3.4.0-vibe.8", "release-3.3.0-vibe.7");
+        let card = |release: &str| format!("{release}/highlights/card");
+        let heading = |release: &str| format!("{release}/highlights/header-row");
+        assert!(rt.find(&card(newest)).is_some());
+        assert!(rt.find(&card(older)).is_none());
+        // Folding the newest brings the older heading up within reach.
+        tap(&mut rt, &heading(newest));
+        assert!(rt.find(&card(newest)).is_none());
+        assert!(rt.find(&format!("{newest}/labs")).is_none());
+        tap(&mut rt, &heading(older));
+        assert!(rt.find(&card(older)).is_some());
+    }
+
     #[test]
     fn the_page_lists_releases_and_their_first_labs() {
         let all = notes::notes();

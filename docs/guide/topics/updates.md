@@ -72,6 +72,8 @@ window is in Russian and in English in the other languages; the Labs rows
 follow the window's language. After an update the item carries a dot until
 you open the page; the releases you have not seen yet are marked **New**
 until VibeHex quits. A first install has no dot: nothing was new to it.
+The newest release and the new ones are open; older ones show their heading
+only, and clicking a heading opens or folds that release.
 
 At the top, **Ask Assistant what fits me** opens Assistant on the list of new
 Labs features that suit how you use VibeHex (the same list as **What's new
