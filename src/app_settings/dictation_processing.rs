@@ -27,6 +27,9 @@ pub struct CleanupServerSettings {
     pub url: String,
     /// The OpenRouter model id, such as `google/gemini-2.5-flash-lite`.
     pub openrouter_model: String,
+    /// VibeHex: the OpenAI model id, such as `gpt-6-luna`; empty means
+    /// [`OPENAI_CLEANUP_MODEL`].
+    pub openai_model: String,
     /// The model id the custom server serves, such as `gemma-4-e4b-it-mlx`.
     pub custom_model: String,
     /// The downloaded built-in model runs (`local_models::MODELS`); empty
@@ -71,6 +74,40 @@ pub enum CleanupRunsOn {
     Local,
     /// The Codex CLI on this computer, on the person's ChatGPT plan.
     Codex,
+    /// VibeHex: OpenAI's API, with the key the cloud speech model uses too.
+    Openai,
+}
+
+/// The OpenAI model cleanup asks unless the person chose another: OpenAI's
+/// most efficient text model as of December 2026.
+pub const OPENAI_CLEANUP_MODEL: &str = "gpt-6-luna";
+
+/// VibeHex: the cloud speech model's settings (OpenAI gpt-transcribe,
+/// `transcription::cloud`). Its API key is never here: it sits in the OS
+/// credential store with AI cleanup's (`dictation::cleanup_server::keys`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct CloudSpeechSettings {
+    /// Send [`Self::prompt`] with the audio.
+    pub prompt_on: bool,
+    /// The recognition prompt: a short hint about what is said and how
+    /// names are written, never instructions.
+    pub prompt: String,
+}
+
+/// The recognition prompt's starting text: Russian speech about software
+/// whose English names are written in Latin letters. It is in Russian
+/// because OpenAI asks for a prompt in the language spoken.
+pub const DEFAULT_RECOGNITION_PROMPT: &str = "Разговор о разработке программ. Названия продуктов и \
+     термины пишутся по-английски, латиницей: Claude Code, Codex, GitHub, MCP, API, pull request.";
+
+impl Default for CloudSpeechSettings {
+    fn default() -> Self {
+        Self {
+            prompt_on: false,
+            prompt: DEFAULT_RECOGNITION_PROMPT.into(),
+        }
+    }
 }
 
 impl Default for DictationProcessingSettings {

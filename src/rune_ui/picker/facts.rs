@@ -206,6 +206,10 @@ pub(super) fn reads_vocabulary(ui: &Ui, def: &ModelDefinition) -> bool {
 pub(in crate::rune_ui) fn size_text(def: &ModelDefinition) -> String {
     match def.runtime {
         ModelRuntime::AppleSpeech => tr("Managed by macOS").into(),
+        // VibeHex: OpenAI's price, in place of a download.
+        ModelRuntime::Cloud => {
+            tr_fill("{} a minute", crate::transcription::cloud::PRICE_PER_MINUTE)
+        }
         ModelRuntime::Gguf(_) => def.size_label(),
     }
 }
@@ -242,6 +246,7 @@ pub(in crate::rune_ui) fn blurb(def: &ModelDefinition) -> &'static str {
         M::KbWhisperMedium => tr("Whisper, tuned for Swedish by its National Library"),
         M::GraniteSpeech5 => tr("IBM's model for seven languages, with punctuation"),
         M::AppleSpeech => tr("Apple's speech recognition, kept up to date by macOS"),
+        M::OpenAiTranscribe => tr("OpenAI's speech recognition, in the cloud"),
         M::Custom(_) => "",
     }
 }

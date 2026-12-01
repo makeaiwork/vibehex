@@ -61,6 +61,9 @@ impl Shown {
 /// The section for `entry`'s record, if it has one.
 pub(super) fn section(ui: &Ui, p: Paint, entry: &HistoryEntry) -> Option<El> {
     let (id, read) = (entry.id, entry.read.as_ref()?);
+    if !read.read_anything() {
+        return None; // VibeHex: a record of the cloud model's fallback alone
+    }
     let shown = &ui.history.read;
     let open = shown.open(id);
     let mut section = col().key("read").gap(14.0).child(heading(p, id, open));
@@ -317,6 +320,7 @@ fn fixture() -> HistoryRead {
         asked_again: true,
         screen_tried: true,
         nearby_tried: true,
+        cloud_fallback: None,
     }
 }
 

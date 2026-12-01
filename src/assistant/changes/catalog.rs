@@ -55,6 +55,7 @@ const NEVER: &[&str] = &[
     "dictation_processing.default_mode",
     "dictation_processing.server.openrouter_api_key",
     "dictation_processing.server.custom_api_key",
+    "openai_api_key", // VibeHex: the cloud speech model's and AI cleanup's
     "meetings.calendar.connected",
     "meetings.calendar.excluded_calendars",
     "meetings.notes.prompts",
@@ -461,7 +462,8 @@ fn sendable(key: &str, kind: &str, value: &Value) -> Option<String> {
         // An engine by its id (`codex:gpt-6.1-terra`), never an address.
         ("text", Value::String(engine)) if names::is_engine(key) => {
             let engine = engine.trim();
-            let known = ["", "codex", "opencode", "openrouter", "custom"].contains(&engine)
+            let known = ["", "codex", "opencode", "openrouter", "openai", "custom"]
+                .contains(&engine)
                 || engine.starts_with("codex:")
                 || engine.starts_with("local:");
             (known && !engine.contains(char::is_whitespace)).then(|| match engine {

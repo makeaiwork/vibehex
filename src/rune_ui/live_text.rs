@@ -276,6 +276,8 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: Place) {
 /// never landed.
 fn notifies_with(lab: bool, message: &str) -> bool {
     lab || crate::paste::refused_by_macos(message) || crate::paste::blocked_by_windows(message)
+        // VibeHex: the cloud speech model failed with no local model to stand in.
+        || message.contains(crate::transcription::cloud::FAILURE)
 }
 
 fn notifies(message: &str) -> bool {
@@ -528,6 +530,9 @@ mod tests {
         assert!(notifies_with(false, crate::paste::WINDOWS_PASTE_BLOCKED));
         assert!(!notifies_with(false, "Could not open microphone"));
         assert!(notifies_with(true, "Could not open microphone"));
+        // VibeHex: the cloud model failed and nothing stood in.
+        let cloud = format!("{} (timed out)", crate::transcription::cloud::FAILURE);
+        assert!(notifies_with(false, &cloud));
     }
 
     #[test]

@@ -85,6 +85,9 @@ pub enum ModelRuntime {
     /// A GGUF file: the catalog's pinned artifact, or an import's own.
     Gguf(Cow<'static, GgufArtifact>),
     AppleSpeech,
+    /// VibeHex: a service that transcribes uploaded audio
+    /// (`transcription::cloud`); ready once its API key is saved.
+    Cloud,
 }
 
 impl ModelRuntime {
@@ -139,6 +142,8 @@ impl ModelDefinition {
     pub(crate) fn available_where(&self, k_quants: bool) -> bool {
         match (&self.runtime, self.id) {
             (ModelRuntime::AppleSpeech, _) => false,
+            // VibeHex: only macOS's transcriber runs it (`transcription::cloud`).
+            (ModelRuntime::Cloud, _) => cfg!(target_os = "macos"),
             (ModelRuntime::Gguf(_), TranscriptionModelId::Custom(id)) => {
                 super::custom_models::usable(id)
                     && (!super::custom_models::uses_k_quants(id) || k_quants)
@@ -236,6 +241,7 @@ impl ModelDefinition {
     pub fn size_label(&self) -> String {
         match &self.runtime {
             ModelRuntime::AppleSpeech => "Managed".into(),
+            ModelRuntime::Cloud => "Cloud".into(),
             ModelRuntime::Gguf(artifact) if artifact.bytes >= 1_000_000_000 => {
                 format!("{:.1} GB", artifact.bytes as f64 / 1_000_000_000.0)
             }
@@ -252,6 +258,8 @@ impl ModelDefinition {
                 super::readiness::vocabulary_use_for_architecture(artifact.architecture)
             }
             ModelRuntime::AppleSpeech => VocabularyUse::None,
+            // VibeHex: the terms go with the audio as keyword hints.
+            ModelRuntime::Cloud => VocabularyUse::Prompt,
         }
     }
 
@@ -265,6 +273,7 @@ impl ModelDefinition {
             ModelRuntime::Gguf(artifact) => {
                 crate::dictation::vocabulary::terms_read(entries, artifact.architecture)
             }
+            ModelRuntime::Cloud => super::cloud::request::keywords_read(entries),
             _ => 0,
         }
     }
@@ -276,7 +285,7 @@ impl ModelDefinition {
     pub fn download_bytes(&self) -> Option<u64> {
         match &self.runtime {
             ModelRuntime::Gguf(artifact) => Some(artifact.bytes),
-            ModelRuntime::AppleSpeech => None,
+            ModelRuntime::AppleSpeech | ModelRuntime::Cloud => None,
         }
     }
 }
@@ -589,5 +598,18 @@ pub const MODELS: &[ModelDefinition] = &[
         languages: languages(&["*"]),
         accepts_language_hint: true,
         supports_language_detection: false,
+    },
+    // VibeHex: OpenAI's gpt-transcribe, shown in the picker's Cloud section
+    // only (`transcription::cloud`), never among the local models.
+    ModelDefinition {
+        id: TranscriptionModelId::OpenAiTranscribe,
+        name: text("OpenAI gpt-transcribe"),
+        realtime: "",
+        word_error_rate: None,
+        streams: false,
+        runtime: ModelRuntime::Cloud,
+        languages: languages(&["*"]),
+        accepts_language_hint: true,
+        supports_language_detection: true,
     },
 ];

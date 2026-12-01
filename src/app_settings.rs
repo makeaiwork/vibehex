@@ -43,8 +43,8 @@ pub use assistant_settings::AssistantSettings;
 pub use capture::*;
 pub use chinese::{ChineseScript, chinese_script, cjk_spacing};
 pub use dictation_processing::{
-    CleanupRunsOn, CleanupServerSettings, DictationMode, DictationPostProcessing,
-    DictationProcessingSettings,
+    CleanupRunsOn, CleanupServerSettings, CloudSpeechSettings, DictationMode,
+    DictationPostProcessing, DictationProcessingSettings, OPENAI_CLEANUP_MODEL,
 };
 pub use extra_shortcuts::*;
 pub use files_settings::{DEFAULT_FILES_PROMPT, FilesSettings};
@@ -393,12 +393,11 @@ pub struct AppSettings {
     pub experimental: ExperimentalSettings,
     /// The Labs features' own switches (`crate::labs`).
     pub labs: LabsSettings,
-    /// Labs › Files: transcribing dropped audio and video files.
-    pub files: FilesSettings,
+    pub files: FilesSettings, // Labs › Files: transcribing dropped audio and video files.
     /// Labs › Screenshots' shortcut and folder (macOS).
     pub screenshots: ScreenshotSettings,
-    /// Assistant: answers questions about VibeHex (on by default).
-    pub assistant: AssistantSettings,
+    pub assistant: AssistantSettings, // Assistant: answers questions about VibeHex (on by default).
+    pub cloud_speech: CloudSpeechSettings, // VibeHex: the cloud speech model (`transcription::cloud`).
     /// Start listening when Hex opens (Windows and Linux, where the
     /// listener can be off).
     pub enable_on_launch: bool,
@@ -545,6 +544,7 @@ impl Default for AppSettings {
             files: FilesSettings::default(),
             screenshots: ScreenshotSettings::default(),
             assistant: AssistantSettings::default(),
+            cloud_speech: CloudSpeechSettings::default(),
             enable_on_launch: true,
             paste_with_shift: false,
             gnome_keyboard_shortcuts: false,
@@ -593,9 +593,7 @@ impl KeyboardModelChoice {
         let model = crate::transcription::models::validate(&selection)?;
         match model.runtime {
             crate::transcription::models::ModelRuntime::Gguf(_) => Ok(()),
-            crate::transcription::models::ModelRuntime::AppleSpeech => {
-                Err(eyre!("{} can't be switched to by input source", model.name))
-            }
+            _ => Err(eyre!("{} can't be switched to by input source", model.name)),
         }
     }
 }
@@ -956,7 +954,7 @@ impl AppSettings {
             &self.dictation_processing,
             self.labs.voice_prompt,
         );
-        crate::dictation::cleanup_server::set_saved(&self.dictation_processing.server);
+        crate::dictation::cleanup_server::set_saved(self); // VibeHex: and the cloud speech model's
         chinese::apply_chinese_output(self.chinese_script, self.cjk_spacing);
         crate::dictation::vocabulary::apply(&self.vocabulary, self.vocabulary_boost);
     }

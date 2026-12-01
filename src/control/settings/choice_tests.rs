@@ -148,6 +148,7 @@ fn every_choice_key_matches_its_enum_serde_names() {
                     Runs::Custom,
                     Runs::Local,
                     Runs::Codex,
+                    Runs::Openai,
                 ])
             }
             "transcription_device" => serde_names(&TranscriptionDevice::ALL),
