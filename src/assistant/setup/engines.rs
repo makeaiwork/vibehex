@@ -31,6 +31,7 @@ fn kind_id(kind: Kind) -> &'static str {
         Kind::OpenRouter => "openrouter",
         Kind::Server => "custom",
         Kind::OpenCode => "opencode",
+        Kind::OpenAi => "openai",
     }
 }
 

@@ -107,6 +107,9 @@ struct InferenceJob {
     /// Labs › Stop phrase: the words its capture ended with, read when the
     /// phrase was heard, removed from the transcript before processing.
     stop_phrase: Option<String>,
+    /// VibeHex: why the cloud speech model fell back on a local one, set by
+    /// the engine's run (`transcription::cloud`).
+    fell_back: Arc<Mutex<Option<crate::transcription::cloud::FellBack>>>,
 }
 
 struct ProcessorJob {
@@ -120,6 +123,8 @@ struct ProcessorJob {
     language: String,
     timings: JobTimings,
     recording: Option<crate::history::Recording>,
+    /// VibeHex: History's speech model line when the cloud model fell back.
+    cloud_fallback: Option<String>,
 }
 
 /// Pipeline timings carried from inference through output for the final log.
@@ -206,9 +211,31 @@ struct JobControl {
     /// A printing stop's reply; dropping the job unanswered tells it the
     /// dictation was cancelled or failed.
     print: Mutex<Option<crate::control::PrintReply>>,
+    /// VibeHex: a cloud dictation's audio, for History should no model
+    /// transcribe it (`history::untranscribed`).
+    untranscribed: Mutex<Option<crate::history::untranscribed::Pending>>,
 }
 
 impl JobControl {
+    /// VibeHex: `error`, after a cloud dictation nothing transcribed is kept
+    /// in History, saying so when it was.
+    fn keep_untranscribed(
+        &self,
+        target: TranscriptionTarget,
+        error: String,
+        history: Option<&History>,
+    ) -> String {
+        let pending = self
+            .untranscribed
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        match pending {
+            Some(pending) => pending.keep(target.history_kind(false), error, history),
+            None => error,
+        }
+    }
+
     fn answer_print(&self, transcript: crate::control::PrintedTranscript) {
         if let Some(reply) = self
             .print
@@ -434,6 +461,7 @@ impl DictationWorker {
         };
         let control = Arc::new(JobControl {
             print: Mutex::new(print),
+            ..JobControl::default()
         });
         let (_, selection) = crate::app_settings::transcription_selection();
         let language = selection.language.clone();
@@ -462,16 +490,28 @@ impl DictationWorker {
             TranscriptionTarget::Service => None,
             _ => crate::history::Recording::keep(&samples),
         };
+        // VibeHex: kept for History should the cloud model fail.
+        let application = context.application.clone();
+        let untranscribed = target.history_kind(false).and_then(|_| {
+            crate::history::untranscribed::Pending::of(&selection, &samples, application, audio_ms)
+        });
+        *control
+            .untranscribed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = untranscribed;
         let prepare_ms = submitted_at.elapsed().as_millis();
+        let fell_back = Arc::new(Mutex::new(None)); // VibeHex: `transcription::cloud`
+        let ran = fell_back.clone();
         let offline = Box::new(move |model: &mut WarmTranscriber, samples: Vec<f32>| {
             let _busy = DictationInference::begin();
             let transcriber = model
                 .activate(&selection)
                 .map_err(|error| error.to_string())?;
-            crate::dictation::vocabulary::for_capture(&screen_terms, || {
+            let text = crate::dictation::vocabulary::for_capture(&screen_terms, || {
                 transcriber.transcribe(samples)
-            })
-            .map_err(|error| error.to_string())
+            });
+            *ran.lock().unwrap_or_else(|error| error.into_inner()) = transcriber.take_fell_back();
+            text.map_err(|error| error.to_string())
         });
         let transcript = engine
             .finish_with_chunks(stream, pause_chunks, samples, offline)
@@ -498,6 +538,7 @@ impl DictationWorker {
             recording,
             send_gate,
             stop_phrase,
+            fell_back,
         }) {
             Ok(()) => {
                 state.next_sequence += 1;
@@ -782,7 +823,10 @@ fn run_processor_worker(
                 control: job.control,
                 target: job.target,
                 result: Box::new(Ok(CompletedTranscript {
-                    read: crate::history::read::HistoryRead::of(&job.context, &processed.read),
+                    read: crate::history::read::with_cloud_fallback(
+                        crate::history::read::HistoryRead::of(&job.context, &processed.read),
+                        job.cloud_fallback,
+                    ),
                     text: processed.text,
                     nothing: processed.nothing,
                     raw: job.text,
@@ -854,7 +898,9 @@ fn run_inference_worker(
         let queue_ms = total_started.elapsed().as_millis();
         let inference_started = Instant::now();
         let audio_ms = job.audio_ms;
-        let result = job.transcript.wait().map(|transcribed| {
+        let transcript = job.transcript.wait();
+        let cloud_fallback = cloud_fallback(&job.fell_back); // VibeHex
+        let result = transcript.map(|transcribed| {
             tracing::info!(
                 source = transcribed.source.label(),
                 finish_ms = transcribed.finish_ms,
@@ -904,6 +950,7 @@ fn run_inference_worker(
                         language: job.language,
                         timings,
                         recording: job.recording,
+                        cloud_fallback,
                     })
                     .is_err()
                 {
@@ -912,6 +959,7 @@ fn run_inference_worker(
             }
             result => {
                 let read = crate::history::read::HistoryRead::of(&job.context, &Default::default());
+                let read = crate::history::read::with_cloud_fallback(read, cloud_fallback);
                 let application = job.context.application;
                 let bundle_name = job.context.bundle_name;
                 let recording = job.recording;
@@ -942,6 +990,19 @@ fn run_inference_worker(
             }
         }
     }
+}
+
+/// VibeHex: when the cloud speech model fell back on a local one for this
+/// dictation, says so beside the HUD and gives History's speech model line.
+fn cloud_fallback(
+    fell_back: &Mutex<Option<crate::transcription::cloud::FellBack>>,
+) -> Option<String> {
+    let fell_back = fell_back
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .take()?;
+    crate::rune_ui::live_text::show_notice(fell_back.notice(), std::time::Duration::from_secs(6));
+    Some(fell_back.history_label())
 }
 
 fn join_worker(worker: Option<thread::JoinHandle<()>>, name: &str) {
@@ -1049,7 +1110,9 @@ fn finish_output(
             target,
             result,
         } => {
-            let result = *result;
+            // VibeHex: a cloud dictation nothing transcribed stays in History.
+            let result =
+                (*result).map_err(|error| control.keep_untranscribed(target, error, history));
             let processing = result
                 .as_ref()
                 .ok()
@@ -1380,6 +1443,7 @@ mod tests {
                 send_gate: None,
             },
             recording: None,
+            cloud_fallback: None,
         }
     }
 

@@ -27,7 +27,11 @@ Each result has a timestamp, application, recorded processing mode if present,
 and final text. `--raw` adds the stored pre-processing transcript. Older entries
 may have no app or mode; Hex does not infer missing metadata. With Labs › Keep
 recordings on, an entry whose WAV is still beside the store adds its absolute
-path as `recording` in JSON; every other entry omits it.
+path as `recording` in JSON; every other entry omits it. VibeHex: a dictation
+the cloud speech model couldn't transcribe, with no local model to stand in,
+is kept with empty text: it adds `untranscribed` with the reason (the text
+output prints `Not transcribed: <reason>`) and its `recording` whatever Keep
+recordings says, until History's Transcribe again fills in its text.
 
 - `--since` is inclusive and `--until` is exclusive. A date alone means local
   midnight; `--until 2026-10-20` includes all of October 20.
@@ -200,7 +204,8 @@ type History = {
     raw_text?: string // present only with --raw
     score?: number // present only with --search; higher is more relevant
     snippet?: string // present only with --search; matches wrapped in **
-    recording?: string // absolute path to the kept WAV; only while Labs › Keep recordings has it
+    recording?: string // absolute path to the kept WAV; only while Labs › Keep recordings has it, or the entry is untranscribed
+    untranscribed?: string // VibeHex: why it has no text yet (the cloud speech model failed); final_text is ""
     read?: { // VibeHex, only with --raw: what the dictation read (Enhanced screen vocabulary, Enhanced cursor context)
       screen_terms?: string[] // names read from the window, in order
       cleanup_terms?: string[] // the ones AI cleanup was given

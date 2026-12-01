@@ -102,6 +102,8 @@ fn provider(engine: &Engine) -> Option<&'static str> {
         Some("opencode")
     } else if engine.searches_web() {
         Some("codex")
+    } else if engine.runs_on_openai() {
+        Some("openai") // VibeHex
     } else if engine.streams_from_the_cloud() {
         Some("openrouter")
     } else {

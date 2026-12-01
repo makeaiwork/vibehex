@@ -471,7 +471,9 @@ pub fn file_read(
 /// changed it, else its text.
 pub fn dictation_read(_allowed: &Allowed, sources: &Sources, id: &str) -> Result<Excerpt, String> {
     let no = || format!("No dictation has the id {id:?}; recordings_search finds dictations.");
-    let entries = crate::history::read_snapshot(&sources.history).map_err(|_| no())?;
+    // A dictation kept with no text (`history::untranscribed`) said nothing yet.
+    let entries =
+        crate::history::untranscribed::transcribed_snapshot(&sources.history).map_err(|_| no())?;
     let entry = entries
         .iter()
         .find(|entry| entry.id.to_string() == id.trim())

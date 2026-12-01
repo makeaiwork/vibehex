@@ -425,7 +425,10 @@ pub(crate) fn record_history(
         inference_ms: input.inference_ms,
         total_ms: input.total_started.elapsed().as_millis() as u64,
         recording: input.recording.take(),
-        model: crate::history::dictation_model(),
+        // VibeHex: the local model that stood in for the cloud one, and why.
+        model: (input.read.as_ref())
+            .and_then(|read| read.cloud_fallback.clone())
+            .or_else(crate::history::dictation_model),
         read: input.read.take(), // VibeHex
     };
     match history.record(draft) {

@@ -72,6 +72,9 @@ pub(super) struct Capabilities {
     /// Labs › Transform typed text: run Output steps on text already typed in
     /// the focused field and replace it (Linux).
     pub(super) typed_text: bool,
+    /// VibeHex: the picker's Cloud section, OpenAI gpt-transcribe (macOS,
+    /// whose transcriber runs it; `transcription::cloud`).
+    pub(super) cloud_speech: bool,
 }
 
 impl Capabilities {
@@ -93,6 +96,7 @@ impl Capabilities {
         keyboard_model_switching: true,
         app_model_switching: false,
         typed_text: true,
+        cloud_speech: false,
     };
 
     pub(super) const MACOS: Self = Self {
@@ -113,6 +117,7 @@ impl Capabilities {
         keyboard_model_switching: true,
         app_model_switching: true,
         typed_text: false,
+        cloud_speech: true,
     };
 
     pub(super) const WINDOWS: Self = Self {
@@ -133,6 +138,7 @@ impl Capabilities {
         keyboard_model_switching: true,
         app_model_switching: true,
         typed_text: false,
+        cloud_speech: false,
     };
 
     /// This OS's capabilities, with the rows its window host decides.
@@ -902,6 +908,13 @@ impl Difference {
 #[cfg(test)]
 const DIFFERENCES: &[(&str, Difference)] = &[
     (
+        "cloud_speech",
+        Difference::Pending(
+            "VibeHex ships on macOS; the Linux and Windows engines hold one local GGUF model and \
+             would need the cloud transcriber added",
+        ),
+    ),
+    (
         "meeting_websites",
         Difference::Pending("the meeting watcher reads browser pages only on macOS"),
     ),
@@ -962,7 +975,7 @@ const DIFFERENCES: &[(&str, Difference)] = &[
 impl Capabilities {
     /// Every capability by name. Destructuring makes a new capability a
     /// compile error here until it is named.
-    pub(super) fn fields(self) -> [(&'static str, bool); 16] {
+    pub(super) fn fields(self) -> [(&'static str, bool); 17] {
         let Self {
             os: _,
             meetings,
@@ -981,6 +994,7 @@ impl Capabilities {
             keyboard_model_switching,
             app_model_switching,
             typed_text,
+            cloud_speech,
         } = self;
         [
             ("meetings", meetings),
@@ -999,6 +1013,7 @@ impl Capabilities {
             ("keyboard_model_switching", keyboard_model_switching),
             ("app_model_switching", app_model_switching),
             ("typed_text", typed_text),
+            ("cloud_speech", cloud_speech),
         ]
     }
 }

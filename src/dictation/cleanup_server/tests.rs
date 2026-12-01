@@ -201,7 +201,7 @@ fn opencode_and_the_lab_off_choose_no_server() {
         Server::from_settings(&CleanupServerSettings::default()),
         None
     );
-    set_saved(&CleanupServerSettings {
+    record(&CleanupServerSettings {
         runs_on: CleanupRunsOn::Custom,
         url: LM_STUDIO_URL.into(),
         custom_model: "gemma".into(),

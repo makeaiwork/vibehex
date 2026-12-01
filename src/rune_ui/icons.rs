@@ -330,6 +330,12 @@ line_icon!(
     ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"]
 );
 
+// VibeHex: the cloud speech model's card in the picker.
+line_icon!(
+    CLOUD,
+    "hex-row-cloud",
+    ["M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z"]
+);
 line_icon!(
     INFO,
     "hex-row-info",

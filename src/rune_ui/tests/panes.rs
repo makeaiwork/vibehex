@@ -2367,6 +2367,15 @@ fn platform_goldens() {
     check_golden("meetings-calls", true, PANE_SIZE);
     check_golden("meetings-calls", false, PANE_SIZE);
     check_golden("meetings-calls-empty", true, PANE_SIZE);
+    // VibeHex: the picker's Cloud card asking for the key and in use, and General's
+    // rows for the cloud speech model.
+    check_golden("picker-cloud", false, PANE_SIZE);
+    check_golden("picker-cloud-in-use", true, PANE_SIZE);
+    check_golden("general-cloud", true, PANE_SIZE);
+    // VibeHex: a dictation the cloud model couldn't transcribe, kept in History.
+    for dark in [false, true] {
+        check_golden("history-untranscribed", dark, PANE_SIZE);
+    }
 }
 
 #[test]

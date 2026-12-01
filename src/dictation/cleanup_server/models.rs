@@ -44,13 +44,37 @@ pub fn list(server: &Server, key: Option<&str>) -> Result<Vec<ServerModel>> {
             .map(str::to_owned),
         openrouter: server.provider == Provider::OpenRouter,
         body: None,
+        content_type: None,
         timeout: LIST_DEADLINE,
         limit: MAX_LIST_BYTES,
         name: name.clone(),
         streamed: None,
     }
     .run()?;
-    parse(&name, &body)
+    let mut models = parse(&name, &body)?;
+    // VibeHex: OpenAI lists its speech, image, and other models beside the
+    // chat ones, with nothing that tells them apart but their names.
+    if server.provider == Provider::OpenAi {
+        models.retain(|model| openai_answers_text(&model.id));
+    }
+    Ok(models)
+}
+
+/// Whether an OpenAI model id names a model that answers a chat with text.
+fn openai_answers_text(id: &str) -> bool {
+    const OTHER: [&str; 9] = [
+        "transcribe",
+        "tts",
+        "whisper",
+        "dall-e",
+        "image",
+        "moderation",
+        "realtime",
+        "audio",
+        "search",
+    ];
+    let id = id.to_ascii_lowercase();
+    !OTHER.iter().any(|other| id.contains(other))
 }
 
 #[derive(Deserialize)]
@@ -142,5 +166,22 @@ mod tests {
         );
         assert!(parse("Ollama", b"<html>").is_err());
         assert!(parse("Ollama", br#"{"object":"list"}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn openai_lists_only_its_chat_models() {
+        for id in ["gpt-6-luna", "gpt-6.2-sol", "o4-mini"] {
+            assert!(openai_answers_text(id), "{id}");
+        }
+        for id in [
+            "gpt-transcribe",
+            "whisper-1",
+            "gpt-4o-mini-tts",
+            "gpt-image-1",
+            "omni-moderation-latest",
+            "gpt-realtime",
+        ] {
+            assert!(!openai_answers_text(id), "{id}");
+        }
     }
 }

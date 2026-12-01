@@ -42,6 +42,10 @@ pub(super) fn line(settings: &AppSettings) -> String {
             "With your cleanup engine now, the nearby text is sent to {} with each dictation.",
             "OpenRouter",
         ),
+        Destination::Cloud(Cloud::OpenAi) => tr_fill(
+            "With your cleanup engine now, the nearby text is sent to {} with each dictation.",
+            "OpenAI",
+        ),
     }
 }
 

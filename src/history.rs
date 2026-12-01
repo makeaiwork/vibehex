@@ -4,7 +4,8 @@
 //! History is a product record, deliberately separate from the diagnostic
 //! Activity event stream. Entries hold text and bounded metadata; audio is
 //! kept only while Labs › Keep recordings is on ([`recordings`]), as a file
-//! per entry that follows the entry's retention plus its own byte cap. Labs ›
+//! per entry that follows the entry's retention plus its own byte cap
+//! (VibeHex: and for a dictation kept with no text, [`untranscribed`]). Labs ›
 //! Dictation stats keeps a separate daily rollup ([`usage`]) with counts but
 //! no text, so it can outlive the retention window. Every retention
 //! choice remains subject to hard entry and byte caps, writes are atomic, and
@@ -30,6 +31,7 @@ pub mod recordings;
 pub mod stats;
 #[cfg(all(target_os = "macos", hex_capture))]
 pub(crate) mod timeline;
+pub mod untranscribed; // VibeHex: a cloud dictation kept with no text.
 pub mod usage;
 pub mod versions;
 
@@ -466,7 +468,8 @@ impl HistoryStore {
         // The rollup's first write seeds itself from what History still
         // retains, so enabling Labs › Dictation stats doesn't make the
         // dialog's totals drop. The new entry is added after, exactly once.
-        let yearly = crate::labs::history_stats();
+        // VibeHex: a dictation kept with no text adds nothing until it has some.
+        let yearly = crate::labs::history_stats() && !untranscribed::is_draft(&draft);
         let seed = (yearly && !self.usage.exists()).then(|| self.usage_seed(now_ms));
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
@@ -834,12 +837,19 @@ impl HistoryStore {
         self.entries.drain(..remove);
         changed |= remove > 0;
         // Past the recordings' own cap the oldest entries keep their text.
-        let mut recorded: u64 = self.entries.iter().map(|entry| entry.recording_bytes).sum();
+        // VibeHex: a dictation kept with no text keeps its audio too.
+        let capped = |entry: &HistoryEntry| entry.has_recording() && !entry.is_untranscribed();
+        let mut recorded: u64 = self
+            .entries
+            .iter()
+            .filter(|entry| capped(entry))
+            .map(|entry| entry.recording_bytes)
+            .sum();
         for entry in &mut self.entries {
             if recorded <= self.recording_cap {
                 break;
             }
-            if entry.has_recording() {
+            if capped(entry) {
                 recorded -= entry.recording_bytes;
                 entry.recording_bytes = 0;
                 changed = true;

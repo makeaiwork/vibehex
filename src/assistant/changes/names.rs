@@ -185,6 +185,19 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
         "Language",
         Home::General,
     ),
+    // VibeHex: the cloud speech model's rows, under the speech model.
+    (
+        "cloud_speech.prompt_on",
+        "General › Dictation",
+        "Recognition prompt",
+        Home::General,
+    ),
+    (
+        "cloud_speech.prompt",
+        "General › Dictation",
+        "Recognition prompt",
+        Home::General,
+    ),
     (
         "vocabulary_boost",
         "General › Vocabulary",
@@ -243,6 +256,12 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
     (
         "dictation_processing.server.codex_model",
         "Output › AI cleanup › Codex",
+        "Model",
+        Home::Output,
+    ),
+    (
+        "dictation_processing.server.openai_model",
+        "Output › AI cleanup › OpenAI",
         "Model",
         Home::Output,
     ),
@@ -620,9 +639,10 @@ fn lab_title(settings_key: &str) -> Option<&'static str> {
 /// names aside): Assistant's own, so every language has them.
 #[cfg(test)]
 pub fn words() -> Vec<&'static str> {
-    const BRANDS: [&str; 6] = [
+    const BRANDS: [&str; 7] = [
         "OpenCode",
         "OpenRouter",
+        "OpenAI API",
         "Codex",
         "Apple Intelligence",
         "CPU",
@@ -639,6 +659,7 @@ pub fn words() -> Vec<&'static str> {
 const LABELS: &[(&str, &str)] = &[
     ("opencode", "OpenCode"),
     ("openrouter", "OpenRouter"),
+    ("openai", "OpenAI API"),
     ("custom", "Your server"),
     ("local", "Built in"),
     ("codex", "Codex"),

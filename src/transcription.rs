@@ -4,6 +4,7 @@ pub(crate) mod background_priority;
 #[cfg(target_os = "macos")]
 pub(crate) mod benchmark;
 pub(crate) mod cjk_spacing;
+pub(crate) mod cloud; // VibeHex: OpenAI gpt-transcribe
 #[cfg(all(
     target_arch = "x86_64",
     any(target_os = "linux", target_os = "windows")
@@ -83,6 +84,8 @@ pub struct SpeechBackend {
 pub enum Transcriber {
     Gguf(Box<Parakeet>),
     AppleSpeech(AppleSpeech),
+    /// VibeHex: OpenAI's gpt-transcribe (`cloud`).
+    Cloud(Box<cloud::CloudTranscriber>),
 }
 
 #[cfg(target_os = "macos")]
@@ -104,6 +107,9 @@ impl Transcriber {
                 .map(Box::new)
                 .map(Self::Gguf),
             ModelRuntime::AppleSpeech => AppleSpeech::load(selection).map(Self::AppleSpeech),
+            ModelRuntime::Cloud => cloud::CloudTranscriber::load(selection)
+                .map(Box::new)
+                .map(Self::Cloud),
         }
     }
 
@@ -111,6 +117,7 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => model.matches_selection(selection),
             Self::AppleSpeech(model) => model.matches_selection(selection),
+            Self::Cloud(model) => model.matches_selection(selection),
         }
     }
 
@@ -119,7 +126,7 @@ impl Transcriber {
     pub fn prewarm(&mut self) -> Result<()> {
         match self {
             Self::Gguf(model) => model.prewarm(),
-            Self::AppleSpeech(_) => Ok(()),
+            Self::AppleSpeech(_) | Self::Cloud(_) => Ok(()),
         }
     }
 
@@ -132,6 +139,7 @@ impl Transcriber {
                 model.transcribe(&samples)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples).map(|result| result.text),
+            Self::Cloud(model) => model.transcribe(samples),
         }
     }
 
@@ -178,6 +186,7 @@ impl Transcriber {
                     })
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::Cloud(model) => model.transcribe_segments(samples),
         }
     }
 
@@ -191,6 +200,7 @@ impl Transcriber {
             }
             // Apple Speech segments the whole clip itself.
             Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::Cloud(model) => model.transcribe_segments(samples),
         }
     }
 
@@ -200,6 +210,16 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => model.timestamps(),
             Self::AppleSpeech(_) => crate::transcription::transcript::TimestampLevel::Segment,
+            Self::Cloud(_) => crate::transcription::transcript::TimestampLevel::None,
+        }
+    }
+
+    /// VibeHex: why the cloud model's last clip was transcribed by a local
+    /// model instead, once; `None` for every other model.
+    pub(crate) fn take_fell_back(&mut self) -> Option<cloud::FellBack> {
+        match self {
+            Self::Cloud(model) => model.take_fell_back(),
+            Self::Gguf(_) | Self::AppleSpeech(_) => None,
         }
     }
 }

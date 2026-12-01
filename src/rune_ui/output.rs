@@ -22,7 +22,7 @@ use crate::app_settings::DictationMode;
 use crate::desktop::i18n::{tr, tr_fill};
 use crate::dictation::text_replacements::ReplacementSet;
 
-mod ai_cleanup;
+pub(super) mod ai_cleanup; // VibeHex: its key field serves the cloud speech model too
 mod codex_cleanup;
 mod examples;
 pub(super) mod local_cleanup;
@@ -951,6 +951,41 @@ pub(super) fn codex_signed_out(ui: &mut Ui) {
 }
 
 /// Labs › Clean up on your own server, built in, its model downloading.
+/// VibeHex: the `output-ai-cleanup*` scenes, Output with AI cleanup's
+/// section on each engine, from a Wayland desktop.
+pub(super) mod cleanup_scenes {
+    use super::super::{Pane, Ui, portal_fixture};
+
+    fn scene(ui: &mut Ui, engine: fn(&mut Ui)) {
+        *ui = portal_fixture();
+        super::fixture(ui);
+        engine(ui);
+        ui.pane = Pane::Output;
+    }
+
+    pub(in crate::rune_ui) fn custom(ui: &mut Ui) {
+        scene(ui, super::ai_cleanup_fixture);
+    }
+
+    pub(in crate::rune_ui) fn codex(ui: &mut Ui) {
+        scene(ui, super::ai_cleanup_codex_fixture);
+    }
+
+    pub(in crate::rune_ui) fn local(ui: &mut Ui) {
+        scene(ui, super::ai_cleanup_local_fixture);
+    }
+
+    pub(in crate::rune_ui) fn openai(ui: &mut Ui) {
+        scene(ui, super::ai_cleanup_openai_fixture);
+    }
+}
+
+/// VibeHex: Labs › Clean up on your own server on OpenAI.
+pub(super) fn ai_cleanup_openai_fixture(ui: &mut Ui) {
+    ai_cleanup::fixture(ui);
+    ai_cleanup::openai_fixture(ui);
+}
+
 pub(super) fn ai_cleanup_local_fixture(ui: &mut Ui) {
     ai_cleanup::fixture(ui);
     ui.settings.dictation_processing.server.runs_on = crate::app_settings::CleanupRunsOn::Local;

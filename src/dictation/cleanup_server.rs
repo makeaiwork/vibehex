@@ -1,5 +1,5 @@
-//! Labs › Clean up on your own server: a dictation's rewrite on OpenRouter or
-//! any OpenAI-compatible server (LM Studio, Ollama, Groq, Gemini, OpenAI)
+//! Labs › Clean up on your own server: a dictation's rewrite on OpenRouter,
+//! OpenAI, or any OpenAI-compatible server (LM Studio, Ollama, Groq, Gemini)
 //! instead of OpenCode.
 //!
 //! One blocking `POST {base}/chat/completions` per dictation through Hex's
@@ -29,10 +29,16 @@ use std::time::{Duration, Instant};
 use color_eyre::eyre::{Result, eyre};
 use serde::{Deserialize, Serialize};
 
-use crate::app_settings::{CleanupRunsOn, CleanupServerSettings, DictationProcessingSettings};
+use crate::app_settings::{
+    AppSettings, CleanupRunsOn, CleanupServerSettings, DictationProcessingSettings,
+    OPENAI_CLEANUP_MODEL,
+};
 use crate::dictation::cleanup_pieces::Streamed;
 
 pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
+/// OpenAI's API: AI cleanup's chat completions and the cloud speech model's
+/// transcriptions (`transcription::cloud`) share it and its key.
+pub const OPENAI_URL: &str = "https://api.openai.com/v1";
 pub const LM_STUDIO_URL: &str = "http://127.0.0.1:1234/v1";
 pub const OLLAMA_URL: &str = "http://127.0.0.1:11434/v1";
 /// How long Test waits: a local server may still be loading its model.
@@ -47,8 +53,14 @@ const ERROR_EXCERPT: usize = 200;
 
 static SAVED: RwLock<Option<CleanupServerSettings>> = RwLock::new(None);
 
-/// Records the saved choice (`AppSettings::apply_runtime`).
-pub fn set_saved(settings: &CleanupServerSettings) {
+/// Records the saved choices (`AppSettings::apply_runtime`): the cleanup
+/// server, and the cloud speech model's settings (`transcription::cloud`).
+pub fn set_saved(settings: &AppSettings) {
+    record(&settings.dictation_processing.server);
+    crate::transcription::cloud::set_saved(&settings.cloud_speech);
+}
+
+fn record(settings: &CleanupServerSettings) {
     if let Ok(mut saved) = SAVED.write() {
         *saved = Some(settings.clone());
     }
@@ -97,6 +109,8 @@ pub enum Provider {
     Local,
     /// The Codex CLI, signed in on its own; Hex keeps no key for it.
     Codex,
+    /// OpenAI's API. Its key is the cloud speech model's too.
+    OpenAi,
 }
 
 impl Provider {
@@ -106,6 +120,7 @@ impl Provider {
             Self::Custom => "custom",
             Self::Local => "local",
             Self::Codex => "codex",
+            Self::OpenAi => "openai",
         }
     }
 }
@@ -145,6 +160,15 @@ impl Server {
                 model: local_models::chosen(&settings.local_model).id.into(),
                 effort: String::new(),
             }),
+            CleanupRunsOn::Openai => Some(Self {
+                provider: Provider::OpenAi,
+                url: OPENAI_URL.into(),
+                model: match settings.openai_model.trim() {
+                    "" => OPENAI_CLEANUP_MODEL.into(),
+                    model => model.into(),
+                },
+                effort: String::new(),
+            }),
             CleanupRunsOn::Codex => Some(Self {
                 provider: Provider::Codex,
                 url: String::new(),
@@ -162,6 +186,7 @@ impl Server {
             Provider::Local => local_models::chosen(&self.model).name.into(),
             Provider::Custom => server_name(&self.url),
             Provider::Codex => "Codex".into(),
+            Provider::OpenAi => "OpenAI API".into(),
         }
     }
 }
@@ -319,6 +344,7 @@ pub fn count_tokens(
         key: Some(endpoint.key),
         openrouter: false,
         body: Some(serde_json::to_vec(&Tokenize { content: text })?),
+        content_type: None,
         timeout: deadline,
         limit: MAX_RESPONSE_BYTES * 4,
         name: model.name.into(),
@@ -394,6 +420,9 @@ fn generate_with_key(
     if server.provider == Provider::OpenRouter && key.is_none() {
         return Err(eyre!("add your OpenRouter API key"));
     }
+    if server.provider == Provider::OpenAi && key.is_none() {
+        return Err(eyre!("add your OpenAI API key"));
+    }
     let url = endpoint(&server.url);
     let parsed = url::Url::parse(&url).map_err(|_| eyre!("{name}'s URL isn't valid: {url}"))?;
     let body = serde_json::to_vec(&ChatRequest {
@@ -408,7 +437,10 @@ fn generate_with_key(
                 content: transcript,
             },
         ],
-        temperature: 0.0,
+        // OpenAI's current models reason and refuse a temperature; they
+        // answer at once with no reasoning.
+        temperature: (server.provider != Provider::OpenAi).then_some(0.0),
+        reasoning_effort: (server.provider == Provider::OpenAi).then_some("none"),
         // Streamed only for Labs › Cleanup progress, which shows the
         // answer arriving; a server that ignores it answers whole.
         stream: streamed.is_some(),
@@ -419,6 +451,7 @@ fn generate_with_key(
         key: key.map(str::to_owned),
         openrouter: server.provider == Provider::OpenRouter,
         body: Some(body),
+        content_type: None,
         timeout: deadline,
         limit: MAX_RESPONSE_BYTES,
         name: name.clone(),
@@ -453,6 +486,34 @@ fn generate_with_key(
     }
 }
 
+/// One POST of `body` (of `content_type`) with `key`, for the cloud speech
+/// model (`transcription::cloud`): the answer's body, or why the service
+/// refused or couldn't be reached. Runs on the caller's thread.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn post(
+    url: &str,
+    key: &str,
+    content_type: String,
+    body: Vec<u8>,
+    timeout: Duration,
+    name: &str,
+) -> Result<Vec<u8>> {
+    let parsed = url::Url::parse(url).map_err(|_| eyre!("{name}'s URL isn't valid: {url}"))?;
+    Exchange {
+        url: url.into(),
+        loopback: is_loopback(&parsed),
+        key: Some(key.into()),
+        openrouter: false,
+        body: Some(body),
+        content_type: Some(content_type),
+        timeout,
+        limit: MAX_RESPONSE_BYTES,
+        name: name.into(),
+        streamed: None,
+    }
+    .run()
+}
+
 /// `{base}/chat/completions`, whether or not the base ends in a slash or
 /// already names the endpoint.
 fn endpoint(base: &str) -> String {
@@ -481,7 +542,10 @@ pub(crate) fn is_loopback(url: &url::Url) -> bool {
 struct ChatRequest<'a> {
     model: &'a str,
     messages: [Message<'a>; 2],
-    temperature: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'static str>,
     stream: bool,
 }
 
@@ -515,6 +579,8 @@ struct Exchange {
     key: Option<String>,
     openrouter: bool,
     body: Option<Vec<u8>>,
+    /// The body's type when it is not JSON (a multipart upload).
+    content_type: Option<String>,
     timeout: Duration,
     /// The most of the answer's body read.
     limit: u64,
@@ -541,7 +607,8 @@ impl Exchange {
             .method(if self.body.is_some() { "POST" } else { "GET" })
             .uri(self.url.as_str());
         if self.body.is_some() {
-            builder = builder.header("Content-Type", "application/json");
+            let content_type = self.content_type.as_deref().unwrap_or("application/json");
+            builder = builder.header("Content-Type", content_type);
         }
         if let Some(key) = &self.key {
             builder = builder.header("Authorization", format!("Bearer {key}"));

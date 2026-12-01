@@ -83,11 +83,8 @@ pub(super) const SCENES: &[Scene] = &[
             ..Default::default()
         });
     }),
-    ("history", |ui| {
-        *ui = portal_fixture();
-        ui.history = history::HistoryPane::fixture_read(); // VibeHex: one that read
-        ui.pane = Pane::History;
-    }),
+    ("history", history::read::scene), // VibeHex: one that read
+    ("history-untranscribed", history::untranscribed::scene), // VibeHex: kept with no text
     ("about", |ui| {
         *ui = mac_fixture();
         ui.pane = Pane::About;
@@ -135,8 +132,7 @@ pub(super) const SCENES: &[Scene] = &[
         crate::labs::apply(&ui.settings.labs);
         ui.pane = Pane::History;
     }),
-    // Two entries selected, with the card
-    // that copies or deletes them.
+    // Two entries selected, with the card that copies or deletes them.
     ("history-selection", |ui| {
         *ui = portal_fixture();
         ui.history = history::HistoryPane::fixture_selection();
@@ -268,24 +264,10 @@ pub(super) const SCENES: &[Scene] = &[
         *ui = portal_fixture();
         output::trust_fixture(ui);
     }),
-    ("output-ai-cleanup", |ui| {
-        *ui = portal_fixture();
-        output::fixture(ui);
-        output::ai_cleanup_fixture(ui);
-        ui.pane = Pane::Output;
-    }),
-    ("output-ai-cleanup-codex", |ui| {
-        *ui = portal_fixture();
-        output::fixture(ui);
-        output::ai_cleanup_codex_fixture(ui);
-        ui.pane = Pane::Output;
-    }),
-    ("output-ai-cleanup-local", |ui| {
-        *ui = portal_fixture();
-        output::fixture(ui);
-        output::ai_cleanup_local_fixture(ui);
-        ui.pane = Pane::Output;
-    }),
+    ("output-ai-cleanup", output::cleanup_scenes::custom),
+    ("output-ai-cleanup-codex", output::cleanup_scenes::codex),
+    ("output-ai-cleanup-local", output::cleanup_scenes::local),
+    ("output-ai-cleanup-openai", output::cleanup_scenes::openai),
     ("output-empty", |ui| {
         *ui = portal_fixture();
         ui.pane = Pane::Output;
@@ -334,6 +316,9 @@ pub(super) const SCENES: &[Scene] = &[
         *ui = portal_fixture();
         picker::fixture(ui, None);
     }),
+    ("picker-cloud", picker::cloud::picker_scene), // VibeHex: the Cloud row's key field
+    ("picker-cloud-all", picker::cloud::picker_all_scene),
+    ("picker-cloud-in-use", picker::cloud::picker_in_use_scene),
     ("picker-downloading", |ui| {
         *ui = portal_fixture();
         picker::fixture(ui, Some(TranscriptionModelId::CohereTranscribe));
@@ -499,6 +484,7 @@ pub(super) const SCENES: &[Scene] = &[
     }),
     // macOS and Windows surfaces, from preview data (see `platform`).
     ("mac-settings", |ui| *ui = mac_fixture()),
+    ("general-cloud", picker::cloud::general_scene), // VibeHex: the cloud model's key and prompt
     // Paste last dictation changed from its default, then off: Reset brings
     // the default back.
     ("mac-settings-reset", |ui| {

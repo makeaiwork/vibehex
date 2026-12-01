@@ -202,6 +202,10 @@ struct HistoryRow<'a> {
     /// VibeHex: what the dictation read (`history::read`), with `--raw`.
     #[serde(skip_serializing_if = "Option::is_none")]
     read: Option<&'a crate::history::read::HistoryRead>,
+    /// VibeHex: why a dictation kept in History has no text yet: the cloud
+    /// speech model failed and nothing stood in (`history::untranscribed`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    untranscribed: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -272,6 +276,7 @@ fn history_output<'a>(
                 .and_then(|recordings| recordings::saved(recordings, entry))
                 .map(|path| path.to_string_lossy().into_owned()),
             read: entry.read.as_ref().filter(|_| args.raw),
+            untranscribed: entry.untranscribed(),
         })
         .collect();
     Ok(HistoryOutput {
@@ -522,11 +527,10 @@ pub fn history(args: &HistoryArgs) -> Result<()> {
     let entries =
         crate::history::read_snapshot(&history).wrap_err("could not read history.json")?;
     let settings = AppSettings::read().wrap_err("could not read settings.json")?;
-    let recordings = keep_recordings(&settings).then(|| {
-        let directory = recordings::directory(&history);
-        std::path::absolute(&directory).unwrap_or(directory)
-    });
-    let output = history_output(
+    let directory = recordings::directory(&history);
+    let directory = std::path::absolute(&directory).unwrap_or(directory);
+    let recordings = keep_recordings(&settings).then(|| directory.clone());
+    let mut output = history_output(
         &entries,
         args,
         retention(&root)?.0,
@@ -534,6 +538,17 @@ pub fn history(args: &HistoryArgs) -> Result<()> {
         &crate::dictation::vocabulary::read_saved(&root),
         recordings.as_deref(),
     )?;
+    // VibeHex: a dictation kept with no text names its audio whatever Labs ›
+    // Keep recordings says: it is kept to be transcribed again.
+    for row in output
+        .entries
+        .iter_mut()
+        .filter(|row| row.untranscribed.is_some())
+    {
+        row.recording = (entries.iter().find(|entry| entry.id == row.id))
+            .and_then(|entry| recordings::saved(&directory, entry))
+            .map(|path| path.to_string_lossy().into_owned());
+    }
     let mut out = io::stdout().lock();
     if args.json {
         return write_json(&mut out, &output);
@@ -551,7 +566,11 @@ pub fn history(args: &HistoryArgs) -> Result<()> {
         if let Some(score) = row.score {
             write!(out, " · score {score:.1}")?;
         }
-        writeln!(out, "\n{}", row.final_text)?;
+        match row.untranscribed {
+            // VibeHex: kept with no text (`history::untranscribed`).
+            Some(reason) => writeln!(out, "\nNot transcribed: {reason}")?,
+            None => writeln!(out, "\n{}", row.final_text)?,
+        }
         if let Some(raw) = row.raw_text {
             writeln!(out, "Raw: {raw}")?;
         }

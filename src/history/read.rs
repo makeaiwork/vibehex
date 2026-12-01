@@ -145,6 +145,35 @@ pub struct HistoryRead {
     /// the app gave any text.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nearby_tried: bool,
+    /// The cloud speech model failed, so a local model transcribed it:
+    /// History's speech model line, naming that model and why
+    /// (`transcription::cloud`). Not something read: it rides here because
+    /// this record already goes from the dictation to its entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_fallback: Option<String>,
+    /// The dictation has no text yet: the cloud speech model failed and no
+    /// local model could stand in. Why, as the failure said; its audio is
+    /// kept until it is transcribed or the entry leaves History
+    /// ([`super::untranscribed`]). Rides here as `cloud_fallback` does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub untranscribed: Option<String>,
+}
+
+/// `read` with History's speech model line for a dictation the cloud
+/// speech model fell back on a local model for, when it did.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn with_cloud_fallback(
+    read: Option<HistoryRead>,
+    label: Option<String>,
+) -> Option<HistoryRead> {
+    let Some(label) = label else {
+        return read;
+    };
+    HistoryRead {
+        cloud_fallback: Some(label),
+        ..read.unwrap_or_default()
+    }
+    .kept()
 }
 
 impl HistoryRead {
@@ -160,8 +189,15 @@ impl HistoryRead {
             asked_again: given.asked_again,
             screen_tried: context.read_tried.screen,
             nearby_tried: context.read_tried.nearby,
+            cloud_fallback: None,
+            untranscribed: None,
         }
         .kept()
+    }
+
+    /// Whether either lab read: what the "What VibeHex read" section shows.
+    pub fn read_anything(&self) -> bool {
+        self.read_names() || self.read_nearby().is_some()
     }
 
     /// Bounded as History bounds its other fields, and `None` when neither
@@ -198,12 +234,20 @@ impl HistoryRead {
             nearby,
             screen_tried: self.screen_tried,
             nearby_tried: self.nearby_tried,
+            cloud_fallback: self
+                .cloud_fallback
+                .map(|label| truncated(&label, MAX_LABEL_BYTES)),
+            untranscribed: self
+                .untranscribed
+                .map(|reason| truncated(&reason, super::MAX_FALLBACK_BYTES)),
         };
         (!read.screen_terms.is_empty()
             || read.nearby.is_some()
             || read.screen_tried
-            || read.nearby_tried)
-            .then_some(read)
+            || read.nearby_tried
+            || read.cloud_fallback.is_some()
+            || read.untranscribed.is_some())
+        .then_some(read)
     }
 
     /// The bytes of text it holds, for History's text cap.
@@ -218,6 +262,7 @@ impl HistoryRead {
             + self.nearby.as_ref().map_or(0, |nearby| {
                 nearby.before.len() + nearby.selected.len() + nearby.after.len()
             })
+            + self.untranscribed.as_ref().map_or(0, String::len)
     }
 
     /// Whether Screen vocabulary read the window: it found names, or says it

@@ -61,6 +61,9 @@ impl Shown {
 /// The section for `entry`'s record, if it has one.
 pub(super) fn section(ui: &Ui, p: Paint, entry: &HistoryEntry) -> Option<El> {
     let (id, read) = (entry.id, entry.read.as_ref()?);
+    if !read.read_anything() {
+        return None; // VibeHex: a record of the cloud model's fallback alone
+    }
     let shown = &ui.history.read;
     let open = shown.open(id);
     let mut section = col().key("read").gap(14.0).child(heading(p, id, open));
@@ -281,10 +284,18 @@ fn lines(words: &str, font: rune::TextStyle) -> usize {
     (height / line.max(1.0)).round() as usize
 }
 
+/// The `history` scene: the rewritten dictation with what VibeHex read for
+/// it.
+pub(in crate::rune_ui) fn scene(ui: &mut super::super::Ui) {
+    *ui = super::super::portal_fixture();
+    ui.history = HistoryPane::fixture_read();
+    ui.pane = super::super::Pane::History;
+}
+
 impl HistoryPane {
     /// The History scene's entries, the rewritten one with what VibeHex
     /// read for it (the section folded, as it opens).
-    pub(in crate::rune_ui) fn fixture_read() -> Self {
+    fn fixture_read() -> Self {
         let mut pane = Self::fixture();
         if let Some(entry) = pane.entries.iter_mut().find(|entry| entry.id == 2) {
             entry.read = Some(fixture());
@@ -317,6 +328,8 @@ fn fixture() -> HistoryRead {
         asked_again: true,
         screen_tried: true,
         nearby_tried: true,
+        cloud_fallback: None,
+        untranscribed: None,
     }
 }
 

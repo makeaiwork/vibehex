@@ -562,7 +562,7 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
                     p,
                     Item {
                         key: format!("history-entry{id}"),
-                        title: e.final_text.replace('\n', " "),
+                        title: super::untranscribed::title(e), // VibeHex: maybe none yet.
                         // VibeHex: the parts set apart, no middle dot.
                         meta: if e.cancelled {
                             apart(&[tr(e.kind.label()), tr("Cancelled")])

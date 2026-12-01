@@ -21,8 +21,15 @@ pub(super) const VIBEHEX_KEYS: &[Key] = &[
     ),
     key(
         "dictation_processing.server.runs_on",
-        Kind::Choice(&["opencode", "openrouter", "custom", "local", "codex"]),
-        "Where dictation cleanup runs, with labs.ai_cleanup_server: OpenCode, OpenRouter, your own OpenAI-compatible server, a model Hex downloads (local, macOS), or the Codex CLI on your ChatGPT plan (codex)",
+        Kind::Choice(&[
+            "opencode",
+            "openrouter",
+            "custom",
+            "local",
+            "codex",
+            "openai",
+        ]),
+        "Where dictation cleanup runs, with labs.ai_cleanup_server: OpenCode, OpenRouter, your own OpenAI-compatible server, a model Hex downloads (local, macOS), the Codex CLI on your ChatGPT plan (codex), or OpenAI with openai_api_key (openai)",
     ),
     key(
         "dictation_processing.server.url",

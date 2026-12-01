@@ -1032,3 +1032,51 @@ fn copy_dir_all(src: &Path, dst: &Path) {
         }
     }
 }
+
+/// VibeHex: a dictation kept with no text (`history::untranscribed`) says
+/// why, with or without `--raw`, and never passes for something said.
+#[test]
+fn history_json_marks_a_dictation_kept_with_no_text() {
+    use crate::history::read::HistoryRead;
+    let mut entries = entries();
+    entries[1].raw_text.clear();
+    entries[1].final_text.clear();
+    entries[1].read = Some(HistoryRead {
+        untranscribed: Some("OpenAI couldn't transcribe it (no internet)".into()),
+        ..Default::default()
+    });
+    let output = history_output(
+        &entries,
+        &args(&["--oldest-first"]),
+        HistoryRetention::Week,
+        NOW,
+        &[],
+        None,
+    )
+    .unwrap();
+    let rows = serde_json::to_value(&output).unwrap()["entries"].clone();
+    let rows = rows.as_array().unwrap();
+    let kept = rows.iter().find(|row| row["id"] == entries[1].id).unwrap();
+    assert_eq!(
+        kept["untranscribed"],
+        "OpenAI couldn't transcribe it (no internet)"
+    );
+    assert_eq!(kept["final_text"], "");
+    let others = rows.iter().filter(|row| row["id"] != entries[1].id);
+    assert!(others.clone().count() > 0);
+    assert!(
+        others
+            .into_iter()
+            .all(|row| row.get("untranscribed").is_none())
+    );
+    let found = history_output(
+        &entries,
+        &args(&["--grep", "openai"]),
+        HistoryRetention::Week,
+        NOW,
+        &[],
+        None,
+    )
+    .unwrap();
+    assert!(found.entries.is_empty(), "the reason is not its text");
+}

@@ -15,6 +15,7 @@ mod assistant_keys;
 mod check;
 #[cfg(test)]
 mod choice_tests;
+mod cloud_keys; // VibeHex
 mod codex_keys;
 mod files_keys;
 mod hotkeys;
@@ -94,6 +95,7 @@ fn keys() -> impl Iterator<Item = &'static Key> {
         .chain(CAPTURE_KEYS)
         .chain(vibehex_keys::VIBEHEX_KEYS)
         .chain(codex_keys::CODEX_KEYS)
+        .chain(cloud_keys::CLOUD_KEYS)
         .chain(meeting_notes_keys::MEETING_NOTES_KEYS)
         .chain(files_keys::FILES_KEYS)
         .chain(assistant_keys::ASSISTANT_KEYS)
@@ -165,7 +167,7 @@ fn recognition_hints(settings: &AppSettings) -> SettingValue {
 /// Labs › Clean up on your own server's API keys. They live in the OS
 /// credential store, never in settings.json: `set` saves one (`none`
 /// removes it) and `get` says only whether one is saved.
-const API_KEYS: [(&str, crate::dictation::cleanup_server::Provider); 2] = [
+const API_KEYS: [(&str, crate::dictation::cleanup_server::Provider); 3] = [
     (
         "dictation_processing.server.openrouter_api_key",
         crate::dictation::cleanup_server::Provider::OpenRouter,
@@ -173,6 +175,11 @@ const API_KEYS: [(&str, crate::dictation::cleanup_server::Provider); 2] = [
     (
         "dictation_processing.server.custom_api_key",
         crate::dictation::cleanup_server::Provider::Custom,
+    ),
+    // VibeHex: the cloud speech model's, which AI cleanup on OpenAI shares.
+    (
+        "openai_api_key",
+        crate::dictation::cleanup_server::Provider::OpenAi,
     ),
 ];
 
@@ -184,9 +191,17 @@ fn api_key_value(name: &str, provider: crate::dictation::cleanup_server::Provide
         kind: Kind::Text.name().into(),
         choices: Vec::new(),
         writable: true,
-        about: "API key for dictation cleanup, kept in the keychain (Credential Manager on \
-                Windows, an owner-only file on Linux); shows only set or unset"
-            .into(),
+        about: match provider {
+            crate::dictation::cleanup_server::Provider::OpenAi => {
+                "OpenAI API key for the cloud speech model and AI cleanup on OpenAI, kept in the \
+                 keychain; shows only set or unset"
+            }
+            _ => {
+                "API key for dictation cleanup, kept in the keychain (Credential Manager on \
+                 Windows, an owner-only file on Linux); shows only set or unset"
+            }
+        }
+        .into(),
         available: true,
     }
 }
@@ -202,6 +217,7 @@ pub fn set_api_key(name: &str, raw: &str) -> Option<Result<super::ControlReply, 
         crate::dictation::cleanup_server::Provider::Custom => "your server's",
         crate::dictation::cleanup_server::Provider::Local => "the built-in model's",
         crate::dictation::cleanup_server::Provider::Codex => "Codex's",
+        crate::dictation::cleanup_server::Provider::OpenAi => "OpenAI",
     };
     Some(
         crate::dictation::cleanup_server::keys::set(provider, if clear { "" } else { raw })

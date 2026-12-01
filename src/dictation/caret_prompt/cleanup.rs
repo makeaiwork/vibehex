@@ -58,6 +58,7 @@ pub(crate) enum Destination {
 pub(crate) enum Cloud {
     Codex,
     OpenRouter,
+    OpenAi,
     /// The person's own server at an address that is not this computer, by
     /// its host; empty when the address names none.
     Server(String),
@@ -75,6 +76,7 @@ pub(crate) fn destination(server: Option<&Server>) -> Destination {
         Provider::Local => Destination::ThisComputer,
         Provider::Codex => Destination::Cloud(Cloud::Codex),
         Provider::OpenRouter => Destination::Cloud(Cloud::OpenRouter),
+        Provider::OpenAi => Destination::Cloud(Cloud::OpenAi),
         Provider::Custom => match url::Url::parse(server.url.trim()) {
             Ok(url) if cleanup_server::is_loopback(&url) => Destination::ThisComputer,
             Ok(url) => Destination::Cloud(Cloud::Server(url.host_str().unwrap_or("").into())),

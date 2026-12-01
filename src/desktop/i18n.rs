@@ -830,6 +830,9 @@ mod tests {
         include_str!("../screenshots.rs"),
         include_str!("../rune_ui/picker.rs"),
         include_str!("../rune_ui/picker/compare.rs"),
+        include_str!("../rune_ui/picker/cloud.rs"), // VibeHex
+        include_str!("../transcription/cloud.rs"),  // VibeHex
+        include_str!("../rune_ui/output/ai_cleanup.rs"), // VibeHex
         include_str!("../rune_ui/picker/facts.rs"),
         include_str!("../rune_ui/picker/list.rs"),
         include_str!("../rune_ui/platform_settings.rs"),
