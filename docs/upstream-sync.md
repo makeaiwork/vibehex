@@ -75,7 +75,7 @@ standing decisions are answers the owner has already given, and each sync gets o
 
 ## Syncs
 
-### 2026-11-30: upstream 921d05d0 (765 commits, Hex 3.5.0 to 3.5.2) — plan
+### 2026-11-30: upstream 14aa26be (767 commits, Hex 3.5.0 to 3.5.2)
 
 - Base: 5f01839e (sync of 2026-11-16). Fork at baed9705 (3.4.0-vibe.8). Branch `sync/upstream-2026-11-30`.
 - Size: 363 conflict hunks in 126 text files, 12 modify/delete, 100 binary files. Upstream's commits:
@@ -178,6 +178,49 @@ standing decisions are answers the owner has already given, and each sync gets o
 - Assistant, Files, About and setup in Hungarian, Turkish and Traditional Chinese.
 - Neutral voice, Rewrite as a prompt and the Modes editor on the fork's engines (with Voice prompt
   and Apple Intelligence, still open from 2026-11-16).
+- Split the eight files the merge pushed over 1,500 lines (ratcheted in
+  `scripts/file-size-exceptions.txt`): `rune_ui/scenes/mod.rs` (1,779) first, then
+  `rune_ui/history.rs`, `rune_ui/labs.rs`, `desktop/onboarding.rs`, `rune_ui.rs`,
+  `rune_ui/controls.rs`, `rune_ui/modes.rs`, `capture_host/routing.rs`.
+- GigaAM-v4 and GigaAM-Multilingual-v2 (the owner's request of 2026-11-30): wait until
+  handy-computer/transcribe.cpp#285 (Zapformer) is merged and released, then move the engine pin,
+  add both in Labs, off by default, with a Russian quality run and a check of every other model.
+- Assistant's chat fixtures still say Meetings is "in Labs" and name "Detected calls"; the cards
+  around them are right. CLI descriptions in `labs/description.rs` still say "Hex" as before.
+
+**What happened** (merge in `/Volumes/DropboxSSD/dev/wt/sync-upstream-2026-11-30`)
+
+- Upstream moved two commits past the survey (#3162, #3164); the merge took 14aa26be.
+- Six area agents resolved their files; the lead took the shared ones (Cargo, build.rs, nextest,
+  size exceptions, the i18n tables). About 40 compile breaks had no marker.
+- Fixed because of the merge, beyond the plan: upstream made `transcription.model` and
+  `transcription.language` read-only for `hex settings set`, so every Assistant card that changed
+  the model was refused (`control::settings::unavailable_to_cards` lets cards set them, as
+  `apply_all` does); Download on a model this build can't run went to an empty download page (now
+  the row fails with its reason and Try again); Select lines in a meeting started a selection on
+  the Summary tab nobody could see (it opens Transcript); the Labs page needed a frame only for its
+  chips' width, which broke Assistant's lit place; Signature's default is "Sent from VibeHex";
+  Transcribe dropped audio hides only on macOS, where Files takes the drops; the fork's badge
+  "Suggested" met upstream's group header of the same name (now "Recommended").
+- The guide's whole-text budget is 55k tokens (was 50k): 40 new short articles took it to 53k.
+- The fork's notes that lived in Hex's long feature maps are in `docs/features/vibehex.md`.
+- "Set me up like Denis" re-exported from the owner's settings (91 terms; Monki and DingDone
+  stay out; Also pause the browser is dropped while While dictating lowers volume, the owner's
+  choice of 2026-12-01, and `scripts/export-preset` keeps that rule).
+
+**Checks**
+
+- macOS `scripts/check`: fmt, code shape, clippy, every test (see the final run in the PR).
+- Linux (arm64 Ubuntu 24.04 container): clippy clean; every test passes but the two that refuse
+  root (the installer move and the read-only agent install folder), which pass as an unprivileged
+  user.
+- Golden images: about 390 regenerated (324 on Linux, the capture capsule's on the Mac); 205 with
+  a layout change were looked at one by one beside the fork's image from before, the rest differ
+  only in glyph rendering. Seen: VibeHex everywhere, no middle dot, no side bars, the fork's panes,
+  star and chip intact. Upstream's own changes kept: Kalimba and Classic keys, the new capsules.
+- `python3 scripts/vibehex-names.py --check`: nothing to rename.
+- Not run: Windows, a real dictation and meeting in the merged build, the first run with a real
+  download. The owner tries the build before the PR is merged.
 
 ### 2026-11-16: upstream 5f01839e (173 commits, Hex 3.4.0)
 
