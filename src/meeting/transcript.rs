@@ -1,5 +1,6 @@
 //! Meeting transcription. Each track streams through a 16 kHz resampler into
-//! short pause-aware chunks that are transcribed at utility QoS whenever
+//! pause-aware chunks (short ones, or pieces of about 30 s for the cloud
+//! speech model: `chunker`) that are transcribed at utility QoS whenever
 //! dictation is idle: during the recording (rolling, which is also what the
 //! Meetings pane and every in-call copy show) or from the WAV after Stop.
 //! Hard cuts overlap and are deduplicated at the seam. The joined transcript
@@ -27,10 +28,8 @@ use crate::transcription::float_samples;
 #[cfg(not(target_os = "macos"))]
 use crate::transcription::local_transcriber::LocalTranscriber as Transcriber;
 use crate::transcription::models::TranscriptionSelection;
-use crate::transcription::pause_segmenter::PauseSegmenter;
 use crate::transcription::transcript::{Transcript, TranscriptSegment};
 
-use super::chunk_level;
 use super::echo::{EchoEnvelope, Signal};
 use super::entry::WordTiming;
 use super::speakers::LiveNames;
@@ -38,20 +37,13 @@ use super::{
     AudioPacket, MeetingManifest, MeetingSource, TranscriptEntry, set_owner_only, sync_directory,
 };
 
+mod chunker;
 mod wav;
+use chunker::{Chunk, ChunkSizes, Chunker};
 pub(crate) use wav::transcribe_wav;
 
 const RATE: usize = 16_000;
 const FRAME: usize = RATE / 50;
-/// Pause cuts closer than this to the chunk start are ignored.
-const CHUNK_MIN: usize = RATE * 3;
-/// The first pause after this length ends a chunk. Short chunks keep the
-/// in-call transcript a few seconds behind the call.
-const CHUNK_TARGET: usize = RATE * 6;
-/// Without a pause, a chunk is cut here and the next one overlaps it.
-const CHUNK_MAX: usize = RATE * 10;
-const CHUNK_OVERLAP: usize = RATE * 2;
-const MIN_TAIL: usize = RATE * 3 / 10;
 /// About five minutes of one-second blocks for both sources.
 const ROLLING_QUEUE_CAPACITY: usize = 600;
 /// Chunks slower than this are logged.
@@ -78,148 +70,6 @@ const SEAM_ANCHOR_MS: i64 = 300;
 const SYSTEM_STALL_MS: u64 = 5_000;
 
 pub(super) const ROLLING_FILE: &str = "transcript.rolling.ndjson";
-
-#[derive(Debug)]
-pub(super) struct Chunk {
-    /// 16 kHz offset of `samples[0]` within the track.
-    start: usize,
-    /// Leading samples shared with the previous chunk.
-    overlap: usize,
-    /// Trailing samples the next chunk transcribes again.
-    tail: usize,
-    samples: Vec<f32>,
-}
-
-impl Chunk {
-    fn is_silent(&self) -> bool {
-        chunk_level::silent(&self.samples)
-    }
-}
-
-/// Splits a 16 kHz track into chunks that end at pauses when possible.
-pub(super) struct Chunker {
-    buffer: Vec<f32>,
-    buffer_start: usize,
-    chunk_start: usize,
-    overlap: usize,
-    segmenter: PauseSegmenter,
-    pauses: VecDeque<usize>,
-    /// The track this chunker splits: only the microphone's chunks are
-    /// raised, and only while its own recent level says it is quiet.
-    source: MeetingSource,
-    /// The microphone's recent loudness on its captured audio, which decides
-    /// that raise; a system chunker never hears it.
-    level: chunk_level::TrackLevel,
-}
-
-impl Chunker {
-    /// Splits `source`'s track. Only microphone chunks are raised, and only
-    /// while the track's own recent level says it is quiet; the system track
-    /// is transcribed as it plays.
-    pub(super) fn new(source: MeetingSource) -> Self {
-        Self {
-            buffer: Vec::new(),
-            buffer_start: 0,
-            chunk_start: 0,
-            overlap: 0,
-            segmenter: PauseSegmenter::default(),
-            pauses: VecDeque::new(),
-            source,
-            level: chunk_level::TrackLevel::default(),
-        }
-    }
-
-    /// Whether this track's chunks can be raised at all.
-    fn raises(&self) -> bool {
-        self.source == MeetingSource::Microphone
-    }
-
-    pub(super) fn push(&mut self, samples: &[f32]) -> Vec<Chunk> {
-        for frame in samples.chunks(FRAME) {
-            if let Some(cut) = self.segmenter.push(frame) {
-                self.pauses.push_back(cut);
-            }
-            if self.raises() {
-                self.level.hear(frame);
-            }
-        }
-        self.buffer.extend_from_slice(samples);
-        std::iter::from_fn(|| self.next_chunk()).collect()
-    }
-
-    /// Queues the rest of the audio as one last chunk and closes the track.
-    /// A later push, after a gap, starts a fresh chunker at zero — the pause
-    /// segmenter reports cuts from the first sample it ever heard, so it must
-    /// not carry over — while the level window keeps what it heard.
-    pub(super) fn finish(&mut self) -> Option<Chunk> {
-        let chunk = self.rest(MIN_TAIL);
-        let level = std::mem::take(&mut self.level);
-        let source = self.source;
-        *self = Self {
-            level,
-            ..Self::new(source)
-        };
-        chunk
-    }
-
-    /// The audio not yet in a chunk, as one last chunk, when at least
-    /// `min_tail` samples follow the previous chunk; leaves the chunker as
-    /// it was.
-    fn rest(&self, min_tail: usize) -> Option<Chunk> {
-        (self.end() >= self.chunk_start + min_tail.max(1))
-            .then(|| self.chunk(self.chunk_start - self.overlap, self.end(), 0))
-    }
-
-    fn end(&self) -> usize {
-        self.buffer_start + self.buffer.len()
-    }
-
-    /// The track's audio from `begin` to `cut`, raised while the track's own
-    /// recent level says its microphone is quiet. A chunk the silence gate
-    /// will skip is left as captured: raising silence would hand the model
-    /// audio to invent words for.
-    fn chunk(&self, begin: usize, cut: usize, tail: usize) -> Chunk {
-        let mut samples = self.buffer[begin - self.buffer_start..cut - self.buffer_start].to_vec();
-        if self.raises() && !chunk_level::silent(&samples) {
-            chunk_level::raise(&mut samples, self.level.gain());
-        }
-        Chunk {
-            start: begin,
-            overlap: self.overlap,
-            tail,
-            samples,
-        }
-    }
-
-    fn next_chunk(&mut self) -> Option<Chunk> {
-        let start = self.chunk_start;
-        let end = self.end();
-        self.pauses.retain(|&cut| cut >= start + CHUNK_MIN);
-        let limit = start + CHUNK_MAX;
-        let preferred = self
-            .pauses
-            .iter()
-            .copied()
-            .find(|&cut| cut >= start + CHUNK_TARGET && cut <= limit.min(end));
-        let (cut, next_overlap) = match preferred {
-            Some(cut) => (cut, 0),
-            None if end >= limit => self
-                .pauses
-                .iter()
-                .copied()
-                .rfind(|&cut| cut <= limit)
-                .map_or((limit, CHUNK_OVERLAP), |cut| (cut, 0)),
-            None => return None,
-        };
-        let chunk = self.chunk(start - self.overlap, cut, next_overlap);
-        let keep_from = cut - next_overlap;
-        self.buffer.drain(..keep_from - self.buffer_start);
-        self.buffer_start = keep_from;
-        self.chunk_start = cut;
-        self.overlap = next_overlap;
-        Some(chunk)
-    }
-}
 
 /// Transcribes a chunk unless the speech detector finds no speech in it.
 /// Models invent text for silence and noise, so a speechless chunk becomes an
@@ -1041,10 +891,11 @@ struct RollingWorker<'a, M> {
     model_failed: bool,
     microphone_shown_ms: u64,
     names: LiveNames,
+    sizes: ChunkSizes,
 }
 
 impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
-    fn new(directory: &'a Path, model: M, names: LiveNames) -> Self {
+    fn new(directory: &'a Path, model: M, names: LiveNames, sizes: ChunkSizes) -> Self {
         Self {
             directory,
             tracks: [None, None],
@@ -1054,6 +905,7 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
             model_failed: false,
             microphone_shown_ms: 0,
             names,
+            sizes,
         }
     }
 
@@ -1064,6 +916,7 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
             &mut self.envelope,
             incomplete,
             packet,
+            self.sizes,
         );
     }
 
@@ -1098,7 +951,9 @@ fn run_rolling(
     names: LiveNames,
 ) -> RollingOutcome {
     crate::transcription::background_priority::deprioritize_background_thread();
-    let mut worker = RollingWorker::new(directory, ChunkModel::new(selection.clone()), names);
+    let sizes = ChunkSizes::for_selection(selection);
+    let model = ChunkModel::new(selection.clone());
+    let mut worker = RollingWorker::new(directory, model, names, sizes);
     loop {
         let mut disconnected = false;
         loop {
@@ -1181,6 +1036,7 @@ fn ingest(
     envelope: &mut EchoEnvelope,
     incomplete: &[AtomicBool; 2],
     packet: AudioPacket,
+    sizes: ChunkSizes,
 ) {
     let index = source_index(packet.source);
     let track = tracks[index].get_or_insert_with(|| {
@@ -1191,7 +1047,7 @@ fn ingest(
             failed: resampler.is_none(),
             resampler,
             sample_rate: packet.sample_rate,
-            chunker: Chunker::new(packet.source),
+            chunker: Chunker::sized(packet.source, sizes),
             base: 0,
             transcript: TrackTranscript::new(packet.source, packet.arrival_us / 1_000),
             fed: 0,
@@ -1587,6 +1443,7 @@ pub(super) fn transcribe_timed(
                 envelope.clear(source);
                 transcribe_file(
                     |chunk| model.transcribe_blocking(&chunk.samples),
+                    ChunkSizes::for_selection(selection),
                     &directory.join(&track.file),
                     TrackTranscript::new(source, origin_ms),
                     &mut envelope,
@@ -1620,6 +1477,7 @@ pub(super) fn transcribe_timed(
 /// Transcribes a track's WAV into `transcript`, a new one.
 fn transcribe_file(
     mut transcribe: impl FnMut(&Chunk) -> Result<Transcript>,
+    sizes: ChunkSizes,
     path: &Path,
     mut transcript: TrackTranscript,
     envelope: &mut EchoEnvelope,
@@ -1632,7 +1490,7 @@ fn transcribe_file(
     }
     let source_rate = reader.spec().sample_rate;
     let mut resampler = StreamingResampler::new(source_rate).map_err(|error| eyre!(error))?;
-    let mut chunker = Chunker::new(source);
+    let mut chunker = Chunker::sized(source, sizes);
     let mut samples = float_samples(&mut reader);
     let mut block = Vec::with_capacity(source_rate as usize);
     let mut fed = 0;
@@ -1721,7 +1579,12 @@ pub(super) fn echo_report(
             WavReader::open(path).wrap_err_with(|| format!("could not read {}", path.display()))?;
         let rate = reader.spec().sample_rate;
         let mut resampler = StreamingResampler::new(rate).map_err(|error| eyre!(error))?;
-        let mut chunker = Chunker::new(*source);
+        let mut chunker = Chunker::sized(
+            *source,
+            selection
+                .as_ref()
+                .map_or(ChunkSizes::LOCAL, ChunkSizes::for_selection),
+        );
         let mut old_track = TrackTranscript::new(*source, *origin_ms);
         let mut new_track = TrackTranscript::new(*source, *origin_ms);
         let mut fed = 0;
@@ -1950,6 +1813,7 @@ pub(super) fn replay_views(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meeting::chunk_level;
 
     fn entry(source: MeetingSource, start_ms: u64, end_ms: u64, text: &str) -> TranscriptEntry {
         TranscriptEntry::new(source, start_ms, end_ms, text)
@@ -2628,6 +2492,7 @@ mod tests {
                 &mut envelope,
                 &incomplete,
                 packet,
+                ChunkSizes::LOCAL,
             );
         }
         // Twenty seconds of silence padded into the WAV, then more speech.
@@ -2641,6 +2506,7 @@ mod tests {
                 &mut envelope,
                 &incomplete,
                 packet,
+                ChunkSizes::LOCAL,
             );
         }
         let track = tracks[1].as_mut().unwrap();
@@ -2677,6 +2543,7 @@ mod tests {
                 &mut envelope,
                 &incomplete,
                 packet,
+                ChunkSizes::LOCAL,
             );
         }
         let track = tracks[0].as_ref().unwrap();
@@ -3276,6 +3143,7 @@ mod tests {
             |_: &Chunk| -> Result<Transcript> {
                 panic!("an empty track has nothing to transcribe")
             },
+            ChunkSizes::LOCAL,
             &path,
             TrackTranscript::new(MeetingSource::Microphone, 0),
             &mut EchoEnvelope::default(),

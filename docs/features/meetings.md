@@ -2127,6 +2127,10 @@ While recording                                      // meetings.rolling
      ├── First pause after 6 s (pause segmenter; never under 3 s) -> boundary
      ├── No pause by 10 s -> hard cut; next chunk repeats its last 2 s
      │   (so a chunk is at most 12 s of audio)
+     ├── VibeHex, with the cloud speech model chosen: pieces of about 30 s
+     │   (first pause after 30 s, never under 20 s, hard cut at 40 s with a
+     │   1 s repeat), so OpenAI is billed for little audio twice
+     │   (`ChunkSizes::CLOUD`, docs/features/vibehex.md › Cloud speech model)
      ├── Quiet microphone track (loud level, the 2nd-loudest 20 ms frame of a
      │   second over the last minute, under -35 dBFS throughout) -> chunks
      │   raised so that level reaches -20 dBFS, at most 30 dB, each chunk's
