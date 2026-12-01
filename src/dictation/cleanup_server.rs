@@ -186,7 +186,7 @@ impl Server {
             Provider::Local => local_models::chosen(&self.model).name.into(),
             Provider::Custom => server_name(&self.url),
             Provider::Codex => "Codex".into(),
-            Provider::OpenAi => "OpenAI".into(),
+            Provider::OpenAi => "OpenAI API".into(),
         }
     }
 }

@@ -7,7 +7,7 @@ use super::{FellBack, Hints, hints, key, or_local, transcribe};
 use crate::dictation::cleanup_server::OPENAI_URL;
 use crate::transcription::Transcriber;
 use crate::transcription::models::{
-    TranscriptionSelection, definition, is_ready, picker_models, validate,
+    TranscriptionModelId, TranscriptionSelection, definition, is_ready, picker_models, validate,
 };
 use crate::transcription::transcript::Transcript;
 
@@ -108,11 +108,10 @@ fn local_selection(language: &str) -> Option<TranscriptionSelection> {
     let recents = crate::app_settings::AppSettings::read()
         .map(|settings| settings.transcription_recents)
         .unwrap_or_default();
-    let candidates: Vec<_> = recents
-        .iter()
-        .map(|recent| recent.model)
-        .chain(picker_models(language).iter().map(|(model, _)| model.id))
-        .collect();
+    let candidates = candidates(
+        &recents,
+        picker_models(language).iter().map(|(model, _)| model.id),
+    );
     for speaks in [true, false] {
         for &id in &candidates {
             let model = definition(id);
@@ -134,9 +133,49 @@ fn local_selection(language: &str) -> Option<TranscriptionSelection> {
     None
 }
 
+/// The models to try, in order: the recent choices newest first (the saved
+/// list runs oldest to newest), then `picked`, the picker's order.
+fn candidates(
+    recents: &[TranscriptionSelection],
+    picked: impl Iterator<Item = TranscriptionModelId>,
+) -> Vec<TranscriptionModelId> {
+    recents
+        .iter()
+        .rev()
+        .map(|recent| recent.model)
+        .chain(picked)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_newest_recent_choice_stands_in_first() {
+        let recent = |model| TranscriptionSelection {
+            model,
+            language: "ru".into(),
+        };
+        let recents = [
+            recent(TranscriptionModelId::GigaAmV3),
+            recent(TranscriptionModelId::ParakeetV3),
+            recent(TranscriptionModelId::OpenAiTranscribe),
+        ];
+        let order = candidates(
+            &recents,
+            [TranscriptionModelId::WhisperLargeV3Turbo].into_iter(),
+        );
+        assert_eq!(
+            order,
+            [
+                TranscriptionModelId::OpenAiTranscribe,
+                TranscriptionModelId::ParakeetV3,
+                TranscriptionModelId::GigaAmV3,
+                TranscriptionModelId::WhisperLargeV3Turbo,
+            ]
+        );
+    }
 
     #[test]
     fn with_no_model_downloaded_nothing_stands_in() {

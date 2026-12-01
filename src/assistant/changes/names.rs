@@ -642,7 +642,7 @@ pub fn words() -> Vec<&'static str> {
     const BRANDS: [&str; 7] = [
         "OpenCode",
         "OpenRouter",
-        "OpenAI",
+        "OpenAI API",
         "Codex",
         "Apple Intelligence",
         "CPU",
@@ -659,7 +659,7 @@ pub fn words() -> Vec<&'static str> {
 const LABELS: &[(&str, &str)] = &[
     ("opencode", "OpenCode"),
     ("openrouter", "OpenRouter"),
-    ("openai", "OpenAI"),
+    ("openai", "OpenAI API"),
     ("custom", "Your server"),
     ("local", "Built in"),
     ("codex", "Codex"),

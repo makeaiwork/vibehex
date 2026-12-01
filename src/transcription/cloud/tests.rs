@@ -238,3 +238,16 @@ fn the_cloud_model_is_ready_only_with_a_key_and_reads_the_vocabulary() {
             .all(|(listed, _)| listed.id != model.id)
     );
 }
+
+#[test]
+fn an_account_with_no_credits_is_told_where_to_add_them() {
+    let refused = "OpenAI answered HTTP 429: You have no credits remaining. Add credits to continue using the API.";
+    let said = super::plain(refused);
+    assert!(said.contains("no credits left"), "{said}");
+    assert!(said.contains("platform.openai.com/settings/organization/billing"));
+    // A rate limit or any other refusal stays as OpenAI said it.
+    let busy = "OpenAI answered HTTP 429: Rate limit reached for requests";
+    assert_eq!(super::plain(busy), busy);
+    let key = "OpenAI refused the API key (HTTP 401)";
+    assert_eq!(super::plain(key), key);
+}
