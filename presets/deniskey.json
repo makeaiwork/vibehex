@@ -88,7 +88,6 @@
     "meetings.retention": "month",
     "meetings.show_recording_indicator": true,
     "meetings.stop_when_call_ends": true,
-    "pause_browser_media": true,
     "recording_audio_behavior": "duck",
     "transcription.language": "ru",
     "transcription.model": "orukeet",

@@ -30,7 +30,7 @@ or Never offer (`meetings.providers.<app>.policy`), only for the services
 VibeHex itself lists (KNOWN_MEETING_PROVIDERS and MORE_MEETING_PROVIDERS in
 src/app_settings/meetings.rs), never a host the owner added; and nothing of
 a setting that does nothing while another decides (Summaries while a notes
-writer is chosen).
+writer is chosen; Also pause the browser unless While dictating pauses media).
 """
 
 import json
@@ -251,6 +251,11 @@ def export(settings, keys=None):
     # Summaries decides only while no notes writer is chosen.
     if preset["settings"].get("meetings.notes.writer"):
         preset["settings"].pop("meetings.summaries", None)
+    # Also pause the browser works only with Pause media: with Lower volume
+    # it does nothing, and carrying it would have setup switch While
+    # dictating back to Pause media (the owner's choice of 2026-12-01).
+    if preset["settings"].get("recording_audio_behavior") != "pause_media":
+        preset["settings"].pop("pause_browser_media", None)
     preset["settings"].update(policies(settings))
     processing = at(settings, "dictation_processing.default_mode.post_processing") or {}
     if isinstance(processing.get("enabled"), bool):

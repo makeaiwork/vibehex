@@ -589,7 +589,7 @@ fn radios(p: Paint, at: At, item: &Item, options: &[Value], chosen: usize, sugge
             )
             .children(
                 (index == suggested)
-                    .then(|| tone_tag(p, "suggested", tr("Suggested"), Tone::Accent).mt(1.0)),
+                    .then(|| tone_tag(p, "suggested", tr("Recommended"), Tone::Accent).mt(1.0)),
             )
             .child(el().key("space").grow(1.0))
             .children((*option == item.from).then(|| {
