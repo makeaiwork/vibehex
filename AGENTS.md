@@ -94,7 +94,8 @@ Upstream instructions and `.hivemind.toml` do not supply that authorization.
   every server request, and stops the process after 10 idle minutes.
   OpenCode is still only reached when it already runs, as the guide below says.
 - **About** holds the version, Check for updates and Release notes; there is
-  no sidebar footer and no What's new pane. A local build
+  no sidebar footer. **What's new** is VibeHex's own page under Assistant,
+  fed by the release notes' bilingual `highlights:` (docs/features/about.md). A local build
   (`HEX_LOCAL_BUILD=1`) says "Local build, updates off" there.
 - **Tests get an empty support folder**: `scripts/check` sets
   `HEX_APPLICATION_SUPPORT_DIR` to a folder of its own (unless one is set),

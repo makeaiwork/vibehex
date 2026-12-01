@@ -43,7 +43,7 @@ VibeHex's own maps:
 | [vibehex.md](vibehex.md) | VibeHex's labs and the Hex labs it reworked or hides, the first run's model step, What VibeHex read in History, the Edit menu, updates |
 | [assistant.md](assistant.md) | Assistant: guide answers, setting cards, guided setup, what's new, recordings, agent mode, privacy, quality loop |
 | [files.md](files.md) | Files (Labs, macOS): dropped audio and video transcribed, cleaned up, and reworked with requests |
-| [about.md](about.md) | About (version, update check, release notes) and where the app says VibeHex or keeps Hex |
+| [about.md](about.md) | About (version, update check, release notes), What's new (release highlights, the dot after an update), and where the app says VibeHex or keeps Hex |
 
 ## Get Ready
 

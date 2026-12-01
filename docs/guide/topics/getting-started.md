@@ -86,7 +86,9 @@ From the top, the panes appear in this order:
 - **Labs**: optional features. **About**: version, source code, the developer.
 
 **Assistant**, the in-app helper, sits at the bottom, apart from the others,
-and is on by default. The old Modes pane is never shown.
+and is on by default. Under it, **What's new** lists what each VibeHex release
+brought; after an update it carries a dot until you open it. The old Modes
+pane is never shown.
 
 To find a setting or a lab, press ⌘K (Ctrl+K on Windows and Linux) in the
 window, or ⌘F in General, and type: "Find a setting or lab" lists matching rows
