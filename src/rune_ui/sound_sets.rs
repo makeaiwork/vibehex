@@ -40,7 +40,7 @@ pub(super) struct SoundSets {
 
 impl SoundSets {
     /// What plays now.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn playing(&self) -> Option<SoundSet> {
         self.playing
     }

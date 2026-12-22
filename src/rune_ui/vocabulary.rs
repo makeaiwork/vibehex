@@ -130,7 +130,7 @@ impl VocabularyEditor {
         }
     }
 
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn last_row(&self) -> Option<u64> {
         self.rows.last().map(|row| row.id)
     }

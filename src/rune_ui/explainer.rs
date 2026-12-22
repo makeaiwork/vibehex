@@ -133,7 +133,7 @@ impl Explainer {
     }
 
     /// Where the pen is in the current take.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn time(&self) -> f32 {
         (self.now() % LOOP) as f32
     }

@@ -73,7 +73,7 @@ impl Models {
 
     /// Opens the model popover with its search focused, as pressing the
     /// field does.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn open_picker(&mut self) {
         let _ = self
             .picker
@@ -168,7 +168,7 @@ impl Models {
 
     /// [`Models::fixture`] with as many models as OpenCode lists with
     /// several providers signed in, more than fit in the window.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn fixture_long() -> Self {
         let mut models = Self::fixture();
         if let ModelCatalogState::Loaded(catalog) = &mut models.state {
@@ -192,7 +192,7 @@ impl Models {
 
     /// [`Models::fixture`] listing only a model Hex doesn't recommend, so an
     /// unset key really gets OpenCode's own default.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn fixture_unranked() -> Self {
         let mut models = Self::fixture();
         if let ModelCatalogState::Loaded(catalog) = &mut models.state {

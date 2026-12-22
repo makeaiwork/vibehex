@@ -7,7 +7,7 @@ use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection}
 
 /// What the window asks the runtime, in the Linux service's vocabulary so
 /// the shared panes send the same requests on every platform.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Request {
     /// Update actions go to the updater from the window (`rune_ui::host`).
     Desktop(#[allow(dead_code)] DesktopAction),

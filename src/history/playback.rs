@@ -73,7 +73,7 @@ impl Playback {
 
     /// A playback that never opened a device, for the pane's tests: it keeps
     /// its worker answer open, so the card shows Stop until `stop`.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(crate) fn test_playing(id: u64) -> Self {
         let (sender, receiver) = channel();
         std::mem::forget(sender);

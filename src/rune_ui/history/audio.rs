@@ -29,7 +29,7 @@ impl AudioCopy {
     }
 
     /// A copy still running, with its worker `receiver`, for tests.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(crate) fn pending(id: u64, worker: Receiver<Result<(), String>>) -> Self {
         Self {
             id,

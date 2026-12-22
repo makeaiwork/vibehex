@@ -220,20 +220,20 @@ impl DropTranscribe {
     }
 
     /// The file the worker is on, if one is.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn running(&self) -> Option<&Path> {
         self.job.as_ref().map(|job| job.path.as_path())
     }
 
     /// Whether the running file's worker was told to stop and has not
     /// answered yet.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn cancelling(&self) -> bool {
         self.job.as_ref().is_some_and(|job| job.cancelling)
     }
 
     /// The files still waiting behind the running one.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn waiting(&self) -> Vec<&Path> {
         self.queue.iter().map(PathBuf::as_path).collect()
     }
@@ -272,7 +272,7 @@ impl DropTranscribe {
     }
 
     /// A pane whose files a test's stand-in runs instead of a model.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn with_runner(runner: Runner) -> Self {
         Self {
             runner,

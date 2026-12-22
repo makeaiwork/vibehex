@@ -89,7 +89,7 @@ standing decisions are answers the owner has already given, and each sync gets o
 ### 2026-12-22: upstream be96f54e (Hex 3.6 to 3.9.1 and later)
 
 - Base: 14aa26be (sync of 2026-11-30). Fork at 5a5b562a (3.5.2-vibe.9). Branch `sync/upstream-2026-12-22`.
-- Size: 549 upstream commits; surveyed at d4e94437 with 313 conflict hunks in 117 text files, 14 modify/delete,
+- Size: 608 upstream commits; surveyed at d4e94437 with 313 conflict hunks in 117 text files, 14 modify/delete,
   169 binary files. One merge.
 
 **Order**: window tests move from Linux to macOS, the merge, the platform folders go, the window and the

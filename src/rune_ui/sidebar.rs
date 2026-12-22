@@ -139,7 +139,7 @@ pub(super) fn body(
 }
 
 impl Pane {
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) const ALL: &[Pane] = &[
         Pane::General,
         Pane::Output,

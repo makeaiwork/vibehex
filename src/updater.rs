@@ -556,7 +556,7 @@ impl Updater {
     }
 
     /// An updater that never checks, for tests of the hosts that own one.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub fn idle() -> Self {
         Self {
             shared: Arc::new(Shared::new(

@@ -1177,7 +1177,7 @@ pub(super) fn updates_itself(ui: &Ui) -> bool {
 
 /// Issue 767: the window takes Menu alone only with Labs › Special keys
 /// alone on.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod special_keys_tests {
     use super::*;
 
