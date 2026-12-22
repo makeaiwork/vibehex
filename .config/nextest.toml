@@ -11,9 +11,9 @@ fail-fast = false
 path = "junit.xml"
 
 [test-groups]
-# Hex has 2 for its CI runners; VibeHex's window tests run on the Mac, where 6
-# side by side take a third of the time.
-gpu = { max-threads = 6 }
+# Hex has 2 for its CI runners; VibeHex's window tests run on the Mac, where 4
+# side by side take half the time and leave room for the rest of the suite.
+gpu = { max-threads = 4 }
 # The Windows updater tests each start powershell.exe, which is slow to start
 # on CI and slower on ARM; they run one at a time.
 windows-shell = { max-threads = 1 }
@@ -28,7 +28,7 @@ slow-timeout = { period = "60s", terminate-after = 2 }
 # VibeHex adds scenes of its own, and these tests walk every scene:
 # most of a minute alone on a Mac, more beside the rest of the suite.
 [[profile.default.overrides]]
-filter = "test(every_scene_stops_asking_for_frames) | test(every_control_in_every_scene_has_a_name) | test(every_scene_is_laid_out_whole) | test(every_settings_row_can_be_found_by_its_title_and_section) | test(/goldens/)"
+filter = "test(every_scene_stops_asking_for_frames) | test(every_control_in_every_scene_has_a_name) | test(every_scene_is_laid_out_whole) | test(every_settings_row_can_be_found_by_its_title_and_section) | test(/goldens/) | test(every_scene_render_leaves_the_data_folder_untouched)"
 test-group = "gpu"
 slow-timeout = { period = "150s", terminate-after = 2 }
 

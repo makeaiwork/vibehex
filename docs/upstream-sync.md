@@ -134,7 +134,7 @@ lab choice, checks, a test build for the owner. The PR waits for the owner's loo
 - Tests read Codex's model names from the real data folder, so golden images depended on the computer;
   tests keep no list now.
 - Search offered "Summary prompt" while its row was hidden (no writer chosen).
-- Six window tests run side by side instead of Hex's two, and golden tests get more time: Hex's limits are
+- Four window tests run side by side instead of Hex's two, and golden tests get more time: Hex's limits are
   for its CI runners.
 
 **Deferred**
@@ -142,6 +142,20 @@ lab choice, checks, a test build for the owner. The PR waits for the owner's loo
 - `ROADMAP.md`, `docs/releasing.md` and other Hex documents still name the deleted folders: they are
   upstream's text and are left as they come.
 - The long press of the middle mouse button left with Middle-mouse dictation (removed).
+
+**Checks**
+
+- On the Mac: `scripts/check` (format, code shape, lints for every package, 7,521 tests, golden
+  images; five slow tests ran out of time on a busy Mac and passed when run again), `drop-platforms.py --check`, `vibehex-names.py --check`, the preset exporter's tests.
+- One failure is Hex's own: `capture-core`'s
+  `a_busy_picture_stays_under_the_rate_ceiling_on_the_hardware_encoders` expects its picture to need more
+  bits than this Mac's encoder gives it. The ceiling itself holds.
+- Golden images: every one whose layout moved was looked at.
+- A copy of the owner's settings, read and saved as a stable build: no key lost, the base on, the options
+  the owner had on still on. In the same copy all 11 meetings and 3,603 dictations open.
+- The signed app builds. Not run by hand yet: dictation, a recorded call, screenshots. That is the owner's
+  test build.
+
 
 ### 2026-11-30: upstream 14aa26be (767 commits, Hex 3.5.0 to 3.5.2)
 
