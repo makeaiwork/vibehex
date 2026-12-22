@@ -657,7 +657,7 @@ the gate, saying who proposes (`Origin`: an answer, a plan, the preset).
 - The plan (`setup::plan`), the app's rules first, at most 24 rows:
   - speech model: one that already handles the language stays. Code in
     Russian or Russian with tech terms: Orukeet or Parakeet v3, else
-    Parakeet v3, never GigaAM; plain Russian: GigaAM v3 or Orukeet stay,
+    Parakeet v3, never GigaAM; plain Russian: any GigaAM or Orukeet stays,
     else GigaAM v3;
   - their own language (`lang:es`): `transcription.language` set to it
     ("The language you usually speak"), unless it is already; the model

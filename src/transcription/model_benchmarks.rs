@@ -196,6 +196,29 @@ const GIGAAM_V3_RECORD: BenchmarkRecord = BenchmarkRecord {
     hardware: Some("Radeon 8060S (Vulkan)"),
 };
 
+/// VibeHex: transcribe.cpp's published conversion benchmark for the Q8_0 file
+/// (`catalog/gigaam-v4-e2e-rnnt.json`): the full FLEURS Russian test split on
+/// CUDA. The same catalog gives GigaAM v3 5.35% there. VibeHex ran the split
+/// through its own dictation path on an M4 Pro (2026-12-22, a simpler scorer,
+/// so its figures only compare with each other): v3 4.49%, v4 3.52%,
+/// Multilingual v2 3.15%, Parakeet v3 5.43%, Orukeet 5.48%.
+const GIGAAM_V4_RECORD: BenchmarkRecord = BenchmarkRecord {
+    value: 4.36,
+    source: Some("transcribe.cpp's published conversion benchmark"),
+    source_revision: Some("65364422"),
+    batch_size: Some(8),
+    hardware: Some("CUDA"),
+    ..GIGAAM_V3_RECORD
+};
+
+/// VibeHex: the same benchmark for GigaAM Multilingual v2's Q8_0 file
+/// (`catalog/gigaam-multilingual-v2-e2e-rnnt.json`), with the `ru` hint.
+const GIGAAM_MULTILINGUAL_V2_RECORD: BenchmarkRecord = BenchmarkRecord {
+    value: 4.03,
+    source_revision: Some("d704775e"),
+    ..GIGAAM_V4_RECORD
+};
+
 /// Hex's run of the same harness over the full FLEURS Norwegian (Bokmål)
 /// test split on apollo, with the `no` hint (#1150). On the same run Whisper
 /// large-v3-turbo scored 8.94%, NB-Whisper's distilled turbo beta 8.65%,
@@ -276,6 +299,8 @@ pub fn benchmark(model: &ModelDefinition) -> Option<BenchmarkRecord> {
         TranscriptionModelId::Orukeet => Some(ORUKEET_RECORD),
         TranscriptionModelId::Nemotron35Asr => Some(NEMOTRON_3_5_ASR_RECORD),
         TranscriptionModelId::GigaAmV3 => Some(GIGAAM_V3_RECORD),
+        TranscriptionModelId::GigaAmV4 => Some(GIGAAM_V4_RECORD),
+        TranscriptionModelId::GigaAmMultilingualV2 => Some(GIGAAM_MULTILINGUAL_V2_RECORD),
         TranscriptionModelId::NbWhisperMedium => Some(NB_WHISPER_MEDIUM_RECORD),
         TranscriptionModelId::KbWhisperMedium => Some(KB_WHISPER_MEDIUM_RECORD),
         TranscriptionModelId::CohereTranscribe2 => Some(COHERE_TRANSCRIBE_2_RECORD),

@@ -50,6 +50,8 @@ GigaAM v3 for Russian), and downloads nothing until you press Download.
 | Qwen3-ASR 0.6B | 30 | 850 MB | no | hint |
 | Cohere Transcribe | 14 | 2.4 GB | no | no |
 | GigaAM v3 | Russian | 273 MB | no | no |
+| GigaAM v4 | Russian, English | 255 MB | no | no |
+| GigaAM Multilingual v2 | 21: Russian, English, Kazakh, Kyrgyz, Uzbek, Belarusian, French, Spanish, Bashkir, Georgian, Armenian, Romanian, Turkmen, Azerbaijani, Tajik, German, Italian, Dutch, Polish, Portuguese, Tatar | 828 MB | no | no |
 | Granite Speech 5.0 | 7: English, French, German, Spanish, Portuguese, Italian, Japanese | 505 MB | no | no |
 | SenseVoice Small | Chinese, Cantonese, English, Japanese, Korean | 252 MB | no | no |
 | ivrit.ai Whisper large-v3-turbo | Hebrew | 886 MB | no | hint |
@@ -81,16 +83,21 @@ OpenAI, the text arrives after you let go. See the Cloud speech model article.
 
 Set **Language** to Auto and the model detects what you speak. Only models that
 can do this list Auto: Whisper large-v3-turbo, Qwen3-ASR 0.6B, Parakeet v3,
-Orukeet, Nemotron 3.5 ASR, SenseVoice Small, Granite Speech 5.0, and Parakeet
-Ultra when its lab is on. For Auto, Compare shows Whisper large-v3-turbo
+Orukeet, Nemotron 3.5 ASR, SenseVoice Small, Granite Speech 5.0, GigaAM v4,
+GigaAM Multilingual v2, and Parakeet Ultra when its lab is on. For Auto, Compare shows Whisper large-v3-turbo
 (Recommended), Qwen3-ASR 0.6B (Fastest), and Parakeet v3. Parakeet v3, Orukeet,
-Parakeet Ultra, and Granite always hear the language from the audio, whatever the row says.
+Parakeet Ultra, Granite, and GigaAM v4 always hear the language from the audio, whatever the row says.
 
 ## Which to pick
 
 - **Russian:** GigaAM v3, small and with punctuation, for plain Russian speech.
   It speaks only Russian and ignores your Vocabulary. If names must come out
   right, use Whisper large-v3-turbo.
+- **Russian, fewer wrong words:** GigaAM v4, the newer one: a smaller download
+  than v3, fewer wrong words on a public Russian test (3.5% against 4.5%), and it
+  knows English too. GigaAM Multilingual v2 is a little better still (3.2%) and
+  slower. Both ignore your Vocabulary. v3 keeps the Recommended badge for now.
+- **Kazakh, Kyrgyz, Uzbek, Tatar, Bashkir and their neighbours:** GigaAM Multilingual v2.
 - **Russian with English tech terms (coding, vibe coding):** Orukeet or
   Parakeet v3 (Orukeet is its fine-tune; in Russian they score about the
   same). Both know Russian and English, hear which from the audio, and take

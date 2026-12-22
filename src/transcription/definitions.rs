@@ -12,13 +12,15 @@ use std::sync::Arc;
 
 use super::artifacts::{
     COHERE_2_ARTIFACT, COHERE_2_NANO_ARTIFACT, COHERE_ARTIFACT, COHERE_LANGUAGES,
-    FLUID_SPEECH_PRO_ARTIFACT, GIGAAM_V3_E2E_RNNT_ARTIFACT, GRANITE_SPEECH_5_ARTIFACT,
-    GRANITE_SPEECH_5_LANGUAGES, IVRIT_WHISPER_ARTIFACT, KB_WHISPER_MEDIUM_ARTIFACT,
-    NB_WHISPER_MEDIUM_ARTIFACT, NEMOTRON_3_5_ASR_ARTIFACT, NEMOTRON_3_5_LANGUAGES,
-    NEMOTRON_3_5_LOCALES, ORUKEET_ARTIFACT, PARAKEET_ULTRA_ARTIFACT,
-    PARAKEET_UNIFIED_ENGLISH_ARTIFACT, PARAKEET_V2_ARTIFACT, PARAKEET_V3_ARTIFACT,
-    PARAKEET_V3_LANGUAGES, QWEN_1_7B_ARTIFACT, QWEN_ARTIFACT, QWEN_LANGUAGES, QWENCLEO_ARTIFACT,
-    UNDERDOG_BARK_3_CLEAN_ARTIFACT, UNDERDOG_BARK_3_PRO_ARTIFACT, WHISPER_ARTIFACT,
+    FLUID_SPEECH_PRO_ARTIFACT, GIGAAM_MULTILINGUAL_LANGUAGES,
+    GIGAAM_MULTILINGUAL_V2_E2E_RNNT_ARTIFACT, GIGAAM_V3_E2E_RNNT_ARTIFACT,
+    GIGAAM_V4_E2E_RNNT_ARTIFACT, GRANITE_SPEECH_5_ARTIFACT, GRANITE_SPEECH_5_LANGUAGES,
+    IVRIT_WHISPER_ARTIFACT, KB_WHISPER_MEDIUM_ARTIFACT, NB_WHISPER_MEDIUM_ARTIFACT,
+    NEMOTRON_3_5_ASR_ARTIFACT, NEMOTRON_3_5_LANGUAGES, NEMOTRON_3_5_LOCALES, ORUKEET_ARTIFACT,
+    PARAKEET_ULTRA_ARTIFACT, PARAKEET_UNIFIED_ENGLISH_ARTIFACT, PARAKEET_V2_ARTIFACT,
+    PARAKEET_V3_ARTIFACT, PARAKEET_V3_LANGUAGES, QWEN_1_7B_ARTIFACT, QWEN_ARTIFACT, QWEN_LANGUAGES,
+    QWENCLEO_ARTIFACT, UNDERDOG_BARK_3_CLEAN_ARTIFACT, UNDERDOG_BARK_3_PRO_ARTIFACT,
+    WHISPER_ARTIFACT,
 };
 use super::languages::LANGUAGES;
 use super::models::TranscriptionModelId;
@@ -664,6 +666,37 @@ pub const MODELS: &[ModelDefinition] = &[
         // Russian only: it has no language input.
         accepts_language_hint: false,
         supports_language_detection: false,
+    },
+    // VibeHex: the two GigaAM releases after v3.
+    ModelDefinition {
+        id: TranscriptionModelId::GigaAmV4,
+        name: text("GigaAM v4"),
+        // At least v3's speed on every machine transcribe.cpp's catalog
+        // lists for both, so it keeps v3's figure; not measured in Hex.
+        realtime: "~40x",
+        // FLEURS Russian test, transcribe.cpp's published conversion
+        // benchmark, where v3 scores 5.35% and Multilingual v2 4.03%.
+        word_error_rate: Some(4.36),
+        streams: false,
+        runtime: gguf(&GIGAAM_V4_E2E_RNNT_ARTIFACT),
+        languages: languages(&["ru", "en"]),
+        // The file has no language table: it hears which of the two it is.
+        accepts_language_hint: false,
+        supports_language_detection: true,
+    },
+    ModelDefinition {
+        id: TranscriptionModelId::GigaAmMultilingualV2,
+        name: text("GigaAM Multilingual v2"),
+        // About three quarters of Parakeet v3's speed on an M4 Max in
+        // transcribe.cpp's catalog; not measured in Hex.
+        realtime: "~25x",
+        word_error_rate: Some(4.03),
+        streams: false,
+        runtime: gguf(&GIGAAM_MULTILINGUAL_V2_E2E_RNNT_ARTIFACT),
+        languages: languages(GIGAAM_MULTILINGUAL_LANGUAGES),
+        // It conditions on the language, or on its `auto` row (`has_auto_slot`).
+        accepts_language_hint: true,
+        supports_language_detection: true,
     },
     ModelDefinition {
         id: TranscriptionModelId::NbWhisperMedium,

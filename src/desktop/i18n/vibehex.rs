@@ -27,6 +27,7 @@ pub(super) mod read;
 pub(super) mod russian;
 pub(super) mod screen;
 pub(super) mod setup;
+pub(super) mod speech_models;
 mod turkish;
 mod undotted;
 pub(super) mod web;
@@ -57,6 +58,7 @@ pub(super) fn rows() -> impl Iterator<Item = &'static (&'static str, [&'static s
         .chain(nearby::TRANSLATIONS)
         .chain(read::TRANSLATIONS)
         .chain(cloud::TRANSLATIONS)
+        .chain(speech_models::TRANSLATIONS)
         .chain(naming::TRANSLATIONS)
         .chain(undotted::TRANSLATIONS)
         .chain(whats_new::TRANSLATIONS)
@@ -81,6 +83,7 @@ fn french() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         .chain(read::FRENCH)
         .chain(whats_new::FRENCH)
         .chain(cloud::FRENCH)
+        .chain(speech_models::FRENCH)
 }
 
 /// VibeHex's Brazilian Portuguese strings, in the same order.
@@ -102,6 +105,7 @@ fn portuguese() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         .chain(read::PORTUGUESE)
         .chain(whats_new::PORTUGUESE)
         .chain(cloud::PORTUGUESE)
+        .chain(speech_models::PORTUGUESE)
 }
 
 /// VibeHex's Russian strings, in the same order.
@@ -123,6 +127,7 @@ fn russian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         .chain(read::RUSSIAN)
         .chain(whats_new::RUSSIAN)
         .chain(cloud::RUSSIAN)
+        .chain(speech_models::RUSSIAN)
 }
 
 /// VibeHex's Hungarian strings: its lab cards and the Labs page's words,

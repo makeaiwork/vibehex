@@ -34,4 +34,6 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Dictations under a few words paste right away, without AI cleanup", "Le dettature di poche parole vengono incollate subito, senza pulizia con IA"),
     ("Shorter than, in words", "Più brevi di, in parole"),
     ("Lets VibeHex turn down apps macOS can't, such as on a monitor", "Permette a VibeHex di abbassare le app che macOS non può abbassare, per esempio su un monitor"),
+    ("Russian and English, with punctuation. A small download", "Russo e inglese, con punteggiatura. Un download leggero"),
+    ("Russian, English and 19 more, Kazakh and Uzbek among them", "Russo, inglese e altre 19 lingue, tra cui kazako e uzbeco"),
 ];

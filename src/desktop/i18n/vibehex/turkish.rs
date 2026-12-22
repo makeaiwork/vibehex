@@ -36,4 +36,6 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Dictations under a few words paste right away, without AI cleanup", "Birkaç kelimeden kısa dikteler, yapay zekâ temizliği olmadan hemen yapıştırılır"),
     ("Shorter than, in words", "Şundan kısa, kelime olarak"),
     ("Lets VibeHex turn down apps macOS can't, such as on a monitor", "VibeHex'in, macOS'in kısamadığı uygulamaların sesini kısmasını sağlar, örneğin bir monitörde"),
+    ("Russian and English, with punctuation. A small download", "Noktalamalı Rusça ve İngilizce. Küçük bir indirme"),
+    ("Russian, English and 19 more, Kazakh and Uzbek among them", "Rusça, İngilizce ve 19 dil daha; Kazakça ve Özbekçe de var"),
 ];

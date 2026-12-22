@@ -48,6 +48,8 @@ pub enum TranscriptionModelId {
     ParakeetUltra,
     Nemotron35Asr,
     GigaAmV3,
+    GigaAmV4,
+    GigaAmMultilingualV2,
     NbWhisperMedium,
     KbWhisperMedium,
     GraniteSpeech5,
@@ -90,6 +92,8 @@ impl TranscriptionModelId {
             Self::ParakeetUltra => "parakeet_ultra",
             Self::Nemotron35Asr => "nemotron_3_5_asr",
             Self::GigaAmV3 => "gigaam_v3",
+            Self::GigaAmV4 => "gigaam_v4",
+            Self::GigaAmMultilingualV2 => "gigaam_multilingual_v2",
             Self::NbWhisperMedium => "nb_whisper_medium",
             Self::KbWhisperMedium => "kb_whisper_medium",
             Self::GraniteSpeech5 => "granite_speech_5",
@@ -134,6 +138,8 @@ impl FromStr for TranscriptionModelId {
             "parakeet_ultra" => Ok(Self::ParakeetUltra),
             "nemotron_3_5_asr" => Ok(Self::Nemotron35Asr),
             "gigaam_v3" => Ok(Self::GigaAmV3),
+            "gigaam_v4" => Ok(Self::GigaAmV4),
+            "gigaam_multilingual_v2" => Ok(Self::GigaAmMultilingualV2),
             "nb_whisper_medium" => Ok(Self::NbWhisperMedium),
             "kb_whisper_medium" => Ok(Self::KbWhisperMedium),
             "granite_speech_5" => Ok(Self::GraniteSpeech5),
@@ -1284,6 +1290,32 @@ mod tests {
         assert_eq!(gigaam.vocabulary_use(), VocabularyUse::None);
     }
 
+    /// v4's file has no language input, so it always hears which of its two
+    /// it is; Multilingual v2 conditions on the language, or on its own
+    /// `auto` row when none is chosen.
+    #[test]
+    fn the_newer_gigaam_models_take_their_language_as_their_files_do() {
+        use TranscriptionModelId::{GigaAmMultilingualV2, GigaAmV4};
+        let v4 = definition(GigaAmV4);
+        assert_eq!(v4.language_choices(), [AUTO_LANGUAGE, "en", "ru"]);
+        for language in [AUTO_LANGUAGE, "en", "ru"] {
+            assert_eq!(v4.runtime_language_hint(language), None, "{language}");
+        }
+        let multilingual = definition(GigaAmMultilingualV2);
+        assert_eq!(multilingual.languages.len(), 21);
+        assert_eq!(multilingual.runtime_language_hint(AUTO_LANGUAGE), None);
+        for &language in multilingual.languages.iter() {
+            assert_eq!(multilingual.runtime_language_hint(language), Some(language));
+            assert_ne!(language_name(language), language, "a name in Settings");
+        }
+        // Nobody is moved to them: Russian still starts on v3.
+        assert!(
+            choices_for_runtime("ru")
+                .iter()
+                .all(|choice| ![GigaAmV4, GigaAmMultilingualV2].contains(&choice.model.id))
+        );
+    }
+
     #[test]
     fn recommendations_are_language_specific() {
         let english = choices_for_runtime("en");
@@ -1549,6 +1581,11 @@ mod tests {
             (TranscriptionModelId::ParakeetUltra, "parakeet_ultra"),
             (TranscriptionModelId::Nemotron35Asr, "nemotron_3_5_asr"),
             (TranscriptionModelId::GigaAmV3, "gigaam_v3"),
+            (TranscriptionModelId::GigaAmV4, "gigaam_v4"),
+            (
+                TranscriptionModelId::GigaAmMultilingualV2,
+                "gigaam_multilingual_v2",
+            ),
             (TranscriptionModelId::NbWhisperMedium, "nb_whisper_medium"),
             (TranscriptionModelId::KbWhisperMedium, "kb_whisper_medium"),
             (TranscriptionModelId::AppleSpeech, "apple_speech"),

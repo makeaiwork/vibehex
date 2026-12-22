@@ -157,6 +157,17 @@ lab choice, checks, a test build for the owner. The PR waits for the owner's loo
   test build.
 
 
+**After the sync: GigaAM v4 and GigaAM Multilingual v2** (branch `feat/gigaam-v4`, stacked on the
+sync because they need the engine at 0.6.0)
+
+- The owner asked for both on 2026-12-22, closing the item deferred on 2026-11-30. That item said
+  "in Labs, off by default"; they went into the model list instead, as Cohere Transcribe 2 did: a
+  model does nothing until someone picks and downloads it. GigaAM v3 stays, and stays recommended
+  for Russian.
+- Quality run (FLEURS Russian test, 775 clips, the app's dictation path, M4 Pro, one scorer for
+  all; wrong words): GigaAM v3 4.49%, v4 3.52%, Multilingual v2 3.15% (language set to Russian),
+  Parakeet v3 5.43%, Orukeet 5.48%.
+
 ### 2026-11-30: upstream 14aa26be (767 commits, Hex 3.5.0 to 3.5.2)
 
 - Base: 5f01839e (sync of 2026-11-16). Fork at baed9705 (3.4.0-vibe.8). Branch `sync/upstream-2026-11-30`.

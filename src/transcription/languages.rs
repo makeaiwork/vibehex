@@ -52,7 +52,8 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("ca", "Catalan"),
 ];
 
-/// Names for the other languages Whisper knows, and Norwegian Bokmål, which
+/// Names for the other languages Whisper knows, Norwegian Bokmål, and
+/// Kyrgyz (VibeHex: GigaAM Multilingual's; Whisper has none), which
 /// Settings lists only for a model that declares them (an import), after
 /// [`LANGUAGES`].
 pub(crate) const OTHER_LANGUAGES: &[(&str, &str)] = &[
@@ -113,6 +114,7 @@ pub(crate) const OTHER_LANGUAGES: &[(&str, &str)] = &[
     ("ba", "Bashkir"),
     ("jw", "Javanese"),
     ("su", "Sundanese"),
+    ("ky", "Kyrgyz"),
 ];
 
 /// Whether Settings lists `code` for every model that supports it.
