@@ -2,9 +2,7 @@
 //! Clean up again, and the request area with its chips and Recent.
 
 use rune::{El, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{
-    ButtonVariant, IconButton, IconButtonVariant, Menu as KitMenu, MenuItem, Placement,
-};
+use rune_kit::{ButtonVariant, Menu as KitMenu, MenuItem, Placement};
 
 use super::super::controls::Paint;
 use super::super::list_detail as ld;
@@ -196,13 +194,15 @@ pub(super) fn copy_menu(ui: &Ui, p: Paint, version: &Version, layer: &mut Vec<El
             },
         )
     };
-    let trigger = IconButton::new(ld::COPY_ICON)
-        .variant(IconButtonVariant::Ghost)
-        .control_size(rune_kit::ControlSize::Small)
-        .label(tr("Copy"))
-        .on_press(|ui: &mut Ui| toggle(ui, "files-copy"))
-        .build(p.k)
-        .key("file-copy");
+    let trigger = ld::quiet_action(
+        p,
+        "file-copy",
+        ld::COPY_ICON,
+        None,
+        tr("Copy"),
+        Some(menu_open(ui, "files-copy")),
+        |ui: &mut Ui, _| toggle(ui, "files-copy"),
+    );
     KitMenu::new("files-copy-menu")
         .placement(Placement::BottomEnd)
         .gutter(4.0)
@@ -311,20 +311,22 @@ pub(super) fn more_menu(
             tr("File not found").into()
         });
     let opened = record.path.clone();
-    let trigger = IconButton::new(&MORE_ICON)
-        .variant(IconButtonVariant::Ghost)
-        .control_size(rune_kit::ControlSize::Small)
-        .label(tr("More"))
-        .on_press(move |ui: &mut Ui| {
+    let trigger = ld::quiet_action(
+        p,
+        "file-more",
+        &MORE_ICON,
+        None,
+        tr("More"),
+        Some(menu_open(ui, "files-more")),
+        move |ui: &mut Ui, _| {
             ui.files.opener = if ui.files.fixture {
                 Some("QuickTime Player".into())
             } else {
                 super::opener(&opened)
             };
             toggle(ui, "files-more");
-        })
-        .build(p.k)
-        .key("file-more");
+        },
+    );
     menu.trigger(trigger).build(p.k, layer)
 }
 

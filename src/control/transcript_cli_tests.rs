@@ -117,6 +117,7 @@ fn history_stats_parse_sum_retained_entries_and_need_the_labs_toggle() {
     ));
     const DAY: u64 = 86_400_000;
     let entry = |id: u64, age_days: u64, raw: &str, final_text: &str| HistoryEntry {
+        ocr_prompt: None,
         cancelled: false,
         id,
         timestamp_ms: NOW - age_days * DAY,
@@ -512,7 +513,7 @@ fn meeting_json_contract_snapshot() {
     let library =
         Library::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/meetings"));
     let meeting = library.meeting("1790000500000-1002").unwrap();
-    let json = meeting_json(&meeting, OffsetRange::default(), NOW).unwrap();
+    let json = meeting_json(&meeting, OffsetRange::default(), NOW, false).unwrap();
     let expected: serde_json::Value =
         serde_json::from_str(include_str!("../../tests/fixtures/meeting-cli.json")).unwrap();
     assert_eq!(json, expected);
@@ -521,7 +522,7 @@ fn meeting_json_contract_snapshot() {
         skipped: vec![],
     };
     assert_eq!(
-        meeting_list_json(&scan, 20, NOW),
+        meeting_list_json(&scan, 20, NOW, false),
         serde_json::json!({
             "version": 1, "meetings": [expected["meeting"]], "skipped": [], "truncated": false,
         })
@@ -534,7 +535,7 @@ fn meeting_show_ranges_filter_json_entries_and_markdown() {
         Library::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/meetings"));
     let meeting = library.meeting("1790000500000-1002").unwrap();
     let range = OffsetRange::parse(Some("0:06"), Some("14")).unwrap();
-    let json = meeting_json(&meeting, range, NOW).unwrap();
+    let json = meeting_json(&meeting, range, NOW, false).unwrap();
     assert_eq!(json["version"], 1);
     assert_eq!(
         json["range"],
@@ -551,6 +552,7 @@ fn meeting_show_ranges_filter_json_entries_and_markdown() {
         &meeting,
         OffsetRange::parse(Some("1:00"), None).unwrap(),
         NOW,
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -559,7 +561,7 @@ fn meeting_show_ranges_filter_json_entries_and_markdown() {
     );
     assert_eq!(open["entries"].as_array().unwrap().len(), 1);
     let late = OffsetRange::parse(Some("1:05"), None).unwrap();
-    assert!(meeting_json(&meeting, late, NOW).is_err());
+    assert!(meeting_json(&meeting, late, NOW, false).is_err());
     assert!(library.markdown(&meeting.id, late, NOW).is_err());
 
     let markdown = library.markdown(&meeting.id, range, NOW).unwrap();
@@ -615,7 +617,7 @@ fn meeting_chapters_list_and_select_a_chapter_in_json_and_markdown() {
         {"number": 3, "title": "Chat app name", "summary": "Picking a name for the chat app.",
          "start_ms": 390000, "end_ms": 540000},
     ]);
-    let listed = meeting_chapters_json(&meeting, NOW);
+    let listed = meeting_chapters_json(&meeting, NOW, false);
     assert_eq!(listed["version"], 1);
     assert_eq!(listed["chapters"], chapters);
     assert_eq!(listed["refined"], true);
@@ -625,12 +627,12 @@ fn meeting_chapters_list_and_select_a_chapter_in_json_and_markdown() {
         "Team sync: Image storage, Motion lint, Chat app name"
     );
 
-    let shown = meeting_json(&meeting, OffsetRange::default(), NOW).unwrap();
+    let shown = meeting_json(&meeting, OffsetRange::default(), NOW, false).unwrap();
     assert_eq!(shown["chapters"], chapters);
     assert_eq!(shown["entries"].as_array().unwrap().len(), 8);
     assert!(shown.get("chapter").is_none());
 
-    let second = meeting_chapter_json(&meeting, 2, NOW).unwrap();
+    let second = meeting_chapter_json(&meeting, 2, NOW, false).unwrap();
     assert_eq!(second["chapter"], chapters[1]);
     assert_eq!(second["chapters"], chapters);
     let starts = second["entries"]
@@ -642,7 +644,7 @@ fn meeting_chapters_list_and_select_a_chapter_in_json_and_markdown() {
     assert_eq!(starts, [181000, 240000, 300000]);
     for missing in [0, 4] {
         assert_eq!(
-            meeting_chapter_json(&meeting, missing, NOW)
+            meeting_chapter_json(&meeting, missing, NOW, false)
                 .unwrap_err()
                 .to_string(),
             format!(
@@ -686,17 +688,17 @@ fn meeting_chapters_list_and_select_a_chapter_in_json_and_markdown() {
     // Meetings without chapters: an empty list, and no field on `show`.
     let plain = Library::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/meetings"));
     let roadmap = plain.meeting("1790000500000-1002").unwrap();
-    let listed = meeting_chapters_json(&roadmap, NOW);
+    let listed = meeting_chapters_json(&roadmap, NOW, false);
     assert_eq!(listed["chapters"], serde_json::json!([]));
     assert_eq!(listed["refined"], false);
     assert!(
-        meeting_json(&roadmap, OffsetRange::default(), NOW)
+        meeting_json(&roadmap, OffsetRange::default(), NOW, false)
             .unwrap()
             .get("chapters")
             .is_none()
     );
     assert_eq!(
-        meeting_chapter_json(&roadmap, 1, NOW)
+        meeting_chapter_json(&roadmap, 1, NOW, false)
             .unwrap_err()
             .to_string(),
         "Meeting 1790000500000-1002 has no chapters."
@@ -769,7 +771,7 @@ fn a_named_speaker_shows_in_meeting_json_and_subtitles() {
     .unwrap();
 
     let meeting = Library::new(&root).meeting(id).unwrap();
-    let json = meeting_json(&meeting, OffsetRange::default(), NOW).unwrap();
+    let json = meeting_json(&meeting, OffsetRange::default(), NOW, false).unwrap();
     assert_eq!(json["version"], 1);
     assert_eq!(json["meeting"]["speakers"], speakers);
     assert_eq!(json["entries"][0]["speaker"], "s1");
@@ -955,8 +957,11 @@ fn meetings_search_with_meeting_flag_scopes_to_that_meeting() {
             since: None,
             until: None,
             limit: 10,
+            tag: None,
+            json: false,
         },
         NOW,
+        false,
         &mut all,
     )
     .unwrap();
@@ -973,8 +978,11 @@ fn meetings_search_with_meeting_flag_scopes_to_that_meeting() {
             since: None,
             until: None,
             limit: 10,
+            tag: None,
+            json: false,
         },
         NOW,
+        false,
         &mut scoped,
     )
     .unwrap();
@@ -993,8 +1001,11 @@ fn meetings_search_with_meeting_flag_scopes_to_that_meeting() {
                 since: None,
                 until: None,
                 limit: 10,
+                tag: None,
+                json: false,
             },
             NOW,
+            false,
             &mut missing,
         )
         .is_err()
@@ -1010,8 +1021,11 @@ fn meetings_search_with_meeting_flag_scopes_to_that_meeting() {
             since: None,
             until: None,
             limit: 10,
+            tag: None,
+            json: false,
         },
         NOW,
+        false,
         &mut latest,
     )
     .unwrap();

@@ -14,16 +14,16 @@ Codex is OpenAI's agent program for the terminal. VibeHex borrows it as a langua
 - macOS: run `brew install codex` in Terminal.
 - Windows and Linux: run `npm install -g @openai/codex` (needs Node.js).
 
-In **Output › AI cleanup** (visible with **Labs › Clean up on your own server** on), set **Runs on** to **Codex**. The Codex row shows "Not found" until it is installed; **Copy command** copies the line above and **Check again** looks again. Then press **Sign in with ChatGPT**: your browser opens, you sign in there, and VibeHex never sees your password.
+In **Output › AI cleanup**, set **Runs on** to **Codex**. The Codex row shows "Not found" until it is installed; **Copy command** copies the line above and **Check again** looks again. Then press **Sign in with ChatGPT**: your browser opens, you sign in there, and VibeHex never sees your password.
 
 ## Where you can pick a Codex model
 
-All of these need **Labs › Clean up on your own server** and Codex set up above.
+All of these need Codex set up above.
 
 - **Output › AI cleanup › Model**: dictation cleanup. The list comes from Codex itself.
 - **Meetings › Settings › Notes › Written by**: the Codex group.
 - **Meetings › Settings › Questions › Questions run on**, while **Ask about a meeting** is on.
-- **Files › Settings › Cleanup › Runs on** and **Requests › Runs on** (Files is a macOS Labs feature).
+- **Files › Settings › Cleanup › Runs on** and **Requests › Runs on** (Files is on macOS only).
 - **Assistant › Settings › Runs on**, for Assistant's answers.
 
 ## Model and Reasoning
@@ -36,7 +36,7 @@ All of these need **Labs › Clean up on your own server** and Codex set up abov
 
 ## What Codex receives
 
-The text being worked on (a dictation, a transcript, a file) and your instructions, with a dictation also your Vocabulary and, on a Mac with Labs › Enhanced cursor context or Enhanced screen vocabulary's Also give them to AI cleanup on, the text around your cursor (keys and tokens cut out) or names in the window, sent to OpenAI through your ChatGPT account. VibeHex runs Codex isolated: no tools, shell, web search, plugins, memories or project files, an empty working folder, and a throwaway conversation outside its history. Your sign-in stays with Codex.
+The text being worked on (a dictation, a transcript, a file) and your instructions, with a dictation also your Vocabulary and, on a Mac with Enhanced cursor context or Use names on screen's Also give them to AI cleanup on, the text around your cursor (keys and tokens cut out) or names in the window, sent to OpenAI through your ChatGPT account. VibeHex runs Codex isolated: no tools, shell, web search, plugins, memories or project files, an empty working folder, and a throwaway conversation outside its history. Your sign-in stays with Codex.
 
 **Asked as.** "Can I use my ChatGPT subscription instead of an API key?"; "Codex not found"; "Does Codex see my files?"; «Как подключить Codex»; «Пишет, что лимит Codex исчерпан»; «Что отправляется в ChatGPT?».
 

@@ -357,7 +357,7 @@ mod tests {
         change\ncheckout\nconsole\ncontrol\ncursor\nDenis\ndoc\nexplorer\ngit\nhere\nlibrary\nlive\n\
         not\nonly\npanel\nproblem\npull\nread\nrequest\nrun\nsecondary\nsection\nside\nsimulator\n\
         slack\nsplit\nstop\nsubagent\nswitcher\nsynchronize\ntag\nterminal\nthe\naction\ncopy\n";
-    const CONNECTIVES_TEXT: &str = "the\nof\nand\nnot\nfor\n";
+    const CONNECTIVES_TEXT: &str = "the\nof\nand\nnot\nfor\nabove\n";
 
     fn words() -> Words {
         Words {
@@ -414,7 +414,11 @@ mod tests {
 
     #[test]
     fn without_the_filter_the_labels_fill_the_list() {
-        let labels = vs_code_labels();
+        // Short English words such as `Code` and `Bar` go even with no lists.
+        let mut labels = vs_code_labels();
+        for label in ["Breakpoint", "Refactor", "Notebook", "Timeline"] {
+            labels.push_str(&format!("Toggle {label} View\n"));
+        }
         let terms = rank("", &labels, &[], None, &Words::default());
         assert_eq!(
             terms.len(),
@@ -460,7 +464,7 @@ mod tests {
 
     #[test]
     fn function_words_and_the_apps_name_are_never_terms() {
-        let content = "I said THE plan FOR now uses Rune in Sublime Text with Zed\n";
+        let content = "I said THE plan ABOVE now uses Rune in Sublime Text with Zed\n";
         let terms = rank(
             content,
             "Show The Panel\n",
@@ -469,14 +473,14 @@ mod tests {
             &words(),
         );
         assert_eq!(terms, ["Rune", "Zed"]);
-        // Without the function words' list, upstream's rule lets them in.
+        // Without the function words' list, upstream's rule lets the longer ones in.
         let bare = Words {
             connectives: None,
             ..words()
         };
         assert_eq!(
             rank(content, "", &[], Some("Sublime Text"), &bare),
-            ["THE", "FOR", "Rune", "Zed"]
+            ["ABOVE", "Rune", "Zed"]
         );
     }
 
@@ -543,7 +547,7 @@ mod tests {
     #[test]
     fn names_near_the_field_come_first_in_the_order_read() {
         let text =
-            "We moved it to Qdrant and Postgres.\nCfObject\nThen OK and OK and OK, said Rune.\n";
+            "We moved it to Qdrant and Postgres.\nCfObject\nThen CI and CI and CI, said Rune.\n";
         let window = WindowText {
             text: text.into(),
             labels: std::iter::once(36..45).collect(),
@@ -553,11 +557,11 @@ mod tests {
         let (content, labels) = window.split();
         assert_eq!(
             rank_near(&window.nearest(), &content, &labels, &[], None, &words()),
-            ["Qdrant", "Postgres", "OK", "Rune", "CfObject"]
+            ["Qdrant", "Postgres", "CI", "Rune", "CfObject"]
         );
         assert_eq!(
             rank(&content, &labels, &[], None, &words()),
-            ["OK", "Qdrant", "Postgres", "Rune", "CfObject"],
+            ["CI", "Qdrant", "Postgres", "Rune", "CfObject"],
             "without a field, the most frequent first"
         );
     }
@@ -574,10 +578,7 @@ mod tests {
     fn a_missing_list_filters_nothing() {
         let words = Words::load("/nonexistent/hex-words", "/nonexistent/hex-connectives");
         assert!(words.dictionary.is_none() && words.connectives.is_none());
-        assert_eq!(
-            rank("", "Show The Panel\n", &[], None, &words),
-            ["The", "Panel"]
-        );
+        assert_eq!(rank("", "Show The Panel\n", &[], None, &words), ["Panel"]);
     }
 
     /// The real reader against the app in front, printing counts only,

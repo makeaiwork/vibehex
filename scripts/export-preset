@@ -77,6 +77,8 @@ ALLOWED = {
     "recording_audio_behavior",
     "pause_browser_media",
     "history_retention",
+    # Enhanced screen vocabulary, which left Labs in Hex 3.9.
+    "screen_vocabulary",
     # Meetings: engines, writer, effort, toggles, retention.
     "meetings.enabled",
     "meetings.summaries",
@@ -87,6 +89,7 @@ ALLOWED = {
     "meetings.questions.effort",
     "meetings.show_recording_indicator",
     "meetings.stop_when_call_ends",
+    "meetings.live_chapters",
     "meetings.export.descriptive_filenames",
     "meetings.retention",
     # Files: engines, efforts, toggles.
@@ -113,6 +116,9 @@ LABS_STATE = {"labs.sidebar_collapsed", "labs.groups", "labs.app_model_switching
 # graduated into Meetings' own switch (Hex 3.4).
 RENAMED = {
     "labs.meetings": "meetings.enabled",
+    # Hex 3.9 moved both out of Labs.
+    "labs.live_chapters": "meetings.live_chapters",
+    "labs.screen_vocabulary": "screen_vocabulary",
 }
 
 # Never in a preset, whatever ALLOWED says.
@@ -140,7 +146,7 @@ KEY_CALL = re.compile(
 def registry():
     """Every `hex settings` key with its kind, from the Rust sources."""
     sources = [ROOT / "src/control/settings.rs"]
-    sources += sorted((ROOT / "src/control/settings").glob("*.rs"))
+    sources += sorted((ROOT / "src/control/settings").rglob("*.rs"))
     keys = {}
     for source in sources:
         for match in KEY_CALL.finditer(source.read_text()):

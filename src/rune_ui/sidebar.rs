@@ -1,6 +1,13 @@
-//! The sidebar: every pane in navigation order, their items, and at the
-//! bottom an update to take, Assistant, What's new, and Quit on Linux. The
-//! version and the update check are About's (`about::update`).
+//! The sidebar: VibeHex's logo and Close sidebar, Search, every pane in
+//! navigation order, Labs, and About; at the bottom an update to take,
+//! Assistant with What's new at its row's end, and Quit on Linux. It folds
+//! into a column of icons ([`fold`]). The version and the update check are
+//! About's (`about::update`), so Hex's footer is gone.
+
+use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+
+pub(super) mod fold;
+pub(super) use fold::folded;
 
 use super::*;
 
@@ -62,6 +69,12 @@ static OPEN_SIDEBAR_ICON: Icon = Icon {
     view: 16.0,
     body: r#"<rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 2.5v11M8.5 6.5 10 8l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
+/// A folded newspaper: What's new, at the end of Assistant's row.
+static NEWS_ICON: Icon = Icon {
+    name: "hex-news",
+    view: 16.0,
+    body: r#"<path d="M2.2 3h9v9.2a1.3 1.3 0 0 0 1.3 1.3H3.5a1.3 1.3 0 0 1-1.3-1.3zM11.2 6.2h2.6v6a1.3 1.3 0 0 1-2.6 0M4.4 5.4h4.6v2.4H4.4zM4.4 10.3H9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 #[cfg(hex_capture)]
 pub(super) static SCRAWL_ICON: Icon = Icon {
     name: "hex-scrawl",
@@ -76,6 +89,8 @@ pub(super) enum Pane {
     /// Dictation, output, and application basics.
     #[default]
     General,
+    /// Read-only reference for the current settings and platform.
+    Shortcuts,
     /// What Hex does to every dictation and in some apps, read-only: the
     /// person's agent edits it.
     Output,
@@ -84,13 +99,13 @@ pub(super) enum Pane {
     Modes,
     /// Recorded calls and their settings, or the setup screen while off.
     Meetings,
-    /// Audio and video files transcribed and reworked (Labs › Files, macOS).
+    /// Audio and video files transcribed and reworked (macOS).
     Files,
     History,
-    /// Annotate (Scrawl's captures inside Hex): past annotations (or captures
-    /// when Labs › Screenshots is on) and its settings, switched in the header.
+    /// Unified Capture: screenshots, recording, and Annotate, with its
+    /// captures list and settings switched in the header.
     #[cfg(hex_capture)]
-    Annotate,
+    Capture,
     /// The Hex Microphone's driver, tuning, and try-it demo (macOS, while
     /// its Labs toggle is on).
     VoiceFilter,
@@ -103,9 +118,8 @@ pub(super) enum Pane {
     /// Questions about VibeHex, answered from its guide: at the bottom,
     /// apart from the navigation (on by default, not in Labs).
     Assistant,
-    /// What came in each VibeHex release (`whats_new`): at the bottom,
-    /// under Assistant, not after About where Hex lists it
-    /// ([`LISTS_WHATS_NEW`]).
+    /// What came in each VibeHex release (`whats_new`): the newspaper at the
+    /// end of Assistant's row.
     WhatsNew,
 }
 
@@ -120,15 +134,19 @@ pub(super) fn body(
     layer: &mut Vec<El>,
 ) -> (Vec<El>, El) {
     match ui.pane {
-        _ if ui.labs_open => (vec![labs::tabs(ui, p)], labs::page(ui, p, cx, layer)),
+        _ if ui.labs_open => (
+            vec![labs::search_field(ui, p)],
+            labs::page(ui, p, cx, layer),
+        ),
         Pane::General => (Vec::new(), general::pane(ui, p, layer)),
+        Pane::Shortcuts => shortcuts::pane(ui, p),
         Pane::Output => (Vec::new(), output::pane(ui, p, reduced, layer)),
         Pane::Modes => modes::pane(ui, p, layer),
         Pane::History => history::pane(ui, p, layer),
         Pane::Meetings => meetings::pane(ui, p, layer),
         Pane::Files => files::pane(ui, p, layer),
         #[cfg(hex_capture)]
-        Pane::Annotate => (Vec::new(), scrawl::pane(ui, p, layer)),
+        Pane::Capture => (capture::header_actions(ui, p), capture::pane(ui, p, layer)),
         Pane::VoiceFilter => (Vec::new(), fun::pane(ui, p)),
         Pane::HudLab => hud_lab::pane(ui, p),
         Pane::Activity => activity::pane(ui, p),
@@ -142,13 +160,14 @@ impl Pane {
     #[cfg(test)]
     pub(super) const ALL: &[Pane] = &[
         Pane::General,
+        Pane::Shortcuts,
         Pane::Output,
         Pane::Modes,
         Pane::Meetings,
         Pane::Files,
         Pane::History,
         #[cfg(hex_capture)]
-        Pane::Annotate,
+        Pane::Capture,
         Pane::VoiceFilter,
         Pane::HudLab,
         Pane::Activity,
@@ -159,6 +178,7 @@ impl Pane {
     pub(super) fn shown(self, ui: &Ui) -> bool {
         let caps = ui.platform.caps;
         match self {
+            Pane::Shortcuts => shortcuts::available(ui),
             Pane::HudLab | Pane::Activity => false,
             // Labs › Modes editor; scenes render the pane without the lab.
             Pane::Modes => ui.settings.labs.modes_editor,
@@ -168,28 +188,34 @@ impl Pane {
                 caps.meetings
                     && !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings)
             }
-            Pane::Files => super::files::available(ui),
+            Pane::Files => files::available(ui),
             // On from Labs (dev builds), or while its driver is installed.
             Pane::VoiceFilter => caps.fun && fun::running(ui),
             #[cfg(hex_capture)]
-            Pane::Annotate => ui.platform.scrawl.is_some(),
+            // VibeHex: Capture is off by default, and its pane comes with it
+            // (a Labs card turns it on).
+            Pane::Capture => ui.platform.scrawl.is_some() && capture::has_list(ui),
             Pane::Assistant => ui.settings.assistant.enabled,
-            // VibeHex: always, at the bottom under Assistant.
-            Pane::WhatsNew => true,
             _ => true,
         }
+    }
+
+    pub(super) fn header_title(self, ui: &Ui) -> &'static str {
+        let _ = ui;
+        self.title()
     }
 
     pub(super) fn title(self) -> &'static str {
         match self {
             Pane::General => tr("General"),
+            Pane::Shortcuts => tr("Shortcuts"),
             Pane::Output => tr("Output"),
             Pane::Modes => tr("Modes"),
             Pane::History => tr("History"),
             Pane::Meetings => tr("Meetings"),
             Pane::Files => tr("Files"),
             #[cfg(hex_capture)]
-            Pane::Annotate => tr("Annotate"),
+            Pane::Capture => tr("Capture"),
             Pane::VoiceFilter => tr("Voice Filter"),
             Pane::HudLab => "HUD Lab",
             Pane::Activity => tr("Activity"),
@@ -199,16 +225,39 @@ impl Pane {
         }
     }
 
+    /// The title's English source, which settings search matches in every
+    /// interface language.
+    pub(super) fn english(self) -> &'static str {
+        match self {
+            Pane::General => "General",
+            Pane::Shortcuts => "Shortcuts",
+            Pane::Output => "Output",
+            Pane::Modes => "Modes",
+            Pane::History => "History",
+            Pane::Meetings => "Meetings",
+            Pane::Files => "Files",
+            #[cfg(hex_capture)]
+            Pane::Capture => "Capture",
+            Pane::VoiceFilter => "Voice Filter",
+            Pane::HudLab => "HUD Lab",
+            Pane::Activity => "Activity",
+            Pane::About => "About",
+            Pane::Assistant => "Assistant",
+            Pane::WhatsNew => "What's new",
+        }
+    }
+
     pub(super) fn key(self) -> &'static str {
         match self {
             Pane::General => "nav-general",
+            Pane::Shortcuts => "nav-shortcuts",
             Pane::Output => "nav-output",
             Pane::Modes => "nav-modes",
             Pane::History => "nav-history",
             Pane::Meetings => "nav-meetings",
             Pane::Files => "nav-files",
             #[cfg(hex_capture)]
-            Pane::Annotate => "nav-annotate",
+            Pane::Capture => "nav-capture",
             Pane::VoiceFilter => "nav-voice-filter",
             Pane::HudLab => "nav-hud-lab",
             Pane::Activity => "nav-activity",
@@ -221,19 +270,20 @@ impl Pane {
     pub(super) fn icon(self) -> &'static Icon {
         match self {
             Pane::General => &SETTINGS_ICON,
+            Pane::Shortcuts => &icons::KEYBOARD,
             Pane::Output => &OUTPUT_ICON,
             Pane::Modes => &MODES_ICON,
             Pane::History => &HISTORY_ICON,
             Pane::Meetings => &MEETINGS_ICON,
             Pane::Files => &FILES_ICON,
             #[cfg(hex_capture)]
-            Pane::Annotate => &SCRAWL_ICON,
+            Pane::Capture => &icons::CAMERA,
             Pane::VoiceFilter => &VOICE_FILTER_ICON,
             Pane::HudLab => &HUD_LAB_ICON,
             Pane::Activity => &ACTIVITY_ICON,
-            Pane::About => &super::icons::INFO,
-            Pane::Assistant => &super::assistant::face::FACE,
-            Pane::WhatsNew => &super::icons::PLAIN_BOOK,
+            Pane::About => &icons::INFO,
+            Pane::Assistant => &assistant::face::FACE,
+            Pane::WhatsNew => &NEWS_ICON,
         }
     }
 }
@@ -246,37 +296,17 @@ const SIDEBAR_TOP: f32 = if cfg!(target_os = "macos") {
     20.0
 };
 
-/// Sidebar rows follow OpenCode Desktop's settings navigation: 28 pt rows
-/// with a 4 pt gap, so each row's highlight stays its own.
-pub(super) const NAV_ROW_HEIGHT: f32 = METRICS.row_h_compact;
-pub(super) const NAV_ROW_GAP: f32 = 4.0;
-/// Between groups: the brand and the items, Assistant and Quit.
-const GROUP_GAP: f32 = 10.0;
+/// Where the close button's top-left sits, in points from the window's
+/// top-left (macOS). AppKit's own (9, 9) crowds the window's corner.
+pub(super) const TRAFFIC_LIGHTS: (f32, f32) = (14.0, 14.0);
 
-/// Hex's What's new row after About. VibeHex lists its own at the bottom,
-/// under Assistant ([`whats_new_slot`]).
-pub(super) const LISTS_WHATS_NEW: bool = false;
+/// Where the zoom button, the last of the three, ends: in points from the
+/// window's left edge (macOS). Anything at the top left starts after it.
+pub(super) const TRAFFIC_LIGHTS_END: f32 =
+    TRAFFIC_LIGHTS.0 + 2.0 * rune::Chrome::TRAFFIC_PITCH + rune::Chrome::TRAFFIC_LIGHT;
 
-/// The logo's top below the sidebar's top edge, expanded or folded (41 pt
-/// on macOS, 13 elsewhere): the brand row's top, and the mark centred in
-/// it. The bottom item's glyph keeps the same distance from the bottom edge.
-pub(super) const LOGO_INSET: f32 =
-    SIDEBAR_TOP - NAV_ROW_GAP / 2.0 + (super::brand::HEADER_HEIGHT - super::brand::MARK_SIZE) / 2.0;
-
-/// How far a sidebar item's 16 pt icon sits above the bottom of its slot.
-const SLOT_ICON_INSET: f32 = NAV_ROW_GAP / 2.0 + (NAV_ROW_HEIGHT - 16.0) / 2.0;
-
-/// The expanded sidebar's bottom padding. What's new, the last item, keeps
-/// its icon as far above the bottom edge as the logo below the top. Linux
-/// ends with Quit, a row of words: its row stands as far from the bottom
-/// as the brand row from the top.
-fn bottom_inset() -> f32 {
-    if host::QUIT_IN_WINDOW {
-        SIDEBAR_TOP - NAV_ROW_GAP / 2.0
-    } else {
-        LOGO_INSET - SLOT_ICON_INSET
-    }
-}
+/// From the sidebar edge to a row, and again from the row to its contents.
+pub(super) const SIDEBAR_PAD: f32 = 8.0;
 
 /// On macOS the sidebar and the pane header stand in for the title bar the
 /// window draws none of: pressing their background moves the window.
@@ -288,435 +318,223 @@ pub(super) fn title_bar(element: El) -> El {
     }
 }
 
-/// The title bar of the content panel: the title, a view switch that stays
-/// beside it, and the pane's actions on the right. The title is the pane's
-/// level 1 heading. `back`: Back to Assistant, before the title, when the
-/// pane was opened from an answer.
+/// The title bar of the content panel: an optional back button, the title, a
+/// view switch that stays beside it, and the pane's actions on the right,
+/// between the edges the cards and fields under it share. The title is the
+/// pane's level 1 heading.
 pub(super) fn pane_header(
     p: Paint,
-    back: Option<El>,
     title: &str,
+    back: Option<El>,
     switch: Option<El>,
     actions: Vec<El>,
 ) -> El {
+    let (h, top) = (METRICS.header_h - 8.0, 8.0);
+    let title_el = text(title)
+        .key("pane-title")
+        .role("heading")
+        .level(1)
+        .font(tune!(p, view_font, view_type, controls::VIEW_TITLE))
+        .color(tune!(p, view_ink, heading_color, p.text()))
+        .shrink()
+        .truncate();
+    let heading = match back {
+        Some(back) => row()
+            .key("header-heading")
+            // VibeHex: Back to Assistant is a box of its own beside the title.
+            .gap(12.0)
+            .center_y()
+            .shrink()
+            .min_w(0.0)
+            .child(back)
+            .child(title_el),
+        None => title_el,
+    };
+    let panel_w = if p.viewport.0 > 0.0 {
+        p.viewport.0 - sidebar_width(p) - 8.0
+    } else {
+        f32::INFINITY
+    };
+    if panel_w < 540.0 && switch.is_some() && !actions.is_empty() {
+        let header_gap: f32 = tune!(p, header_gap, 16.0);
+        let leading = row()
+            .key("header-leading")
+            .gap(header_gap.min(12.0))
+            .center_y()
+            .shrink()
+            .min_w(0.0)
+            .child(heading)
+            .children(switch);
+        let trailing = row()
+            .key("header-actions")
+            .gap(8.0)
+            .center_y()
+            .flex_wrap()
+            .children(actions);
+        return title_bar(row())
+            .key("pane-header")
+            .min_h(tune!(p, header_h, h))
+            .py(10.0)
+            .px(controls::page_edge(p))
+            .gap(8.0)
+            .flex_wrap()
+            .justify_between()
+            .center_y()
+            .child(leading)
+            .child(trailing);
+    }
     title_bar(row())
         .key("pane-header")
-        .h(METRICS.header_h)
-        .px(METRICS.gutter)
+        .h(tune!(p, header_h, h))
+        .pt(tune!(p, header_top, top))
+        .px(controls::page_edge(p))
         .gap(8.0)
         .center_y()
-        // Back to Assistant is a box: it hangs past the gutter as fields
-        // and cards do, so its edge lines up with theirs below it.
-        .children(back.map(|back| back.ml(-METRICS.row_px).mr(4.0)))
-        .child(
-            text(title)
-                .key("pane-title")
-                .role("heading")
-                .level(1)
-                .font(p.title())
-                .color(p.text())
-                .shrink()
-                .truncate(),
-        )
-        .children(switch.map(|switch| switch.ml(8.0)))
+        .child(heading)
+        .children(switch.map(|switch| switch.ml(tune!(p, header_gap, 16.0) - 8.0)))
         .child(el().key("header-spacer").grow(1.0))
         .children(actions)
 }
 
-/// The hairline under the pane header, full bleed across the panel, so
-/// every pane's body starts under the same rule and a split's divider runs
-/// up to meet it.
-pub(super) fn pane_header_rule(p: Paint) -> El {
-    el().key("header-rule")
-        .h(p.hair)
-        .fill(p.k.c.border_weak)
-        .a11y_hidden()
+/// A quiet back button for a pane opened from a list inside it.
+#[allow(dead_code)] // Used by Meetings M1 in PR 4
+pub(super) fn back_button(
+    p: Paint,
+    label: &str,
+    on_press: impl Fn(&mut Ui, &mut Tx) + 'static,
+) -> El {
+    IconButton::new(&rune_theme_opencode::icons::CHEVRON_LEFT)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Regular)
+        .label(label)
+        .help(label)
+        .on_press(on_press)
+        .build(p.k)
+        .key("pane-back")
 }
 
+/// The sidebar's width for the current viewport: full width at normal and
+/// 1.5× sizes, trimmed slightly only when zoomed ~2× in an unresized window
+/// so the main panel keeps breathing room.
+///
+/// VibeHex: folded into icons, the rail's ([`Paint::rail`]).
+pub(super) fn sidebar_width(p: Paint) -> f32 {
+    if p.rail {
+        return fold::WIDTH;
+    }
+    let base = sidebar_v2::WIDTH;
+    if p.viewport.0 > 0.0 && p.viewport.0 < 520.0 {
+        base.min(176.0)
+    } else {
+        base
+    }
+}
+
+/// VibeHex: from the last thing at the bottom to the window's edge.
+pub(super) const BOTTOM: f32 = 12.0;
+
 /// `still`: Reduce Motion is on, so Assistant's face holds still.
-pub(super) fn sidebar(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El {
-    if folded(ui) {
-        return rail(ui, p, still, layer);
+pub(super) fn sidebar(ui: &Ui, p: Paint, still: bool, cx: &Cx<Ui>, layer: &mut Vec<El>) -> El {
+    if p.rail {
+        return fold::rail(ui, p, still, layer);
     }
-    let mut nav = lists::source_list(col().key("nav"));
-    for pane in labs::main_panes(ui) {
-        nav = nav.child(nav_slot(
-            p,
-            pane,
-            ui.pane == pane && !ui.labs_open,
-            NAV_ROW_GAP / 2.0,
-            NAV_ROW_GAP / 2.0,
-        ));
-    }
-    nav = nav.child(labs::nav(ui, p));
-    nav = nav.child(nav_slot(
+    let labs_slot = nav_slot(
         p,
-        Pane::About,
-        ui.pane == Pane::About && !ui.labs_open,
-        NAV_ROW_GAP / 2.0,
-        NAV_ROW_GAP / 2.0,
-    ));
-    if LISTS_WHATS_NEW {
-        nav = nav.child(nav_slot(
-            p,
-            Pane::WhatsNew,
-            ui.pane == Pane::WhatsNew && !ui.labs_open,
-            NAV_ROW_GAP / 2.0,
-            NAV_ROW_GAP / 2.0,
-        ));
-    }
+        "nav-labs",
+        &labs::LABS_ICON,
+        tr("Labs"),
+        ui.labs_open,
+        |ui, tx| {
+            if !ui.labs_open {
+                labs::open(ui, tx);
+            }
+        },
+    );
+    let nav = lists::source_list(col().key("nav"))
+        .children(
+            labs::main_panes(ui)
+                .into_iter()
+                .map(|pane| pane_slot(ui, p, pane)),
+        )
+        .child(labs_slot)
+        .child(pane_slot(ui, p, Pane::About));
+    let width = sidebar_width(p);
+    let edge = tune!(p, sidebar_pad, sidebar_v2::EDGE);
     title_bar(col())
         .key("sidebar")
         .role("navigation")
-        .w(196.0)
+        .w(tune!(p, sidebar_w, width))
         .h_full()
-        .pt(SIDEBAR_TOP - NAV_ROW_GAP / 2.0)
-        .pb(bottom_inset())
-        .pl(10.0)
-        .pr(6.0)
+        .pt(SIDEBAR_TOP)
+        .pb(BOTTOM)
+        .px(edge)
         .child(
             row()
                 .key("brand-row")
-                .mb(GROUP_GAP)
+                .mb(sidebar_v2::LABEL_GAP)
                 .center_y()
                 .child(super::brand::header(p).grow(1.0).shrink())
-                .children(foldable(ui).then(|| close_button(ui, p, layer))),
+                .children(fold::foldable(ui).then(|| fold::close_button(ui, p, layer))),
         )
-        .child(nav)
-        .child(el().key("spacer").grow(1.0))
-        .children(sidebar_update::group(ui, p))
-        .children(super::assistant::nav::item(ui, p, still))
-        .child(whats_new_slot(ui, p))
+        .child(
+            find_popover::trigger(ui, p).mb(if find_popover::sidebar::active(ui) {
+                find_popover::sidebar::RESULTS_GAP
+            } else {
+                tune!(p, search_gap, sidebar_v2::SEARCH_GAP)
+            }),
+        )
+        .child(if find_popover::sidebar::active(ui) {
+            find_popover::sidebar::results(ui, p)
+        } else {
+            col()
+                .key("nav-scroll")
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .clip_soft(0.0)
+                .scroll(ScrollSpec::default())
+                .child(nav)
+        })
+        .children(sidebar_update::group(ui, p, cx))
+        .child(bottom_row(ui, p, still, layer))
         .children(host::QUIT_IN_WINDOW.then(|| quit_item(p)))
 }
 
-/// VibeHex: What's new under Assistant, and after an update the accent dot
-/// at its end until it opens (`whats_new::dotted`).
-fn whats_new_slot(ui: &Ui, p: Paint) -> El {
-    let pane = Pane::WhatsNew;
-    let mut item = nav_item(p, pane, ui.pane == pane && !ui.labs_open);
-    if let Some(version) = super::whats_new::dotted(ui) {
-        item = item
-            .description(crate::desktop::i18n::tr_fill("Updated to {}", version))
-            .child(el().key("spacer").grow(1.0))
-            // As far from the row's end as Assistant's dot.
-            .child(controls::status_dot(p.accent()).key("mark").mr(6.0));
+/// Assistant, with What's new's newspaper at the row's right end; What's
+/// new alone, as an ordinary item, while Assistant is off.
+fn bottom_row(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El {
+    let row = row().key("bottom-row").mt(sidebar_v2::INSET).center_y();
+    match super::assistant::nav::item(ui, p, still) {
+        Some(item) => row
+            .child(item.grow(1.0).shrink().min_w(0.0))
+            .child(fold::news_button(ui, p, rune_kit::Placement::Top, layer)),
+        None => row.child(pane_slot(ui, p, Pane::WhatsNew).grow(1.0)),
     }
-    slot(pane, item, NAV_ROW_GAP / 2.0, NAV_ROW_GAP / 2.0)
 }
 
-/// Labs › Collapsible sidebar is on: the sidebar can fold into icons.
-fn foldable(ui: &Ui) -> bool {
-    crate::labs::Feature::CollapsibleSidebar.on(&ui.settings)
-}
-
-/// The sidebar shows as its narrow column of icons.
-pub(super) fn folded(ui: &Ui) -> bool {
-    foldable(ui) && ui.settings.labs.sidebar_collapsed
-}
-
-/// Folds the sidebar into icons, or opens it again, and keeps it so.
-fn fold(ui: &mut Ui, folded: bool) {
-    ui.sidebar_tip = None;
-    ui.update(|settings| settings.labs.sidebar_collapsed = folded);
-}
-
-/// The folded sidebar's width, as the mockups draw it.
-const RAIL_WIDTH: f32 = 56.0;
-
-/// `trigger` with a tooltip saying `words` while the pointer is on it and
-/// no menu is open.
-fn tip(
-    ui: &Ui,
-    p: Paint,
-    key: &'static str,
-    words: &str,
-    placement: rune_kit::Placement,
-    trigger: El,
-    layer: &mut Vec<El>,
-) -> El {
-    let trigger = trigger.on_hover_change(move |ui: &mut Ui, inside, _| {
-        if inside {
-            ui.sidebar_tip = Some(key);
-        } else if ui.sidebar_tip == Some(key) {
-            ui.sidebar_tip = None;
-        }
-    });
-    rune_kit::Tooltip::new(format!("{key}-tip"))
-        .trigger(trigger)
-        .text(p.k, words)
-        .placement(placement)
-        .open(ui.sidebar_tip == Some(key) && ui.open.is_none())
-        .build(p.k, layer)
-}
-
-/// Close sidebar, at the brand row's right end.
-fn close_button(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    let c = &p.k.c;
-    let button = row()
-        .key("sidebar-close")
-        .role("button")
-        .label(tr("Close sidebar"))
-        .size(28.0, 28.0)
-        .center()
-        .radius(6.0)
-        .hover(c.hover)
-        .press(c.pressed)
-        .focusable(true)
-        .focus_ring(2.0, -2.0, c.border_focus)
-        .child(
-            icon(&CLOSE_SIDEBAR_ICON, 16.0)
-                .key("icon")
-                .color(c.icon_muted),
-        )
-        .on_press(|ui: &mut Ui| fold(ui, true));
-    tip(
-        ui,
+fn pane_slot(ui: &Ui, p: Paint, pane: Pane) -> El {
+    nav_slot(
         p,
-        "sidebar-close",
-        tr("Close sidebar"),
-        rune_kit::Placement::Bottom,
-        button,
-        layer,
+        pane.key(),
+        pane.icon(),
+        pane.title(),
+        ui.pane == pane && !ui.labs_open,
+        move |ui, tx| ui.select_pane(pane, tx),
     )
 }
 
-/// One of the folded sidebar's 36 by 32 pt buttons: an icon, its name only
-/// as a tooltip and the accessible label.
-fn rail_item(p: Paint, key: &'static str, glyph: &'static Icon, label: &str, on: bool) -> El {
-    let c = &p.k.c;
-    let item = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .size(36.0, 32.0)
-        .center()
-        .radius(7.0)
-        .hover(c.hover)
-        .press(c.pressed)
-        .focusable(true)
-        .focus_ring(2.0, -2.0, c.border_focus)
-        .child(
-            icon(glyph, 16.0)
-                .key("icon")
-                .color(if on { c.icon_base } else { c.icon_muted }),
-        );
-    if on { item.fill(c.layer_02) } else { item }
-}
-
-/// The folded sidebar's top: VibeHex's logo, which turns into Open sidebar
-/// while the pointer is on it.
-fn open_button(p: Paint) -> El {
-    let c = &p.k.c;
-    row()
-        .key("sidebar-open")
-        .role("button")
-        .label(tr("Open sidebar"))
-        .size(36.0, 32.0)
-        .center()
-        .radius(7.0)
-        .hover_group()
-        .press(c.pressed)
-        .focusable(true)
-        .focus_ring(2.0, -2.0, c.border_focus)
-        .child(
-            el().key("hover")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(7.0)
-                .fill(c.layer_02)
-                .group_opacity(0.0, 1.0),
-        )
-        .child(super::brand::mark(p, "logo", 22.0).group_opacity(1.0, 0.0))
-        .child(
-            row()
-                .key("open")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .center()
-                .group_opacity(0.0, 1.0)
-                .child(
-                    icon(&OPEN_SIDEBAR_ICON, 16.0)
-                        .key("icon")
-                        .color(c.icon_base),
-                ),
-        )
-}
-
-/// The folded sidebar: Open sidebar, every pane, Labs, and About as icons,
-/// and at the bottom an update to take, Assistant, and What's new, whose
-/// icon sits as far above the bottom edge as the logo below the top.
-fn rail(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El {
-    let right = rune_kit::Placement::Right;
-    let mut rail = title_bar(col())
-        .key("sidebar")
-        .role("navigation")
-        .w(RAIL_WIDTH)
-        .h_full()
-        .pt(SIDEBAR_TOP - 4.0)
-        .pb(LOGO_INSET - (32.0 - 16.0) / 2.0)
-        .gap(NAV_ROW_GAP)
-        .items_center();
-    let open = open_button(p).on_press(|ui: &mut Ui| fold(ui, false));
-    rail = rail.child(
-        tip(
-            ui,
-            p,
-            "sidebar-open",
-            tr("Open sidebar"),
-            right,
-            open,
-            layer,
-        )
-        .mb(10.0),
-    );
-    let mut panes = labs::main_panes(ui);
-    panes.push(Pane::About);
-    let about = panes.len() - 1;
-    for (index, pane) in panes.into_iter().enumerate() {
-        if index == about {
-            let on = ui.labs_open;
-            let item = rail_item(p, "nav-labs", &labs::LABS_ICON, tr("Labs"), on)
-                .on_press_tx(labs::press_nav);
-            rail = rail.child(tip(ui, p, "nav-labs", tr("Labs"), right, item, layer));
-        }
-        let on = ui.pane == pane && !ui.labs_open;
-        let item = rail_item(p, pane.key(), pane.icon(), pane.title(), on)
-            .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| ui.select_pane(pane, tx));
-        rail = rail.child(tip(ui, p, pane.key(), pane.title(), right, item, layer));
-    }
-    rail = rail.child(el().key("spacer").grow(1.0));
-    rail = rail.children(update_item(ui, p, layer));
-    rail.children(super::assistant::nav::rail_item(ui, p, still, layer))
-        .child(whats_new_rail_item(ui, p, layer))
-}
-
-/// VibeHex: What's new's icon at the folded sidebar's bottom, its dot
-/// after an update as an update's has.
-fn whats_new_rail_item(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    let pane = Pane::WhatsNew;
-    let on = ui.pane == pane && !ui.labs_open;
-    let mut item = rail_item(p, pane.key(), pane.icon(), pane.title(), on)
-        .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| ui.select_pane(pane, tx));
-    if let Some(version) = super::whats_new::dotted(ui) {
-        item = item
-            .description(crate::desktop::i18n::tr_fill("Updated to {}", version))
-            .child(controls::status_dot(p.accent()).key("mark").pin(
-                None,
-                Some(5.0),
-                Some(5.0),
-                None,
-            ));
-    }
-    let right = rune_kit::Placement::Right;
-    tip(ui, p, pane.key(), pane.title(), right, item, layer)
-}
-
-/// The folded sidebar's update button, while there is an update to take:
-/// in the accent's dot, its words as the tooltip. The check is About's.
-fn update_item(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
-    let (words, action) = sidebar_update::action(ui)?;
-    let item = rail_item(p, "sidebar-update", &super::icons::REFRESH, &words, false)
-        .on_press(move |ui: &mut Ui| ui.send(Request::Desktop(action.clone())))
-        .child(
-            controls::status_dot(p.accent())
-                .key("dot")
-                .pin(None, Some(5.0), Some(5.0), None),
-        );
-    let right = rune_kit::Placement::Right;
-    Some(tip(ui, p, "sidebar-update", &words, right, item, layer))
-}
-
-/// A sidebar item inside its slot. Slots tile the item column, each
-/// reaching halfway into the gaps around its item, so wherever the pointer
-/// is in the column, the nearest item shows its hover, and a press there
-/// selects it.
-fn nav_slot(p: Paint, pane: Pane, on: bool, above: f32, below: f32) -> El {
-    slot(pane, nav_item(p, pane, on), above, below)
-}
-
-/// `item`, `pane`'s, inside its slot.
-fn slot(pane: Pane, item: El, above: f32, below: f32) -> El {
-    col()
-        .key(format!("{}-slot", pane.key()))
-        // Assistive technology sees the item alone.
-        .role("none")
-        .pt(above)
-        .pb(below)
-        .hover_group()
-        .on_drag(move |ui: &mut Ui, d: &mut rune::Drag, tx: &mut Tx| {
-            select_on_down(ui, d, tx, pane)
-        })
-        .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| ui.select_pane(pane, tx))
-        .child(item)
-}
-
-/// Switch on pointer down, like a native sidebar; the press keeps keyboard
-/// activation.
-fn select_on_down(ui: &mut Ui, d: &mut rune::Drag, tx: &mut Tx, pane: Pane) {
-    if d.phase == rune::Phase::Down {
-        ui.select_pane(pane, tx);
-    }
-}
-
-fn nav_item(p: Paint, pane: Pane, on: bool) -> El {
-    let c = &p.k.c;
-    // A row of the navigation list, selected while its pane shows.
-    let mut item = row()
-        .key(pane.key())
-        .role("listitem")
-        .label(pane.title())
-        .h(NAV_ROW_HEIGHT)
-        .px(6.0)
-        .gap(8.0)
-        .center_y()
-        .radius(p.k.radius.sm)
-        .press(c.pressed)
-        .on_drag(move |ui: &mut Ui, d: &mut rune::Drag, tx: &mut Tx| {
-            select_on_down(ui, d, tx, pane)
-        })
-        .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| ui.select_pane(pane, tx))
-        // The slot's hover, drawn on the item.
-        .child(
-            el().key("hover")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(p.k.radius.sm)
-                .fill(c.hover)
-                .group_opacity(0.0, 1.0)
-                .a11y_hidden(),
-        )
-        .child(
-            icon(pane.icon(), 16.0)
-                .key("icon")
-                .color(if on { c.icon_base } else { c.icon_muted })
-                .a11y_hidden(),
-        )
-        .child(
-            text(pane.title())
-                .key("label")
-                .font(p.k.ty.ui)
-                .color(if on { c.text_base } else { c.text_muted })
-                .truncate()
-                .a11y_hidden(),
-        );
-    if on {
-        item = item.fill(c.layer_02);
-    }
-    lists::source_item(item, on)
-}
-
-/// Linux has no tray: the window's way to stop Hex. Closing the window
-/// keeps Hex dictating.
+/// Linux has no tray: the window's way to stop VibeHex. Closing the window
+/// keeps it dictating.
 fn quit_item(p: Paint) -> El {
     let c = &p.k.c;
     row()
         .key("quit")
         .role("button")
         .label(tr("Quit VibeHex"))
-        .h(NAV_ROW_HEIGHT)
-        .px(6.0)
-        // Apart from Assistant's row above, so the bottom isn't one block.
-        .mt(GROUP_GAP)
+        .h(sidebar_v2::ITEM_H)
+        .px(sidebar_v2::INSET)
         .center_y()
-        .radius(p.k.radius.sm)
+        .radius(sidebar_v2::RADIUS)
         .hover(c.hover)
         .press(c.pressed)
         .on_press(|ui: &mut Ui| ui.quit())
@@ -725,9 +543,68 @@ fn quit_item(p: Paint) -> El {
         .child(
             text(tr("Quit VibeHex"))
                 .key("label")
-                .font(p.k.ty.ui)
+                .font(p.k.ty.small)
                 .color(c.text_muted)
                 .truncate()
                 .a11y_hidden(),
         )
+}
+
+/// A sidebar item inside its slot. Slots tile the item column, each
+/// reaching halfway into the gaps around its item, so wherever the pointer
+/// is in the column, the nearest item shows its hover, and a press there
+/// selects it.
+fn nav_slot(
+    p: Paint,
+    key: &'static str,
+    glyph: &'static Icon,
+    title: &'static str,
+    on: bool,
+    press: impl Fn(&mut Ui, &mut Tx) + Copy + 'static,
+) -> El {
+    let c = &p.k.c;
+    let radius = tune!(p, nav_radius, corner, sidebar_v2::RADIUS);
+    let lead = sidebar_v2::tile(p, key, glyph).key("icon");
+    let mut item = row()
+        .key(key)
+        .role("listitem")
+        .label(title)
+        // The selected pane stays the first tab stop, then Search.
+        .tab_index(1)
+        .h(tune!(p, nav_h, sidebar_v2::ITEM_H))
+        .px(tune!(p, nav_pad, sidebar_v2::INSET))
+        .gap(tune!(p, nav_gap, sidebar_v2::LABEL_GAP))
+        .center_y()
+        .radius(radius)
+        .press(c.pressed)
+        .press_on_down()
+        .on_press(press)
+        .child(
+            el().key("hover")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(radius)
+                .fill(c.hover)
+                .group_opacity(0.0, 1.0)
+                .a11y_hidden(),
+        )
+        .child(lead)
+        .child(
+            text(title)
+                .key("label")
+                .font(p.row_title())
+                .color(p.text())
+                .shrink()
+                .truncate()
+                .a11y_hidden(),
+        );
+    if on {
+        item = item.fill(c.pressed);
+    }
+    col()
+        .key(format!("{key}-slot"))
+        .role("none")
+        .hover_group()
+        .press_on_down()
+        .on_press(press)
+        .child(lists::source_item(item, on))
 }

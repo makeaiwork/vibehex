@@ -21,6 +21,12 @@ const MAX_CROPS: usize = 3;
 
 type Runnable = Arc<TypedRunnableModel>;
 
+#[cfg(test)]
+thread_local! {
+    // Count the expensive calls, independent of the model and the speed of the test host.
+    pub(super) static INFERRED_WINDOWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// An L2-normalized speaker embedding held strictly in RAM and zeroized when
 /// dropped. Never serialized, logged, or persisted.
 #[derive(Clone)]
@@ -108,20 +114,15 @@ impl CampPlus {
     }
 
     pub(super) fn embed(&self, samples: &[f32]) -> Option<Embedding> {
-        let (num_frames, features) = self.fbank.extract(samples)?;
+        let (num_frames, mut features) = self.fbank.extract(samples)?;
         if num_frames < MIN_FRAMES {
+            features.zeroize();
             return None;
         }
         if num_frames <= WINDOW_FRAMES {
-            let mut window = vec![0.0_f32; WINDOW_FRAMES * MEL_BINS];
-            let period = (2 * num_frames - 2).max(1);
-            for t in 0..WINDOW_FRAMES {
-                let rem = t % period;
-                let src = if rem < num_frames { rem } else { period - rem };
-                window[t * MEL_BINS..(t + 1) * MEL_BINS]
-                    .copy_from_slice(&features[src * MEL_BINS..(src + 1) * MEL_BINS]);
-            }
-            return self.run_window(window);
+            let out = self.mirror_and_run(&features, num_frames);
+            features.zeroize();
+            return out;
         }
 
         let max_start = num_frames - WINDOW_FRAMES;
@@ -143,6 +144,7 @@ impl CampPlus {
                 count += 1;
             }
         }
+        features.zeroize();
         if count == 0 {
             sum.zeroize();
             return None;
@@ -150,10 +152,39 @@ impl CampPlus {
         Embedding::from_raw(sum)
     }
 
+    /// Voiced-only CMN + symmetric mirror-padded scoring for short turns
+    /// (`< 0.60 s`) that have at least 20 voiced frames (~215 ms of speech).
+    pub(super) fn embed_short_padded(&self, samples: &[f32]) -> Option<Embedding> {
+        let (voiced_frames, mut features) = self.fbank.extract_voiced(samples)?;
+        let out = if voiced_frames <= WINDOW_FRAMES {
+            self.mirror_and_run(&features, voiced_frames)
+        } else {
+            let mid = (voiced_frames - WINDOW_FRAMES) / 2;
+            let slice = features[mid * MEL_BINS..(mid + WINDOW_FRAMES) * MEL_BINS].to_vec();
+            self.run_window(slice)
+        };
+        features.zeroize();
+        out
+    }
+
+    fn mirror_and_run(&self, features: &[f32], num_frames: usize) -> Option<Embedding> {
+        let mut window = vec![0.0_f32; WINDOW_FRAMES * MEL_BINS];
+        let period = (2 * num_frames - 2).max(1);
+        for t in 0..WINDOW_FRAMES {
+            let rem = t % period;
+            let src = if rem < num_frames { rem } else { period - rem };
+            window[t * MEL_BINS..(t + 1) * MEL_BINS]
+                .copy_from_slice(&features[src * MEL_BINS..(src + 1) * MEL_BINS]);
+        }
+        self.run_window(window)
+    }
+
     fn run_window(&self, window: Vec<f32>) -> Option<Embedding> {
         let tensor = tract_ndarray::Array3::from_shape_vec((1, WINDOW_FRAMES, MEL_BINS), window)
             .ok()?
             .into_tensor();
+        #[cfg(test)]
+        INFERRED_WINDOWS.set(INFERRED_WINDOWS.get() + 1);
         let outputs = self.plan.run(tvec![tensor.into()]).ok()?;
         let view = outputs[0].to_plain_array_view::<f32>().ok()?;
         Embedding::from_raw(view.iter().copied().collect())

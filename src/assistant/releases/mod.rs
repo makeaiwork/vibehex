@@ -2,7 +2,8 @@
 //! (`<X.Y.Z-vibe.N>.md`, and `next.md` for the work not released yet),
 //! carried in the binary. Front matter gives the version, the date, the
 //! Labs features (`labs:`, `hex labs` names) and the settings keys
-//! (`keys:`) each release added or changed, and its highlights in English
+//! (`keys:`) each release added or changed, the settings it switched on
+//! for everyone (`on:`), and its highlights in English
 //! and Russian for the What's new page (`highlights`); the body is short
 //! plain bullets.
 //!
@@ -32,6 +33,9 @@ pub struct Note {
     pub title: String,
     /// The Labs features it added or changed, by `hex labs` name.
     pub labs: Vec<String>,
+    /// The settings it switched on for everyone (`on:`), by key: the page
+    /// lists each with the place to turn it off.
+    pub on: Vec<String>,
     /// Other settings keys it added or changed.
     pub keys: Vec<String>,
     /// What's new's lines for it (`highlights:`).
@@ -161,6 +165,7 @@ fn parse(text: &str) -> Note {
         date: field("date").unwrap_or_default(),
         title: field("title").unwrap_or_default(),
         labs: list("labs"),
+        on: list("on"),
         keys: list("keys"),
         highlights: highlights::parse(front),
         body: body.trim().to_owned(),

@@ -26,6 +26,7 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
     ("Recording stops in {} s", "L'enregistrement s'arrête dans {} s"),
     ("Stop now", "Arrêter maintenant"),
     ("Couldn't record", "Impossible d'enregistrer"),
+    ("Meeting could not be transcribed. Your audio is saved.", "Impossible de transcrire la réunion. Votre audio est enregistré."),
     ("Discard recording?", "Supprimer l'enregistrement ?"),
     ("Deletes its audio and transcript", "Supprime son audio et sa transcription"),
     ("Discard recording", "Supprimer l'enregistrement"),
@@ -51,6 +52,7 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
     ("Hex can't hear the other participants", "Hex n'entend pas les autres participants"),
     ("Only your microphone is recorded until Hex is allowed in Screen & System Audio Recording.", "Seul votre micro est enregistré tant que Hex n'est pas autorisé dans Enregistrement de l'écran et de l'audio du système."),
     ("Rename…", "Renommer…"),
+    ("Meeting", "Réunion"),
 ];
 
 #[rustfmt::skip]
@@ -75,6 +77,7 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
     ("Recording stops in {} s", "A gravação para em {} s"),
     ("Stop now", "Parar agora"),
     ("Couldn't record", "Não foi possível gravar"),
+    ("Meeting could not be transcribed. Your audio is saved.", "Não foi possível transcrever a reunião. Seu áudio está salvo."),
     ("Discard recording?", "Descartar a gravação?"),
     ("Deletes its audio and transcript", "Exclui o áudio e a transcrição"),
     ("Discard recording", "Descartar gravação"),
@@ -100,6 +103,7 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
     ("Hex can't hear the other participants", "O Hex não ouve os outros participantes"),
     ("Only your microphone is recorded until Hex is allowed in Screen & System Audio Recording.", "Só o seu microfone é gravado até o Hex ser permitido em Gravação de tela e áudio do sistema."),
     ("Rename…", "Renomear…"),
+    ("Meeting", "Reunião"),
 ];
 
 #[rustfmt::skip]
@@ -124,6 +128,7 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
     ("Recording stops in {} s", "Запись остановится через {} с"),
     ("Stop now", "Остановить сейчас"),
     ("Couldn't record", "Не удалось записать"),
+    ("Meeting could not be transcribed. Your audio is saved.", "Не удалось расшифровать встречу. Ваше аудио сохранено."),
     ("Discard recording?", "Удалить запись?"),
     ("Deletes its audio and transcript", "Удаляет аудио и расшифровку"),
     ("Discard recording", "Удалить запись"),
@@ -149,6 +154,7 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
     ("Hex can't hear the other participants", "Hex не слышит других участников"),
     ("Only your microphone is recorded until Hex is allowed in Screen & System Audio Recording.", "Записывается только ваш микрофон, пока Hex не разрешён в разделе «Запись экрана и системного звука»."),
     ("Rename…", "Переименовать…"),
+    ("Meeting", "Встреча"),
 ];
 
 /// Hungarian, for the strings above.
@@ -174,6 +180,7 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
     ("Recording stops in {} s", "A felvétel {} s múlva leáll"),
     ("Stop now", "Leállítás most"),
     ("Couldn't record", "Nem sikerült rögzíteni"),
+    ("Meeting could not be transcribed. Your audio is saved.", "Nem sikerült átírni a megbeszélést. A hangfelvétel el van mentve."),
     ("Discard recording?", "Elveti a felvételt?"),
     ("Deletes its audio and transcript", "Törli a hangot és az átiratot"),
     ("Discard recording", "Felvétel elvetése"),
@@ -199,6 +206,7 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
     ("Hex can't hear the other participants", "A Hex nem hallja a többi résztvevőt"),
     ("Only your microphone is recorded until Hex is allowed in Screen & System Audio Recording.", "Amíg a Hex nincs engedélyezve a Képernyő- és rendszerhangfelvételben, csak a mikrofonja kerül rögzítésre."),
     ("Rename…", "Átnevezés…"),
+    ("Meeting", "Megbeszélés"),
 ];
 
 #[rustfmt::skip]
@@ -223,6 +231,7 @@ pub(super) const TURKISH: &[(&str, &str)] = &[
     ("Recording stops in {} s", "Kayıt {} sn içinde duracak"),
     ("Stop now", "Şimdi durdur"),
     ("Couldn't record", "Kaydedilemedi"),
+    ("Meeting could not be transcribed. Your audio is saved.", "Toplantı yazıya dökülemedi. Ses kaydınız kaydedildi."),
     ("Discard recording?", "Kayıt silinsin mi?"),
     ("Deletes its audio and transcript", "Sesi ve dökümü silinir"),
     ("Discard recording", "Kaydı sil"),
@@ -248,4 +257,5 @@ pub(super) const TURKISH: &[(&str, &str)] = &[
     ("Hex can't hear the other participants", "Hex diğer katılımcıları duyamıyor"),
     ("Only your microphone is recorded until Hex is allowed in Screen & System Audio Recording.", "Hex'e Ekran ve Sistem Sesi Kaydı izni verilene kadar yalnızca mikrofonunuz kaydedilir."),
     ("Rename…", "Yeniden adlandır…"),
+    ("Meeting", "Toplantı"),
 ];

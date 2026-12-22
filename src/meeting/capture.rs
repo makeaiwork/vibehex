@@ -64,7 +64,7 @@ impl PacketSink {
     }
 
     pub(super) fn send(&self, sample_rate: u32, samples: Vec<f32>, pts_us: Option<i64>) {
-        self.send_samples(sample_rate, samples, pts_us, microphone_muted());
+        self.send_samples(sample_rate, samples, pts_us, microphone_left_out());
     }
 
     /// [`Self::send`] for silence a source synthesizes while its chosen
@@ -76,13 +76,30 @@ impl PacketSink {
     /// hold the watch still.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn send_synthesized_silence(&self, sample_rate: u32, samples: Vec<f32>) {
-        self.deliver(sample_rate, samples, None, microphone_muted(), false);
+        self.deliver(sample_rate, samples, None, microphone_left_out(), false);
     }
 
     /// [`Self::send`] with the microphone's mute given, so a test holds it
-    /// without the macOS-only Labs switch.
+    /// without the Labs switch.
     fn send_samples(&self, sample_rate: u32, samples: Vec<f32>, pts_us: Option<i64>, muted: bool) {
         self.deliver(sample_rate, samples, pts_us, muted, true);
+    }
+
+    /// [`Self::send`] for a source that knows when its stream restarted:
+    /// `resumed` marks the first packet after the source opened or swapped,
+    /// so the writer pads the break before it however short.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(super) fn send_stream(&self, sample_rate: u32, samples: Vec<f32>, resumed: bool) {
+        let arrival_us = self.elapsed_us();
+        self.deliver_at(
+            sample_rate,
+            samples,
+            None,
+            microphone_left_out(),
+            true,
+            arrival_us,
+            resumed,
+        );
     }
 
     /// [`Self::send`] for a chunk the input stream timed: placed on the
@@ -96,13 +113,17 @@ impl PacketSink {
         clock: &mut CaptureClock,
     ) {
         let arrival_us = clock.arrival_us(captured, self.elapsed_us());
+        // An empty push (the resampler still filling) delivers nothing, so it
+        // leaves the stream's first packet to the next chunk.
+        let resumed = !samples.is_empty() && clock.starts_stream();
         self.deliver_at(
             sample_rate,
             samples,
             None,
-            microphone_muted(),
+            microphone_left_out(),
             true,
             arrival_us,
+            resumed,
         );
     }
 
@@ -121,9 +142,18 @@ impl PacketSink {
         observe: bool,
     ) {
         let arrival_us = self.elapsed_us();
-        self.deliver_at(sample_rate, samples, pts_us, muted, observe, arrival_us);
+        self.deliver_at(
+            sample_rate,
+            samples,
+            pts_us,
+            muted,
+            observe,
+            arrival_us,
+            false,
+        );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn deliver_at(
         &self,
         sample_rate: u32,
@@ -132,6 +162,7 @@ impl PacketSink {
         muted: bool,
         observe: bool,
         arrival_us: u64,
+        resumed: bool,
     ) {
         if samples.is_empty() {
             return;
@@ -145,11 +176,12 @@ impl PacketSink {
                 .unwrap_or_else(|error| error.into_inner())
                 .observe(sample_rate, &samples);
         }
-        // A muted microphone keeps its packets' length, and with it the WAV
-        // timeline the two tracks share, but carries exact zeros. The
-        // switches are read here, past the source's own silence watch, which
-        // must keep hearing what the microphone really carries.
-        if muted && self.source == MeetingSource::Microphone {
+        // A muted microphone, or either track of a paused recording (Labs ›
+        // Pause meeting recordings), keeps its packets' length, and with it
+        // the WAV timeline the two tracks share, but carries exact zeros. The
+        // switches are read here, past each source's own silence watch, which
+        // must keep hearing what the source really carries.
+        if super::pause::silences(self.source, super::pause::recording_paused(), muted) {
             samples.fill(0.0);
         }
         record_level(self.source, &samples);
@@ -160,6 +192,7 @@ impl PacketSink {
             position: 0,
             sample_rate,
             samples,
+            resumed,
         };
         if matches!(self.sender.try_send(packet), Err(TrySendError::Full(_))) {
             self.drops.fetch_add(1, Ordering::Relaxed);
@@ -179,6 +212,31 @@ static MICROPHONE_MUTED: AtomicBool = AtomicBool::new(false);
 /// on. Turning the lab off therefore restores audio without stopping.
 pub fn microphone_muted() -> bool {
     MICROPHONE_MUTED.load(Ordering::Relaxed) && crate::labs::meeting_microphone_mute()
+}
+
+/// Whether each microphone packet arriving now goes silent: muted by hand,
+/// or (Labs › Leave dictation out of meetings) a dictation is capturing.
+/// Neither touches the other, so a hand mute outlasts the dictation.
+fn microphone_left_out() -> bool {
+    leaves_out_microphone(
+        microphone_muted(),
+        crate::labs::meeting_exclude_dictation(),
+        dictation_capturing,
+    )
+}
+
+fn leaves_out_microphone(
+    muted: bool,
+    exclude_dictation: bool,
+    dictating: impl FnOnce() -> bool,
+) -> bool {
+    muted || (exclude_dictation && dictating())
+}
+
+/// A dictation capture until its clip is submitted or cancelled (macOS and
+/// Windows; Linux never turns the lab on).
+fn dictation_capturing() -> bool {
+    crate::audio::capture_marker::capture_active()
 }
 
 /// Sets the microphone's switch for the recording under way; the controller
@@ -236,12 +294,71 @@ fn level_slot(source: MeetingSource) -> usize {
     }
 }
 
+/// When each source's newest buffer at or above [`SOUND_FLOOR`] arrived, on
+/// the same clock as [`LEVEL_AT_MS`]; 0 since the recording started without
+/// one. A muted microphone carries zeros, so it stops counting.
+static SOUND_AT_MS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+/// -60 dBFS, the meeting silence gate's floor: quieter buffers are no sound.
+const SOUND_FLOOR: f32 = 0.001;
+
 fn record_level(source: MeetingSource, samples: &[f32]) {
     let slot = level_slot(source);
     let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
     LEVELS[slot].store(rms.to_bits(), Ordering::Relaxed);
     let now = level_epoch().elapsed().as_millis() as u64;
     LEVEL_AT_MS[slot].store(now.max(1), Ordering::Relaxed);
+    if rms >= SOUND_FLOOR {
+        SOUND_AT_MS[slot].store(now.max(1), Ordering::Relaxed);
+    }
+}
+
+/// Forgets the last recording's levels and their times, as a new recording
+/// starts, so a source with no buffer yet reads as never heard rather than
+/// stalled since the previous recording.
+pub(super) fn reset_track_activity() {
+    for slot in 0..2 {
+        LEVELS[slot].store(0, Ordering::Relaxed);
+        LEVEL_AT_MS[slot].store(0, Ordering::Relaxed);
+        SOUND_AT_MS[slot].store(0, Ordering::Relaxed);
+    }
+}
+
+/// One source's level as the local API reports it (Labs › Meeting status in
+/// the API).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackActivity {
+    /// The newest buffer's RMS, 0 to 1; 0 while stale.
+    pub rms: f32,
+    /// How long ago the newest buffer arrived; `None` before the first.
+    pub level_age_ms: Option<u64>,
+    /// How long ago a buffer last carried sound; `None` before the first.
+    pub sound_age_ms: Option<u64>,
+    /// The source delivered nothing for longer than the pill waits.
+    pub stale: bool,
+}
+
+/// Microphone and system activity, in that order.
+pub fn track_activity() -> [TrackActivity; 2] {
+    let now = level_epoch().elapsed().as_millis() as u64;
+    std::array::from_fn(|slot| {
+        activity_at(
+            now,
+            LEVEL_AT_MS[slot].load(Ordering::Relaxed),
+            f32::from_bits(LEVELS[slot].load(Ordering::Relaxed)),
+            SOUND_AT_MS[slot].load(Ordering::Relaxed),
+        )
+    })
+}
+
+fn activity_at(now: u64, level_at: u64, level: f32, sound_at: u64) -> TrackActivity {
+    let age = |at: u64| (at != 0).then(|| now.saturating_sub(at));
+    let rms = fresh_level(now, level_at, level);
+    TrackActivity {
+        rms,
+        level_age_ms: age(level_at),
+        sound_age_ms: age(sound_at),
+        stale: level_at == 0 || now.saturating_sub(level_at) > LEVEL_STALE.as_millis() as u64,
+    }
 }
 
 /// Latest microphone and system RMS, in that order, in the same units Dot scope takes.
@@ -262,6 +379,40 @@ fn fresh_level(now: u64, at: u64, level: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+#[test]
+fn a_new_recording_starts_with_no_level_or_sound_times() {
+    record_level(MeetingSource::Microphone, &[0.5; 160]);
+    record_level(MeetingSource::System, &[0.5; 160]);
+    reset_track_activity();
+    for activity in track_activity() {
+        assert_eq!((activity.level_age_ms, activity.sound_age_ms), (None, None));
+        assert!(activity.stale);
+        assert_eq!(activity.rms, 0.0);
+    }
+}
+
+#[test]
+fn activity_tells_fresh_sound_from_quiet_and_a_stalled_source() {
+    let speaking = activity_at(1_000, 990, 0.05, 990);
+    assert_eq!(speaking.rms, 0.05);
+    assert_eq!(
+        (speaking.level_age_ms, speaking.sound_age_ms),
+        (Some(10), Some(10))
+    );
+    assert!(!speaking.stale);
+    // A quiet room still delivers: fresh, near-silent, and sound a while ago.
+    let quiet = activity_at(60_000, 59_990, 0.0, 1_000);
+    assert!(!quiet.stale);
+    assert_eq!(quiet.sound_age_ms, Some(59_000));
+    // A source that stopped delivering reads as stale silence.
+    let stalled = activity_at(60_000, 50_000, 0.3, 50_000);
+    assert!(stalled.stale);
+    assert_eq!(stalled.rms, 0.0);
+    let never = activity_at(500, 0, 0.0, 0);
+    assert!(never.stale);
+    assert_eq!((never.level_age_ms, never.sound_age_ms), (None, None));
 }
 
 #[test]
@@ -652,37 +803,12 @@ fn defer_system_silence(sink: &PacketSink) {
     }
 }
 
-/// 16 kHz samples each output's audio is held back before mixing, so two
-/// outputs playing at once line up instead of following each other. Linux and
-/// Windows mix their outputs; macOS hears one tap and compiles this only for
-/// the mixer's test.
 #[cfg(any(not(target_os = "macos"), test))]
-pub(super) const MIX_HOLD: usize = SAMPLE_RATE as usize / 20;
-
-/// Mixes each output's pending audio up to the latest output's position less
-/// `hold`, leaving the rest for the next call. An output that delivered
-/// nothing (nothing plays on it) adds nothing. Linux and Windows mix their
-/// outputs; macOS hears one tap and compiles this only for the mixer's test.
-#[cfg(any(not(target_os = "macos"), test))]
-pub(super) fn mix(pending: &mut [&mut Vec<f32>], hold: usize) -> Vec<f32> {
-    let length = pending
-        .iter()
-        .map(|samples| samples.len())
-        .max()
-        .unwrap_or(0)
-        .saturating_sub(hold);
-    let mut mixed = vec![0.0f32; length];
-    for samples in pending.iter_mut() {
-        let take = samples.len().min(length);
-        for (out, sample) in mixed.iter_mut().zip(samples.drain(..take)) {
-            *out += sample;
-        }
-    }
-    for sample in &mut mixed {
-        *sample = sample.clamp(-1.0, 1.0);
-    }
-    mixed
-}
+mod mixer;
+#[cfg(not(target_os = "macos"))]
+pub(super) use mixer::Mixer;
+#[cfg(any(target_os = "windows", test))]
+pub(super) use mixer::{MIX_HOLD, mix};
 
 /// Converts any device rate to the 16 kHz meeting tracks so a reopened
 /// device with a different rate never changes a track's format.
@@ -1417,8 +1543,8 @@ mod tests {
         let mut speakers = vec![0.5; 8];
         let mut headset = vec![0.75; 6];
         let mixed = mix(&mut [&mut speakers, &mut headset], 2);
-        assert_eq!(mixed, vec![1.0; 6]);
-        assert_eq!((speakers.len(), headset.len()), (2, 0));
+        assert_eq!(mixed, vec![1.0; 4]);
+        assert_eq!((speakers.len(), headset.len()), (4, 2));
 
         // Nothing plays: nothing is sent.
         let mut idle = Vec::new();
@@ -1520,6 +1646,24 @@ mod tests {
         assert_eq!(unmuted.samples, vec![0.5, -0.25, 0.125]);
         let call = receiver.try_recv().expect("the system track sent");
         assert_eq!(call.samples, vec![0.25, 0.5], "the call keeps recording");
+    }
+
+    /// Labs › Leave dictation out of meetings: a dictation silences the
+    /// microphone only with the lab on, and a hand mute stays whether or not
+    /// anyone dictates.
+    #[test]
+    fn dictation_leaves_the_microphone_out_only_with_its_lab() {
+        assert!(leaves_out_microphone(false, true, || true));
+        assert!(!leaves_out_microphone(false, true, || false));
+        assert!(
+            !leaves_out_microphone(false, false, || true),
+            "with the lab off, dictation records as before"
+        );
+        assert!(
+            leaves_out_microphone(true, true, || false),
+            "a hand mute stays"
+        );
+        assert!(leaves_out_microphone(true, false, || false));
     }
 
     /// Serializes the tests that move the process-wide microphone switch, so

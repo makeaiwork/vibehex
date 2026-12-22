@@ -16,7 +16,7 @@ use serde_json::Value;
 use serde_path_to_error::Segment;
 use sha2::{Digest, Sha256};
 
-use super::{AppSettings, path};
+use super::{AppSettings, path, vibehex_base};
 use crate::policy::Policy;
 
 // A settings editor and a background migration may save at the same time.
@@ -25,11 +25,41 @@ static COMMITTED_REVISION: AtomicU64 = AtomicU64::new(0);
 
 /// Load provenance travels with a snapshot, but isn't a preference and never
 /// participates in settings equality or serialization.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(windows)]
+    created: u64,
+    #[cfg(unix)]
+    dev_ino: (u64, u64),
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let metadata = fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::MetadataExt;
+    Some(FileStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+        #[cfg(windows)]
+        created: metadata.creation_time(),
+        #[cfg(unix)]
+        dev_ino: (metadata.dev(), metadata.ino()),
+    })
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Source {
     pub(crate) revision: u64,
     path: Option<PathBuf>,
     writable: bool,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    file_stamp: Option<FileStamp>,
 }
 
 impl PartialEq for Source {
@@ -44,6 +74,8 @@ fn stamp(settings: &mut AppSettings, path: &Path, writable: bool, revision: &mut
         revision: *revision,
         path: Some(path.into()),
         writable,
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        file_stamp: file_stamp(path),
     };
 }
 
@@ -69,6 +101,24 @@ impl LaunchNote {
 }
 
 impl AppSettings {
+    /// The saved Speech engine (`transcription_device`), read without
+    /// loading, normalizing, or writing anything else, for a command that
+    /// never loads settings (`hex model import`). Auto when unreadable.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub fn saved_transcription_device() -> super::TranscriptionDevice {
+        #[derive(Deserialize)]
+        struct File {
+            #[serde(default)]
+            transcription_device: super::TranscriptionDevice,
+        }
+        path()
+            .ok()
+            .and_then(|path| fs::read(path).ok())
+            .and_then(|data| serde_json::from_slice::<File>(&data).ok())
+            .map(|file| file.transcription_device)
+            .unwrap_or_default()
+    }
+
     /// Launch stays available even when the data folder itself cannot be
     /// resolved. Invalid settings are recovered by `load_from` in place.
     pub(crate) fn load_for_launch() -> LaunchLoad {
@@ -92,8 +142,10 @@ impl AppSettings {
             }
             Err(error) => {
                 tracing::error!(error = format!("{error:#}"), "could not load settings");
+                let mut settings = Self::vibehex_new_install();
+                Policy::current().enforce(&mut settings);
                 LaunchLoad {
-                    settings: Self::default(),
+                    settings,
                     note: Some(LaunchNote::Failed(format!(
                         "VibeHex couldn't read its settings and started with defaults. ({error:#})"
                     ))),
@@ -168,6 +220,7 @@ impl AppSettings {
         };
         crate::labs::apply(&settings.labs);
         super::chinese::apply_chinese_output(settings.chinese_script, settings.cjk_spacing);
+        super::dictation_defaults::apply_dictation_defaults(&settings);
         crate::dictation::vocabulary::apply(&settings.vocabulary, settings.vocabulary_boost);
         #[cfg(not(target_os = "macos"))]
         crate::transcription::local_transcriber::set_device(settings.transcription_device);
@@ -187,6 +240,7 @@ impl AppSettings {
     ) -> Result<(Self, bool, Option<LoadIssue>)> {
         let (mut settings, migrated, issue) = Self::read_saved_from(path)?;
         policy.enforce(&mut settings);
+        vibehex_base::hold_hidden_off(&mut settings);
         Ok((settings, migrated, issue))
     }
 
@@ -194,11 +248,16 @@ impl AppSettings {
         let data = match fs::read(path) {
             Ok(data) => data,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((Self::default(), false, None));
+                return Ok((Self::vibehex_new_install(), false, None));
             }
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "could not read settings; using defaults without changing the file");
-                return Ok((Self::default(), false, Some(LoadIssue::Unreadable)));
+                // VibeHex: the base is on, as in a new install; nothing is saved.
+                return Ok((
+                    Self::vibehex_new_install(),
+                    false,
+                    Some(LoadIssue::Unreadable),
+                ));
             }
         };
         let issue = match settings_object(&data) {
@@ -229,6 +288,7 @@ impl AppSettings {
         // button with Labs › Mouse shortcuts off, or a bare left click.
         #[cfg(hex_capture)]
         settings.clear_record_shortcut_sharing_capture();
+        settings.repair_translate_hotkey();
         settings.migrate_legacy_replacements();
         settings.normalize_mode_application_names();
         settings.migrate_disabled_transcription_model();
@@ -236,6 +296,8 @@ impl AppSettings {
             crate::dictation::vocabulary::fold_hints(&mut settings.vocabulary, hints);
         }
         settings.apply_one_time_migrations();
+        settings.turn_on_vibehex_base_once();
+        settings.keep_screenshot_folder_once(&vibehex_base::OldFolders::of_this_mac());
         settings.normalize_transcription_recents();
         settings
             .keyboard_model_switching
@@ -307,8 +369,10 @@ impl AppSettings {
         // The merge can land the dictation shortcut on a shortcut the file
         // already had, so both are held to the same rule a load repairs.
         merged.clear_shortcuts_sharing_dictation();
+        merged.repair_translate_hotkey();
         merged.write_locked(path, policy)?;
         policy.enforce(&mut merged);
+        vibehex_base::hold_hidden_off(&mut merged);
         stamp(&mut merged, path, true, &mut revision);
         COMMITTED_REVISION.store(merged.source.revision, Ordering::Release);
         merged.apply_runtime();
@@ -322,6 +386,13 @@ impl AppSettings {
         let Some(path) = self.source.path.as_deref() else {
             return Ok(None);
         };
+        if self.source.writable
+            && self.source.revision >= COMMITTED_REVISION.load(Ordering::Acquire)
+            && self.source.file_stamp.is_some()
+            && file_stamp(path) == self.source.file_stamp
+        {
+            return Ok(None);
+        }
         let (settings, issue) = Self::load_checked_from(path)?;
         if issue.is_none()
             && (!self.source.writable
@@ -399,6 +470,13 @@ impl AppSettings {
                         "meeting_notes_file",
                         "expire_meeting_audio",
                         "yearly_stats",
+                        "sidebar_search",
+                        "cohere_spellings",
+                        "new_settings_window",
+                        "new_settings_window_icons",
+                        "settings_rows",
+                        "settings_rows_icons",
+                        "settings_rows_agents_done",
                     ][..],
                 ),
             ] {
@@ -416,18 +494,22 @@ impl AppSettings {
     }
 
     /// What a save writes: these settings, with the switches a managed lock
-    /// holds off kept as the file (`saved`) has them.
+    /// holds off, and the labs VibeHex hides, kept as the file (`saved`) has
+    /// them.
     fn as_saved(&self, policy: Policy, saved: Option<&[u8]>) -> Cow<'_, Self> {
-        if !policy.any() {
+        if !policy.any() && !vibehex_base::holds_any_off() {
             return Cow::Borrowed(self);
         }
-        let mut saved = saved.map_or_else(Self::default, |data| decode(data).0);
+        let mut saved = saved.map_or_else(Self::vibehex_new_install, |data| decode(data).0);
         // A file from before `meetings.summaries` keeps its choice under a lock.
         saved.migrate_meeting_summaries();
         // A file from before Yearly stats merged keeps its choice too.
         saved.migrate_yearly_stats_lab();
+        // Nor does a lock cost anyone the base.
+        saved.turn_on_vibehex_base_once();
         let mut written = self.clone();
         policy.keep_saved(&mut written, &saved);
+        vibehex_base::keep_saved_hidden(&mut written, &saved);
         Cow::Owned(written)
     }
 }
@@ -600,13 +682,37 @@ fn decode(data: &[u8]) -> (AppSettings, bool) {
         Ok(value) => value,
         Err(reason) => {
             warn("$", &format!("settings.json {}", reason.sentence()));
-            return (AppSettings::default(), true);
+            return (AppSettings::vibehex_new_install(), true);
         }
     };
     decode_value(&mut value)
 }
 
+/// Old key names a field still reads through `#[serde(alias)]`, as
+/// (object, old key, current key). serde rejects an object holding both as a
+/// duplicate field, so the old key is dropped when the current one is there.
+const SHADOWED_ALIASES: [(&str, &str, &str); 3] = [
+    ("/labs", "cohere_spellings", "vocabulary_spellings"),
+    (
+        "/labs",
+        "settings_rows_agents_done",
+        "new_settings_window_agents_done",
+    ),
+    ("/meetings", "never_offer", "providers"),
+];
+
+fn drop_shadowed_aliases(value: &mut Value) {
+    for (parent, old, current) in SHADOWED_ALIASES {
+        if let Some(Value::Object(object)) = value.pointer_mut(parent)
+            && object.contains_key(current)
+        {
+            object.remove(old);
+        }
+    }
+}
+
 fn decode_value(value: &mut Value) -> (AppSettings, bool) {
+    drop_shadowed_aliases(value);
     let mut repaired = false;
     loop {
         match serde_path_to_error::deserialize::<_, AppSettings>(&*value) {
@@ -618,7 +724,7 @@ fn decode_value(value: &mut Value) -> (AppSettings, bool) {
                 // section-specific defaults. A malformed list/map entry with
                 // required fields is removed as a unit on the next attempt.
                 if !remove(value, &path) {
-                    return (AppSettings::default(), true);
+                    return (AppSettings::vibehex_new_install(), true);
                 }
                 repaired = true;
             }
@@ -655,7 +761,11 @@ fn needs_backup(data: &[u8]) -> bool {
     if settings_object(data).is_err() {
         return true;
     }
-    let Ok(settings) = serde_json::from_slice::<AppSettings>(data) else {
+    let Ok(mut value) = serde_json::from_slice::<Value>(data) else {
+        return true;
+    };
+    drop_shadowed_aliases(&mut value);
+    let Ok(settings) = serde_json::from_value::<AppSettings>(value) else {
         return true;
     };
     settings.validate_recording_duck_volume().is_err()

@@ -12,13 +12,12 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
 use color_eyre::eyre::{Result, eyre};
 use serde::de::DeserializeOwned;
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::char::{decompose_compatible, is_combining_mark};
 
 use super::transcript::{RollingLine, RollingView};
 use super::turn::{TurnOptions, coalesce_with_options};
@@ -66,10 +65,15 @@ pub struct Meeting {
     pub source: TranscriptSource,
     pub entries: Vec<TranscriptEntry>,
     pub warnings: Vec<String>,
-    passages: Vec<Passage>,
+    passages: OnceLock<Vec<Passage>>,
 }
 
 impl Meeting {
+    fn passages(&self) -> &[Passage] {
+        self.passages
+            .get_or_init(|| passages(&self.manifest, &self.entries))
+    }
+
     pub fn title(&self) -> String {
         display_title(&self.manifest)
     }
@@ -278,111 +282,12 @@ pub struct Scan {
     pub skipped: Vec<Skipped>,
 }
 
+mod library;
+mod scope;
+pub use scope::SearchMatches;
+use scope::tagged;
+
 impl Library {
-    pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            cache: Mutex::default(),
-        }
-    }
-
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    /// Every readable meeting, newest first.
-    pub fn scan(&self) -> Result<Scan> {
-        let mut meetings = Vec::new();
-        let mut skipped = Vec::new();
-        let entries = match fs::read_dir(&self.root) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Scan { meetings, skipped });
-            }
-            Err(error) => {
-                return Err(eyre!(
-                    "could not read the meetings folder {}: {error}",
-                    self.root.display()
-                ));
-            }
-        };
-        let mut cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
-        let mut seen = HashSet::new();
-        for entry in entries.flatten() {
-            let directory = entry.path();
-            let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            if id.starts_with('.') || !directory.is_dir() {
-                continue;
-            }
-            seen.insert(id.clone());
-            let fingerprint = fingerprint(&directory);
-            if let Some((cached, meeting)) = cache.get(&id)
-                && *cached == fingerprint
-            {
-                meetings.push(meeting.clone());
-                continue;
-            }
-            match load(&directory, &id, fingerprint.in_progress) {
-                Ok(meeting) => {
-                    let meeting = Arc::new(meeting);
-                    cache.insert(id, (fingerprint, meeting.clone()));
-                    meetings.push(meeting);
-                }
-                Err(error) => {
-                    cache.remove(&id);
-                    skipped.push(Skipped {
-                        id,
-                        reason: error.to_string(),
-                    });
-                }
-            }
-        }
-        cache.retain(|id, _| seen.contains(id));
-        // A meeting past its retention is gone even before expiry moves it.
-        let retention = crate::app_settings::meeting_retention();
-        let now_ms = crate::desktop::events::now_ms();
-        let can_recover = super::recovery::can_recover();
-        meetings.retain(|meeting| {
-            let directory = self.root.join(&meeting.id);
-            super::retention::readable(
-                &meeting.manifest,
-                meeting.status,
-                directory.join(super::FINAL_PENDING_FILE).exists()
-                    || (can_recover && super::recovery::awaiting(&directory)),
-                retention,
-                now_ms,
-            )
-        });
-        meetings.sort_by_key(|meeting| std::cmp::Reverse(meeting.start_ms()));
-        skipped.sort_by(|left, right| left.id.cmp(&right.id));
-        Ok(Scan { meetings, skipped })
-    }
-
-    /// A meeting by exact id, or by a unique prefix of at least six characters.
-    pub fn meeting(&self, id: &str) -> Result<Arc<Meeting>> {
-        let id = id.trim();
-        let meetings = self.scan()?.meetings;
-        if let Some(meeting) = meetings.iter().find(|meeting| meeting.id == id) {
-            return Ok(meeting.clone());
-        }
-        let matches = meetings
-            .iter()
-            .filter(|meeting| id.len() >= 6 && meeting.id.starts_with(id))
-            .collect::<Vec<_>>();
-        match matches.as_slice() {
-            [meeting] => Ok((*meeting).clone()),
-            [] => Err(eyre!(
-                "No meeting with id {id:?}. Use list_meetings to find meeting ids."
-            )),
-            _ => Err(eyre!(
-                "The id prefix {id:?} matches {} meetings; use the full id.",
-                matches.len()
-            )),
-        }
-    }
-
     pub fn list(&self, query: &ListQuery, now_ms: u64) -> Result<String> {
         let scan = self.list_matches(query, now_ms)?;
         let matching = &scan.meetings;
@@ -438,6 +343,7 @@ impl Library {
             .into_iter()
             .filter(|meeting| query.include_in_progress || !meeting.in_progress)
             .filter(|meeting| range.overlaps(meeting, now_ms))
+            .filter(|meeting| tagged(meeting, query.tag.as_deref()))
             .filter(|meeting| {
                 if words.is_empty() {
                     return true;
@@ -460,18 +366,7 @@ impl Library {
         if parsed.is_empty() {
             return Err(eyre!("The search query has no words."));
         }
-        let scan = self.scan()?;
-        let range = TimeRange::parse(query.since.as_deref(), query.until.as_deref(), now_ms)?;
-        let scope = match &query.meeting_id {
-            Some(id) => vec![self.meeting(id)?],
-            None => scan
-                .meetings
-                .iter()
-                .filter(|meeting| query.include_in_progress || !meeting.in_progress)
-                .filter(|meeting| range.overlaps(meeting, now_ms))
-                .cloned()
-                .collect(),
-        };
+        let (scan, scope) = self.search_scope(query, now_ms)?;
         let hits = rank(&scope, &parsed, query.fuzzy, &query.vocabulary);
         Ok(render_search(query, &parsed, &scope, &hits, &scan.skipped))
     }
@@ -502,7 +397,7 @@ impl Library {
             if meeting.in_progress {
                 let _ = writeln!(
                     output,
-                    "No notes yet: the meeting is still {}. Hex writes a title and summary after it is transcribed.",
+                    "No notes yet: the meeting is still {}. VibeHex writes a title and summary after it is transcribed.",
                     status_name(meeting.status)
                 );
             } else {
@@ -746,7 +641,7 @@ fn load(directory: &Path, id: &str, in_progress: bool) -> Result<Meeting> {
     } else {
         recovered_status(manifest.status, false, final_ready)
     };
-    let mut warnings = Vec::new();
+    let mut warnings = manifest.warnings.clone();
     let (source, mut entries) = if final_ready {
         (
             TranscriptSource::Final,
@@ -768,7 +663,6 @@ fn load(directory: &Path, id: &str, in_progress: bool) -> Result<Meeting> {
     };
     entries.retain(|entry| !entry.text.trim().is_empty());
     entries.sort_by_key(|entry| entry.start_ms);
-    let passages = passages(&manifest, &entries);
     Ok(Meeting {
         id: id.into(),
         manifest,
@@ -777,7 +671,7 @@ fn load(directory: &Path, id: &str, in_progress: bool) -> Result<Meeting> {
         source,
         entries,
         warnings,
-        passages,
+        passages: OnceLock::new(),
     })
 }
 
@@ -854,15 +748,18 @@ fn passages(manifest: &MeetingManifest, entries: &[TranscriptEntry]) -> Vec<Pass
 
 /// Lowercase without diacritics: `Café` -> `cafe`.
 pub fn fold(text: &str) -> String {
+    // ASCII has nothing to decompose; this is the common case for search.
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
     let mut folded = String::with_capacity(text.len());
-    for character in text.chars() {
-        for lower in character.to_lowercase() {
-            folded.extend(
-                lower
-                    .nfkd()
-                    .filter(|character| !is_combining_mark(*character)),
-            );
-        }
+    for lower in text.chars().flat_map(char::to_lowercase) {
+        // Combining marks are dropped, so their canonical order never matters.
+        decompose_compatible(lower, |part| {
+            if !is_combining_mark(part) {
+                folded.push(part);
+            }
+        });
     }
     folded
 }
@@ -876,7 +773,7 @@ fn tokenize(text: &str) -> Vec<Token> {
             let folded = fold(word);
             if !folded.is_empty() {
                 tokens.push(Token {
-                    stem: stem(&folded),
+                    stem: stem(folded),
                     start: begin,
                     end,
                 });
@@ -902,8 +799,9 @@ fn tokenize(text: &str) -> Vec<Token> {
 
 /// A light English stemmer: `scheduled`, `schedules`, and `scheduling` all
 /// become `schedul`; `recurring` and `recur` become `recur`.
-fn stem(word: &str) -> String {
-    let mut stem = word.to_string();
+/// An owned word is trimmed in place rather than copied.
+fn stem(word: impl Into<String>) -> String {
+    let mut stem = word.into();
     if stem.chars().count() <= 3 || stem.bytes().any(|byte| byte.is_ascii_digit()) {
         return stem;
     }
@@ -1027,6 +925,8 @@ pub struct ListQuery {
     pub query: Option<String>,
     pub limit: usize,
     pub include_in_progress: bool,
+    /// Only meetings carrying this tag, ignoring case (Labs › Meeting tags).
+    pub tag: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -1040,6 +940,8 @@ pub struct SearchQuery {
     pub include_in_progress: bool,
     /// Fuzzy search also finds these terms' likely mis-transcriptions.
     pub vocabulary: Vec<VocabularyEntry>,
+    /// Search only meetings carrying this tag, ignoring case.
+    pub tag: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -1304,11 +1206,11 @@ fn rank(
 ) -> Vec<Hit> {
     let owners = meetings
         .iter()
-        .flat_map(|meeting| (0..meeting.passages.len()).map(move |index| (meeting, index)))
+        .flat_map(|meeting| (0..meeting.passages().len()).map(move |index| (meeting, index)))
         .collect::<Vec<_>>();
     let passages = owners
         .iter()
-        .map(|(meeting, index)| &meeting.passages[*index])
+        .map(|(meeting, index)| &meeting.passages()[*index])
         .collect::<Vec<_>>();
     let documents = (0..passages.len()).collect::<Vec<_>>();
     let mut scored = score(&passages, &documents, query, fuzzy, vocabulary);
@@ -1744,7 +1646,7 @@ fn render_search(
     let _ = writeln!(output);
     for (rank, hit) in hits.iter().take(limit).enumerate() {
         let meeting = &hit.meeting;
-        let passage = &meeting.passages[hit.passage];
+        let passage = &meeting.passages()[hit.passage];
         let when = match passage.kind {
             PassageKind::Speech(_) => format!(
                 "{} @ {}",
@@ -1797,11 +1699,11 @@ fn render_search(
 
 fn neighbor(meeting: &Meeting, index: usize, forward: bool) -> Option<&Passage> {
     let candidate = if forward {
-        meeting.passages.get(index + 1)
+        meeting.passages().get(index + 1)
     } else {
         index
             .checked_sub(1)
-            .and_then(|index| meeting.passages.get(index))
+            .and_then(|index| meeting.passages().get(index))
     };
     candidate.filter(|passage| matches!(passage.kind, PassageKind::Speech(_)))
 }
@@ -1881,9 +1783,7 @@ impl Cursor {
 fn parse_speaker(speaker: &str) -> Result<Option<MeetingSource>> {
     match fold(speaker.trim()).as_str() {
         "" | "all" | "both" | "any" => Ok(None),
-        "you" | "me" | "kit" | "microphone" | "mic" | "local" => {
-            Ok(Some(MeetingSource::Microphone))
-        }
+        "you" | "me" | "microphone" | "mic" | "local" => Ok(Some(MeetingSource::Microphone)),
         "them" | "others" | "other" | "remote" | "system" | "computer" => {
             Ok(Some(MeetingSource::System))
         }

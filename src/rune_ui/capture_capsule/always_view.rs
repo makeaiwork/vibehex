@@ -1,6 +1,6 @@
 //! The inline `Always…` rule configurator hanging right under the `Sent to …`
 //! capsule: lets the user scope the rule (subpath vs whole site, terminal
-//! working folder, or non-general app) and choose whether it targets this
+//! working folder, or app) and choose whether it targets this
 //! specific session or the project's newest session, then save it or jump
 //! straight to Hex's `Auto-send rules` sheet.
 
@@ -14,6 +14,7 @@ use super::{CapsuleState, LIST_DROP, PRESENCE_BLUR, Part, tuning};
 use crate::capture_host::RuleMatch;
 use crate::desktop::i18n::tr;
 use crate::rune_ui::controls::{CAPSULE, Paint};
+use crate::rune_ui::glass;
 use crate::rune_ui::icons;
 
 /// The least the configurator is wide. Its capsule is never narrower while
@@ -94,7 +95,7 @@ fn option(
         .label(format!("{name}, {detail}"))
         .checked(on)
         .hit()
-        .on_press_tx(press(id))
+        .on_press(press(id))
         .child(rune::icon(glyph, 16.0).color(if on { p.text() } else { p.muted() }))
         .child(
             col()
@@ -240,7 +241,7 @@ pub(super) fn always_view(p: Paint, config: &AlwaysConfig, x: f32, w: f32, reduc
                 .role("button")
                 .label(tr("All rules…"))
                 .hit()
-                .on_press_tx(press(Id::OpenRules))
+                .on_press(press(Id::OpenRules))
                 .child(text(tr("All rules…")).font(medium()).color(p.muted())),
         )
         .child(el().grow(1.0))
@@ -256,7 +257,7 @@ pub(super) fn always_view(p: Paint, config: &AlwaysConfig, x: f32, w: f32, reduc
                 .role("button")
                 .label(save_label)
                 .hit()
-                .on_press_tx(press(Id::AlwaysSave))
+                .on_press(press(Id::AlwaysSave))
                 .child(text(save_label).font(medium()).color(c.text_contrast)),
         );
     let line = el()
@@ -270,13 +271,18 @@ pub(super) fn always_view(p: Paint, config: &AlwaysConfig, x: f32, w: f32, reduc
         .trace_name("always-popover")
         .absolute(x, LIST_Y)
         .size(w, h)
-        .radius(POP_RADIUS)
-        .fill(c.bg_base);
-    for shadow in &k.elevation.overlay {
-        panel = panel.box_shadow(*shadow);
+        .radius(POP_RADIUS);
+    let glass = glass::on();
+    if glass {
+        panel = glass::shell(panel, glass::Lift::Card);
+    } else {
+        panel = panel.fill(c.bg_base);
+        for shadow in &k.elevation.overlay {
+            panel = panel.box_shadow(*shadow);
+        }
     }
     panel = panel.child(body).child(line).child(footer);
-    if k.dark {
+    if k.dark && !glass {
         panel = panel.child(rim(k, w, h, POP_RADIUS));
     }
     panel

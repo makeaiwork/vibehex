@@ -21,13 +21,25 @@ pub(super) struct CaptureClock {
     /// The smallest delivery delay seen: meeting-clock receipt less capture
     /// time, in nanoseconds.
     offset_ns: Option<i128>,
+    /// Whether this stream delivered its first packet; a new clock is a new
+    /// stream, and its first packet follows a break on the track.
+    started: bool,
 }
 
 impl CaptureClock {
+    /// Whether the packet about to be delivered is this stream's first: the
+    /// writer pads the break before it however short (#3926). True once.
+    pub(super) fn starts_stream(&mut self) -> bool {
+        !std::mem::replace(&mut self.started, true)
+    }
+
     /// The meeting-clock time, in microseconds, of a chunk captured through
     /// `captured` and received at `received_us`. Never later than its receipt;
     /// a chunk that waited in the stream's queue keeps its capture time.
     pub(super) fn arrival_us(&mut self, captured: CaptureInstant, received_us: u64) -> u64 {
+        if captured == CaptureInstant::ZERO {
+            return received_us;
+        }
         let captured = i128::from(captured.as_nanos());
         let received = i128::from(received_us) * 1_000;
         let delay = received - captured;
@@ -70,10 +82,20 @@ mod tests {
     }
 
     #[test]
+    fn only_a_new_streams_first_packet_follows_a_break() {
+        let mut clock = CaptureClock::default();
+        assert!(clock.starts_stream());
+        assert!(!clock.starts_stream());
+        // A switched or reopened input starts a new clock, and a new stream.
+        clock = CaptureClock::default();
+        assert!(clock.starts_stream());
+    }
+
+    #[test]
     fn a_stream_without_timestamps_never_stamps_ahead_of_receipt() {
         let mut clock = CaptureClock::default();
         assert_eq!(clock.arrival_us(CaptureInstant::ZERO, 50_000), 50_000);
-        assert_eq!(clock.arrival_us(CaptureInstant::ZERO, 150_000), 50_000);
+        assert_eq!(clock.arrival_us(CaptureInstant::ZERO, 150_000), 150_000);
         // A clock that jumps ahead is never placed past its receipt.
         assert_eq!(clock.arrival_us(at_ms(10_000), 250_000), 250_000);
     }

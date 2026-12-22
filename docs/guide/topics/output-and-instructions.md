@@ -31,12 +31,12 @@ want ("delete every um", "spell it Kubernetes"). **Open file** opens the setting
 - For names and products, use Vocabulary instead; it also helps transcription.
 - **Try** (type a sentence, see "What VibeHex pastes") previews fixes and the
   built-in text steps; scripts and the AI rewrite run only when you dictate.
-  **Labs › Fix results in Output** adds **Vocabulary** and **Fix this**, which
+  Under it, **Vocabulary** opens the list and **Fix this**
   copies an agent prompt naming the wrong result.
 
 ## AI cleanup instructions
 
-With **Labs › Clean up on your own server** on, **Output › AI cleanup** has
+**Output › AI cleanup** has
 **Clean up with AI** and **Custom instructions**, your own rules for how to
 write. Engines and models are in the AI cleanup article.
 

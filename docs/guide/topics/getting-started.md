@@ -75,12 +75,11 @@ From the top, the panes appear in this order:
 - **Output**: what VibeHex does to your words before they are pasted:
   Vocabulary, Replace words, and the rules some apps use instead.
 - **History**: past dictations to search, copy, or delete.
-- **Captures**: the screenshots and recordings Labs › Screenshots saved,
-  and your annotations. It shows only while that lab is on (Mac).
+- **Capture** (Mac): screenshots, screen recording and Annotate. It shows only
+  while one of them is on in Labs.
 - **Meetings**: recording calls; its pane offers **Turn on Meetings** until
   you do.
-- **Files** (Mac): transcribing audio or video files, once Labs › Files is on.
-- **Annotate**: drawing on the screen while you record it and talk.
+- **Files** (Mac): transcribing audio or video files.
 - **Voice Filter** shows only in dev builds of VibeHex, and stays while its
   microphone driver is installed.
 - **Labs**: optional features. **About**: version, source code, the developer.
@@ -106,13 +105,13 @@ computer. You can dictate in Russian whichever window language you pick.
 ## Labs
 
 Labs is a store of optional, unfinished features. Each is off by default;
-there is no master switch. At the top, a search field ("Search N labs") finds
+there is no master switch. At the top, a search field ("Search labs") finds
 a lab by its name, its description, or its group. **Discover** lists every
-lab and **Turned on** only the ones you switched on. Chips narrow the list by
+lab and **Enabled** only the ones you switched on. Chips narrow the list by
 group: All, Dictation, Output, History, Meetings, Annotate, Shortcuts, Models
 (a group appears only if it has a lab on your system), and a VibeHex chip for
-the labs VibeHex added to Hex or reworked. Those carry a star, which says
-"Added in VibeHex" or "Reworked in VibeHex" when you point at it. The newest labs show first under "New in
+the labs VibeHex added to Hex. Those carry a star, which says
+"Added in VibeHex" when you point at it. The newest labs show first under "New in
 Labs". Each card has its own switch. At the bottom, Run setup again and Send
 feedback.
 

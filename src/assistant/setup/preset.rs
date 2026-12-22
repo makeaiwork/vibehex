@@ -396,8 +396,7 @@ mod tests {
     /// are no lines at all.
     #[test]
     fn the_switches_turned_on_since_pass_the_same_gate() {
-        const SINCE: [&str; 5] = [
-            "labs.failure_notices",
+        const SINCE: [&str; 4] = [
             "labs.filler_words",
             "labs.spoken_symbols",
             "meetings.export.descriptive_filenames",

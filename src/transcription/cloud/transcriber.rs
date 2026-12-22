@@ -57,6 +57,26 @@ impl CloudTranscriber {
         self.settle(cloud, |model| model.transcribe_segments(samples))
     }
 
+    /// [`Self::transcribe_segments`] in `language` for this run only; the
+    /// local model standing in is asked for it too.
+    pub fn transcribe_segments_in(
+        &mut self,
+        samples: Vec<f32>,
+        language: &str,
+    ) -> Result<Transcript> {
+        let saved = std::mem::replace(&mut self.selection.language, language.to_owned());
+        let hints = hints(&self.selection);
+        let cloud = self.cloud(&samples, &hints).map(|text| Transcript {
+            text,
+            ..Default::default()
+        });
+        let result = self.settle(cloud, |model| {
+            model.transcribe_segments_in(samples, language)
+        });
+        self.selection.language = saved;
+        result
+    }
+
     /// Why the last clip was transcribed by a local model, once.
     pub fn take_fell_back(&mut self) -> Option<FellBack> {
         self.fell_back.take()

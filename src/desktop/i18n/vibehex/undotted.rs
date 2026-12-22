@@ -31,6 +31,15 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("Now: {}", ["Teraz: {}", "现在：{}", "進行中: {}", "Jetzt: {}", "Ahora: {}", "Зараз: {}"]),
     ("median {median} s, slowest {slowest} s", ["mediana {median} s, najwolniej {slowest} s", "中位数 {median} 秒，最慢 {slowest} 秒", "中央値 {median} 秒、最遅 {slowest} 秒", "Median {median} s, langsamster {slowest} s", "mediana {median} s, más lento {slowest} s", "медіана {median} с, найповільніше {slowest} с"]),
     ("Recording: {title} ({elapsed}), microphone muted", ["Nagrywanie: {title} ({elapsed}), mikrofon wyciszony", "录音中：{title}（{elapsed}），麦克风已静音", "録音中: {title}（{elapsed}）、マイクはミュート中", "Aufnahme: {title} ({elapsed}), Mikrofon stummgeschaltet", "Grabando: {title} ({elapsed}), micrófono silenciado", "Запис: {title} ({elapsed}), мікрофон вимкнено"]),
+    ("Recording screen ({})", ["Nagrywanie ekranu ({})", "正在录制屏幕（{}）", "画面を収録中（{}）", "Bildschirmaufnahme ({})", "Grabando pantalla ({})", "Запис екрана ({})"]),
+    ("These parts couldn't be transcribed and are missing from the text: {parts}. {reason}", ["Tych fragmentów nie udało się przepisać i brakuje ich w tekście: {parts}. {reason}", "这些部分无法转写，文本中没有它们：{parts}。{reason}", "次の部分は文字起こしできず、テキストに含まれていません: {parts}。{reason}", "Diese Teile konnten nicht transkribiert werden und fehlen im Text: {parts}. {reason}", "Estas partes no se pudieron transcribir y faltan en el texto: {parts}. {reason}", "Ці частини не вдалося розшифрувати, і їх немає в тексті: {parts}. {reason}"]),
+    ("Drag a new area, Esc to restore", ["Przeciągnij nowy obszar, Esc, aby przywrócić", "拖动新区域，按 Esc 恢复", "新しい範囲をドラッグ、Esc で復元", "Neuen Bereich ziehen, Esc zum Wiederherstellen", "Arrastra un área nueva, Esc para restaurar", "Перетягніть нову область, Esc для відновлення"]),
+    ("Edit the size above, drag to reposition", ["Zmień rozmiar powyżej, przeciągnij, aby zmienić położenie", "在上方编辑尺寸，拖动以调整位置", "上のサイズを編集、ドラッグして位置を調整", "Größe oben bearbeiten, durch Ziehen verschieben", "Edita el tamaño arriba, arrastra para reposicionar", "Змініть розмір вище, перетягніть, щоб перемістити"]),
+    ("Dismiss, kept in {}", ["Zamknij, zapisane w {}", "关闭，已保存在 {}", "閉じる、{} に保存済み", "Schließen, in {} aufbewahrt", "Cerrar, guardado en {}", "Закрити, збережено в {}"]),
+    ("Dismiss, not saved", ["Zamknij, niezapisane", "关闭，未保存", "閉じる、未保存", "Schließen, nicht gespeichert", "Cerrar, no guardado", "Закрити, не збережено"]),
+    ("Saved in {}, also in History", ["Zapisane w {}, także w historii", "已保存在 {}，历史记录中也有", "{} に保存しました、履歴にもあります", "In {} gespeichert, auch im Verlauf", "Guardado en {}, también en el historial", "Збережено в {}, також в історії"]),
+    ("Ready, 1 agent", ["Gotowe, 1 agent", "就绪，1 个助手", "準備完了、1 件のエージェント", "Bereit, 1 Agent", "Listo, 1 agente", "Готово, 1 агент"]),
+    ("Ready, {} agents", ["Gotowe, agenci: {}", "就绪，{} 个助手", "準備完了、{} 件のエージェント", "Bereit, {} Agenten", "Listo, {} agentes", "Готово, агентів: {}"]),
 ];
 
 #[rustfmt::skip]
@@ -58,6 +67,15 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
     ("Now: {}", "Maintenant : {}"),
     ("median {median} s, slowest {slowest} s", "médiane {median} s, plus lent {slowest} s"),
     ("Recording: {title} ({elapsed}), microphone muted", "Enregistrement : {title} ({elapsed}), micro coupé"),
+    ("Recording screen ({})", "Enregistrement de l'écran ({})"),
+    ("These parts couldn't be transcribed and are missing from the text: {parts}. {reason}", "Ces passages n'ont pas pu être transcrits et manquent dans le texte : {parts}. {reason}"),
+    ("Drag a new area, Esc to restore", "Faites glisser une nouvelle zone, Esc pour restaurer"),
+    ("Edit the size above, drag to reposition", "Modifiez la taille ci-dessus, faites glisser pour repositionner"),
+    ("Dismiss, kept in {}", "Fermer, conservée dans {}"),
+    ("Dismiss, not saved", "Fermer, non enregistrée"),
+    ("Saved in {}, also in History", "Enregistrée dans {}, aussi dans l’historique"),
+    ("Ready, 1 agent", "Prêt, 1 agent"),
+    ("Ready, {} agents", "Prêt, {} agents"),
 ];
 
 #[rustfmt::skip]
@@ -85,6 +103,15 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
     ("Now: {}", "Agora: {}"),
     ("median {median} s, slowest {slowest} s", "mediana {median} s, mais lento {slowest} s"),
     ("Recording: {title} ({elapsed}), microphone muted", "Gravando: {title} ({elapsed}), microfone silenciado"),
+    ("Recording screen ({})", "Gravando tela ({})"),
+    ("These parts couldn't be transcribed and are missing from the text: {parts}. {reason}", "Estas partes não puderam ser transcritas e faltam no texto: {parts}. {reason}"),
+    ("Drag a new area, Esc to restore", "Arraste uma nova área, Esc para restaurar"),
+    ("Edit the size above, drag to reposition", "Edite o tamanho acima, arraste para reposicionar"),
+    ("Dismiss, kept in {}", "Fechar, guardada em {}"),
+    ("Dismiss, not saved", "Fechar, não salva"),
+    ("Saved in {}, also in History", "Salva em {}, também no histórico"),
+    ("Ready, 1 agent", "Pronto, 1 agente"),
+    ("Ready, {} agents", "Pronto, {} agentes"),
 ];
 
 #[rustfmt::skip]
@@ -112,6 +139,15 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
     ("Now: {}", "Сейчас: {}"),
     ("median {median} s, slowest {slowest} s", "медиана {median} с, медленнее всего {slowest} с"),
     ("Recording: {title} ({elapsed}), microphone muted", "Запись: {title} ({elapsed}), микрофон выключен"),
+    ("Recording screen ({})", "Запись экрана ({})"),
+    ("These parts couldn't be transcribed and are missing from the text: {parts}. {reason}", "Эти фрагменты не удалось расшифровать, в тексте их нет: {parts}. {reason}"),
+    ("Drag a new area, Esc to restore", "Перетащите новую область, Esc для восстановления"),
+    ("Edit the size above, drag to reposition", "Измените размер выше, перетащите, чтобы переместить"),
+    ("Dismiss, kept in {}", "Закрыть, сохранено в {}"),
+    ("Dismiss, not saved", "Закрыть, не сохранено"),
+    ("Saved in {}, also in History", "Сохранено в {}, также в истории"),
+    ("Ready, 1 agent", "Готово, 1 агент"),
+    ("Ready, {} agents", "Готово, агентов: {}"),
 ];
 
 #[rustfmt::skip]
@@ -139,6 +175,15 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
     ("Recording: {title} ({elapsed})", "Felvétel: {title} ({elapsed})"),
     ("Recording: {title} ({elapsed}), microphone is silent", "Felvétel: {title} ({elapsed}), a mikrofon néma"),
     ("Recording: {title} ({elapsed}), microphone muted", "Felvétel: {title} ({elapsed}), mikrofon némítva"),
+    ("Recording screen ({})", "Képernyőfelvétel ({})"),
+    ("These parts couldn't be transcribed and are missing from the text: {parts}. {reason}", "Ezeket a részeket nem sikerült leiratozni, és hiányoznak a szövegből: {parts}. {reason}"),
+    ("Drag a new area, Esc to restore", "Húzzon új területet, Esc a visszaállításhoz"),
+    ("Edit the size above, drag to reposition", "Szerkessze a méretet fent, húzza az áthelyezéshez"),
+    ("Dismiss, kept in {}", "Bezárás, {} mappában megőrizve"),
+    ("Dismiss, not saved", "Bezárás, nincs mentve"),
+    ("Saved in {}, also in History", "Mentve: {}, az előzményekben is"),
+    ("Ready, 1 agent", "Kész, 1 ügynök"),
+    ("Ready, {} agents", "Kész, {} ügynök"),
 ];
 
 #[rustfmt::skip]
@@ -166,6 +211,51 @@ pub(super) const TURKISH: &[(&str, &str)] = &[
     ("Recording: {title} ({elapsed})", "Kaydediliyor: {title} ({elapsed})"),
     ("Recording: {title} ({elapsed}), microphone is silent", "Kaydediliyor: {title} ({elapsed}), mikrofon sessiz"),
     ("Recording: {title} ({elapsed}), microphone muted", "Kaydediliyor: {title} ({elapsed}), mikrofon kapalı"),
+    ("Recording screen ({})", "Ekran kaydediliyor ({})"),
+    ("These parts couldn't be transcribed and are missing from the text: {parts}. {reason}", "Bu bölümler yazıya dökülemedi ve metinde eksik: {parts}. {reason}"),
+    ("Drag a new area, Esc to restore", "Yeni bir alan sürükleyin, Esc ile geri yükleyin"),
+    ("Edit the size above, drag to reposition", "Yukarıdan boyutu düzenleyin, taşımak için sürükleyin"),
+    ("Dismiss, kept in {}", "Kapat, {} içinde saklandı"),
+    ("Dismiss, not saved", "Kapat, kaydedilmedi"),
+    ("Saved in {}, also in History", "{} içine kaydedildi, geçmişte de var"),
+    ("Ready, 1 agent", "Hazır, 1 ajan"),
+    ("Ready, {} agents", "Hazır, {} ajan"),
+];
+
+#[rustfmt::skip]
+pub(super) const ITALIAN: &[(&str, &str)] = &[
+    ("Recording screen ({})", "Registrazione schermo ({})"),
+    ("These parts couldn't be transcribed and are missing from the text: {parts}. {reason}", "Queste parti non sono state trascritte e mancano nel testo: {parts}. {reason}"),
+    ("Drag a new area, Esc to restore", "Trascina una nuova area, Esc per ripristinare"),
+    ("Edit the size above, drag to reposition", "Modifica la dimensione sopra, trascina per riposizionare"),
+    ("Dismiss, kept in {}", "Chiudi, conservato in {}"),
+    ("Dismiss, not saved", "Chiudi, non salvato"),
+    ("Saved in {}, also in History", "Salvato in {}, anche nella cronologia"),
+    ("Ready, 1 agent", "Pronto, 1 agente"),
+    ("Ready, {} agents", "Pronto, {} agenti"),
+    ("Local build, updates off", "Build locale, aggiornamenti disattivati"),
+    ("Full screen. Click to record", "Schermo intero. Fai clic per registrare"),
+    ("Full screen. Click to capture", "Schermo intero. Fai clic per acquisire"),
+    ("Ready anywhere. Hold {} to dictate", "Pronto ovunque. Tieni premuto {} per dettare"),
+    ("Ready anywhere. Press {} to start and stop dictating", "Pronto ovunque. Premi {} per avviare e fermare la dettatura"),
+    ("Ready anywhere. Use your desktop's shortcuts to dictate", "Pronto ovunque. Usa le scorciatoie del desktop per dettare"),
+    ("Now: {}", "Ora: {}"),
+    ("median {median} s, slowest {slowest} s", "mediana {median} s, più lenta {slowest} s"),
+    ("{rate} (lower is better)", "{rate} (più basso è meglio)"),
+    ("Loading model ({}s)", "Caricamento modello ({} s)"),
+    ("Ready: {}", "Pronta: {}"),
+    ("Dictations: {count}", "Dettature: {count}"),
+    ("Words: {words}", "Parole: {words}"),
+    ("Words per minute: {wpm}", "Parole al minuto: {wpm}"),
+    ("Changed by Output: {percent}%", "Modificate da Output: {percent}%"),
+    ("Daily streak: {days}", "Giorni consecutivi: {days}"),
+    ("{audio} ms audio", "{audio} ms audio"),
+    ("{inference} ms inference", "{inference} ms inferenza"),
+    ("Language: {language}", "Lingua: {language}"),
+    ("VibeHex records automatically", "VibeHex registra automaticamente"),
+    ("Recording: {title} ({elapsed})", "Registrazione: {title} ({elapsed})"),
+    ("Recording: {title} ({elapsed}), microphone is silent", "Registrazione: {title} ({elapsed}), il microfono non riceve suono"),
+    ("Recording: {title} ({elapsed}), microphone muted", "Registrazione: {title} ({elapsed}), microfono silenziato"),
 ];
 
 #[cfg(test)]

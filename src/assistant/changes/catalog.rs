@@ -66,6 +66,9 @@ const NEVER: &[&str] = &[
     "files.quick_prompts",
     "files.last_folder",
     "labs.sidebar_collapsed",
+    // Hex's own cards VibeHex hides: no switch in the window.
+    "labs.new_settings_window_agents_done",
+    "labs.signature_same_line",
     // What's new records the release it was opened on.
     "whats_new.seen",
     // A saved opt-in that left Labs in Hex 3.5: no switch in the window.
@@ -112,6 +115,12 @@ pub fn class(key: &str, value: &Value) -> Class {
 
 /// The permission `key` at `value` needs, if any.
 pub fn permission(key: &str, value: &Value) -> Option<Permission> {
+    // VibeHex: muting or lowering reaches every app through the system audio
+    // tap while Lower every app is on.
+    if key == "recording_audio_behavior" {
+        let lowers = matches!(value.as_str(), Some("mute" | "duck"));
+        return (lowers && crate::labs::lower_every_app()).then_some(Permission::SystemAudio);
+    }
     if value != &Value::Bool(true) {
         return None;
     }
@@ -546,7 +555,7 @@ mod tests {
         // are turned on like any other: their card and guide say so.
         for lab in [
             "labs.cursor_context",
-            "labs.screen_vocabulary",
+            "screen_vocabulary",
             "labs.screen_vocabulary_cleanup",
         ] {
             assert_eq!(class(lab, &Value::Bool(true)), Class::Card, "{lab}");
@@ -784,7 +793,7 @@ mod tests {
             "com.secret.app",
             "Zyxwvutsr",
             "CAL-SECRET-ID",
-            "AirPods",
+            "Someone's",
             "_api_key",
         ] {
             assert!(!section.contains(secret), "the snapshot holds {secret}");

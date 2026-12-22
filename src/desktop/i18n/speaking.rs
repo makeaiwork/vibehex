@@ -133,6 +133,7 @@ fn code_of(column: u8) -> &'static str {
         super::RUSSIAN_COLUMN => "ru",
         super::HUNGARIAN_COLUMN => "hu",
         super::TURKISH_COLUMN => "tr",
+        super::ITALIAN_COLUMN => "it",
         _ => "en",
     }
 }
@@ -152,7 +153,7 @@ mod tests {
         });
         assert_eq!(super::super::tr("Don't switch"), "Don't switch");
         // A language without a table reads English; none keeps the window's.
-        assert_eq!(tr_in("it", "Don't switch"), "Don't switch");
+        assert_eq!(tr_in("fi", "Don't switch"), "Don't switch");
         assert_eq!(tr_in("de", "Don't switch"), "Nicht wechseln");
         set_current(super::super::RUSSIAN_COLUMN);
         assert_eq!(

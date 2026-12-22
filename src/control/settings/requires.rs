@@ -7,6 +7,7 @@
 use serde_json::Value;
 
 use crate::app_settings::AppSettings;
+use crate::labs::Feature;
 
 /// Which values of a key need the rule's setting.
 #[derive(Clone, Copy, Debug)]
@@ -19,6 +20,8 @@ enum When {
     /// Every value but this choice (`runs_on` opencode works without the
     /// lab).
     Not(&'static str),
+    /// VibeHex: this choice alone.
+    Only(&'static str),
 }
 
 /// The value a needed setting must hold.
@@ -114,7 +117,16 @@ const RULES: &[Rule] = &[
         When::Set,
         "labs.terminal_paste_shortcut",
     ),
+    // Screen recording's keys belong to its own lab, below.
     rule("screenshots.", When::Any, "labs.screenshots"),
+    rule("meetings.hotkey", When::Set, "labs.meeting_shortcut"),
+    rule("translate_hotkey", When::Set, "labs.translate"),
+    rule(
+        "labs.backup_microphone_device",
+        When::Set,
+        "labs.backup_microphone",
+    ),
+    rule("labs.auto_languages", When::Set, "labs.only_my_languages"),
     rule("files.", When::Any, "labs.files"),
     Rule {
         key: "pause_browser_media",
@@ -124,16 +136,21 @@ const RULES: &[Rule] = &[
     },
     rule("double_tap_only", When::Set, "double_tap_lock"),
     rule(
+        "sound_theme",
+        When::Only("rise_and_fall"),
+        "labs.rise_and_fall_sounds",
+    ),
+    rule(
         "labs.caps_lock_light",
         When::Set,
         "labs.caps_lock_dictation",
     ),
     rule("labs.unload_idle_minutes", When::Any, "labs.unload_idle"),
-    // VibeHex: Screen vocabulary's terms for AI cleanup need the lab.
+    // VibeHex: Enhanced screen vocabulary's terms for AI cleanup need it.
     rule(
         "labs.screen_vocabulary_cleanup",
         When::Set,
-        "labs.screen_vocabulary",
+        "screen_vocabulary",
     ),
     // How long before a meeting its reminder shows: nothing without one.
     rule(
@@ -165,10 +182,11 @@ const RULES: &[Rule] = &[
 
 /// Annotate's settings, in builds that have it.
 #[cfg(hex_capture)]
-const CAPTURE_RULES: &[Rule] = &[
-    rule("capture.replay_hotkey", When::Set, "labs.annotate_replay"),
-    rule("screenshots.record_hotkey", When::Set, "capture.enabled"),
-];
+const CAPTURE_RULES: &[Rule] = &[rule(
+    "capture.replay_hotkey",
+    When::Set,
+    "labs.annotate_replay",
+)];
 #[cfg(not(hex_capture))]
 const CAPTURE_RULES: &[Rule] = &[];
 
@@ -176,10 +194,17 @@ fn rules() -> impl Iterator<Item = &'static Rule> {
     RULES.iter().chain(CAPTURE_RULES)
 }
 
+/// Whether `key` sets Labs › Screen recording up. Its keys sit under
+/// `screenshots.` and work without Labs › Screenshots.
+fn records_the_screen(key: &str) -> bool {
+    key.starts_with("screenshots.")
+        && Feature::for_settings_key(key) == Some(Feature::ScreenRecording)
+}
+
 impl Rule {
     fn matches(&self, key: &str, value: &Value) -> bool {
         let named = match self.key.strip_suffix('.') {
-            Some(_) => key.starts_with(self.key),
+            Some(_) => key.starts_with(self.key) && !records_the_screen(key),
             None => key == self.key,
         };
         named && key != self.needs && self.when.holds(value)
@@ -196,9 +221,11 @@ impl When {
                     text.trim().to_ascii_lowercase().as_str(),
                     "" | "none" | "off"
                 ),
+                Value::Array(items) => !items.is_empty(),
                 _ => true,
             },
             Self::Not(choice) => value.as_str() != Some(choice),
+            Self::Only(choice) => value.as_str() == Some(choice),
         }
     }
 }
@@ -208,6 +235,10 @@ pub fn requires(key: &str, value: &Value) -> Vec<(&'static str, Value)> {
     rules()
         .filter(|rule| rule.matches(key, value))
         .map(|rule| (rule.needs, rule.want.value()))
+        .chain(
+            (records_the_screen(key) && When::Set.holds(value))
+                .then_some(("labs.screen_recording", Value::Bool(true))),
+        )
         .collect()
 }
 
@@ -313,12 +344,12 @@ mod tests {
                     if needs.starts_with(key.key) {
                         continue;
                     }
-                    let named = requires(key.key, &json!(true));
-                    assert!(
-                        named.iter().any(|(known, _)| *known == needs),
-                        "{} says it needs {needs}, and no rule does",
-                        key.key
-                    );
+                    // One choice of several may be what needs it.
+                    let named = requires(key.key, &json!(true))
+                        .iter()
+                        .any(|(known, _)| *known == needs)
+                        || rules().any(|rule| rule.key == key.key && rule.needs == needs);
+                    assert!(named, "{} says it needs {needs}, and no rule does", key.key);
                     checked += 1;
                 }
             }
@@ -340,6 +371,15 @@ mod tests {
         assert_eq!(
             requires("pause_browser_media", &json!(true)),
             [("recording_audio_behavior", json!("pause_media"))]
+        );
+        // Recording is its own lab, beside Screenshots.
+        assert_eq!(
+            requires("screenshots.record_hotkey", &json!("command+shift+5")),
+            [("labs.screen_recording", json!(true))]
+        );
+        assert_eq!(
+            requires("screenshots.hotkey", &json!("command+shift+4")),
+            [("labs.screenshots", json!(true))]
         );
         // Meetings itself needs nothing; its settings need it.
         assert!(requires("meetings.enabled", &json!(true)).is_empty());

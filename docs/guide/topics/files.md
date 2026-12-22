@@ -2,16 +2,16 @@
 topic: files
 title: Files
 keys: [labs.files, files.transcription, files.language, files.cleanup_after, files.cleanup_engine, files.cleanup_effort, files.request_engine, files.request_effort, files.quick_prompts, files.use_vocabulary, files.show_timestamps, files.use_default_prompt, files.prompt]
-os: macOS (Labs)
+os: macOS
 ---
 
 # Files
 
-Files turns a recording you already have, a voice memo, a lecture, a video, into text. You drop it in, VibeHex transcribes it on this Mac, and you can then clean the text up or ask questions about it. It is a Labs feature, off by default, macOS only. On every system, without the pane, `hex transcribe <file>` prints any common audio or video file's text in a terminal (see "The hex command").
+Files turns a recording you already have, a voice memo, a lecture, a video, into text. You drop it in, VibeHex transcribes it on this Mac, and you can then clean the text up or ask questions about it. It is on from the start, macOS only (`hex settings set labs.files false` hides it). On every system, without the pane, `hex transcribe <file>` prints any common audio or video file's text in a terminal (see "The hex command").
 
-## Turn it on and add a file
+## Add a file
 
-Switch on **Labs › Files**. A Files pane appears in the sidebar. Drop audio or video onto it, or press **Choose file…**. Formats: mp3, m4a, aac, wav, aif, aiff, caf, flac, ogg, opus, m4b, mp4, mov, m4v, 3gp, webm. Anything else is refused with a message. VibeHex keeps only the file's location, not a copy: if you move it, the file shows "File not found".
+Open **Files** in the sidebar. Drop audio or video onto it, or press **Choose file…**. Formats: mp3, m4a, aac, wav, aif, aiff, caf, flac, ogg, opus, m4b, mp4, mov, m4v, 3gp, webm. Anything else is refused with a message. VibeHex keeps only the file's location, not a copy: if you move it, the file shows "File not found".
 
 ## Watch the queue
 
@@ -32,7 +32,7 @@ Open the header switch **Settings**:
 - **Cleanup**: **Clean up after transcription**, and **Runs on**. On Codex, **Reasoning** picks how long it thinks; until you pick, it follows Output › AI cleanup's. Cleanup uses your Default mode's prompt unless you turn **Use the Default mode's prompt** off; **Cleanup prompt** then holds instructions just for files, and **Use the VibeHex prompt** restores its own.
 - **Requests › Runs on**: Same as cleanup, or another. **Reasoning** shows for Codex. **Quick requests › Edit…** changes the chips.
 
-Engines: Built in (a downloaded model, offline), OpenCode, and, with **Labs › Clean up on your own server** set up in Output › AI cleanup, Codex, OpenRouter or Your server. Codex, OpenRouter, Your server and OpenCode send the text to that service.
+Engines: Built in (a downloaded model, offline), OpenCode, and, set up in Output › AI cleanup, Codex, OpenRouter or Your server. Codex, OpenRouter, Your server and OpenCode send the text to that service.
 
 ## Copy or export
 

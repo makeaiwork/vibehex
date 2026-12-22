@@ -72,17 +72,13 @@ fn placement(spot: Spot) -> OverlayPlacement {
 /// its progress, which it does only with Labs › Cleanup progress on, and
 /// hides the HUD meanwhile.
 pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: super::live_text::Place) {
-    let spec = OverlaySpec {
-        name: "VibeHex cleanup progress",
-        size: SIZE,
+    let spec = OverlaySpec::new("VibeHex cleanup progress", SIZE, view)
         // Placed for real each time it appears.
-        edge: ScreenEdge::Top,
-        margin: 0.0,
-        align: rune::Align::Center,
-        inset: 0.0,
-        interactive: true,
-        view,
-    };
+        .edge(ScreenEdge::Top)
+        .margin(0.0)
+        .align(rune::Align::Center)
+        .inset(0.0)
+        .interactive(true);
     let overlay: OverlayHandle<Plate> = app.overlay(spec, Plate::default());
     let shown = Arc::new(AtomicBool::new(false));
     // Whether the plate sits on the HUD's spot, as last placed.

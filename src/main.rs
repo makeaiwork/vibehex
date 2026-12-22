@@ -8,6 +8,16 @@ const VERSION: &str = env!("HEX_BUILD_VERSION");
 
 #[cfg(target_os = "macos")]
 mod accessibility;
+/// Windows reads another app's windows through UI Automation into the same
+/// plain snapshot macOS's Accessibility client fills (Labs › Speaker names).
+#[cfg(target_os = "windows")]
+mod accessibility {
+    // The snapshot and its walk are every OS's; Windows fills the snapshot
+    // from UI Automation's cache instead of walking it, and has no probe.
+    #[allow(dead_code)]
+    pub(crate) mod tree;
+    pub(crate) mod uia;
+}
 /// The Annotate pane's Agents section: the hex-annotate skill in coding
 /// agents' folders and hex on PATH (`capture.agents`).
 #[cfg(hex_capture)]
@@ -55,7 +65,9 @@ mod keyboard;
 #[cfg_attr(target_os = "linux", path = "keyboard_input_sources/x11.rs")]
 mod keyboard_input_sources;
 mod labs;
+// VibeHex: the folder is deleted (`scripts/drop-platforms.py`); rustfmt would look for it.
 #[cfg(target_os = "linux")]
+#[rustfmt::skip]
 mod linux;
 mod local_api;
 #[cfg(target_os = "macos")]
@@ -78,6 +90,8 @@ mod policy;
 mod recognition;
 mod rune_hud;
 mod rune_ui;
+#[cfg(any(all(test, target_os = "linux"), all(target_os = "macos", hex_capture)))]
+mod screenshot_ocr;
 #[cfg(all(target_os = "macos", hex_capture))]
 mod screenshots;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -85,8 +99,12 @@ mod shortcut_pause;
 #[cfg(target_os = "macos")]
 mod suppression;
 mod transcription;
+mod translate;
 mod updater;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod voice_remote;
 #[cfg(target_os = "windows")]
+#[rustfmt::skip]
 mod windows;
 
 #[cfg(target_os = "macos")]
@@ -94,29 +112,17 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 #[cfg(target_os = "macos")]
-use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser};
 use color_eyre::Result;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", debug_assertions))]
 use color_eyre::eyre::eyre;
 
 #[cfg(target_os = "macos")]
-#[derive(Parser)]
-#[command(
-    name = "hex",
-    version = crate::VERSION,
-    long_version = option_env!("HEX_LOCAL_LONG_VERSION"),
-    about = "Local, observable voice control",
-    long_about = "Local, observable voice control.\n\n\
-        Control commands (status, dictation, meetings record, settings, model, window, …) drive \
-        the one running Hex over its owner-only local API and never launch it, except `start` \
-        and `restart`. Every one takes --json for a versioned reply (docs/cli.md). Exit codes: \
-        0 done or nothing to change, 1 refused or failed, 2 usage, 3 Hex isn't running.",
-    after_help = "Run `hex <command> --help` for details, or `hex settings list` for every setting."
-)]
-struct Cli {
-    #[command(subcommand)]
-    command: Option<Command>,
-}
+mod cli;
+#[cfg(all(target_os = "macos", debug_assertions))]
+use cli::MeetingCommand;
+#[cfg(target_os = "macos")]
+use cli::{Cli, Command, DevCommand, TranscriptionBenchmarkBackend};
 
 // Debug builds count the heap so `/profile/vitals` can split the footprint.
 #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -125,161 +131,6 @@ static ALLOC: procwatch::alloc::Counting = procwatch::alloc::Counting::system();
 
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 pub(crate) const DEVELOPER_FEATURES_ENABLED: bool = cfg!(debug_assertions);
-
-#[cfg(target_os = "macos")]
-#[derive(Subcommand)]
-enum Command {
-    #[command(flatten)]
-    Control(control::cli::ControlCli),
-    /// Run the desktop app with local dictation.
-    App {
-        /// Start in the menu bar without opening the window.
-        #[arg(long)]
-        hidden: bool,
-        /// Capture from this microphone instead of the saved one or the system default.
-        #[arg(long)]
-        device: Option<String>,
-        /// Arguments for a headless render, such as `--snap out.png --scene modes`.
-        #[arg(last = true)]
-        rune_args: Vec<String>,
-    },
-    /// Listen and transcribe until interrupted.
-    Listen {
-        /// Capture from this microphone instead of the saved one or the system default.
-        #[arg(long)]
-        device: Option<String>,
-    },
-    /// Run the headless local API service.
-    #[command(hide = true)]
-    Service {
-        /// Run as a direct child whose stdin is owned by the host application.
-        #[arg(long)]
-        embedded: bool,
-    },
-    /// Inspect and control the running desktop app or offline audio tools.
-    Dev {
-        #[command(subcommand)]
-        command: DevCommand,
-    },
-    #[cfg(debug_assertions)]
-    /// Record, transcribe, and browse local meetings.
-    Meeting {
-        #[command(subcommand)]
-        command: MeetingCommand,
-    },
-    /// Measure the local transcription runtime against a fixed WAV corpus.
-    #[command(hide = true)]
-    BenchmarkTranscription {
-        /// JSON manifest containing audio paths and reference transcripts.
-        manifest: PathBuf,
-        /// Runtime to measure.
-        #[arg(long, value_enum, default_value = "transcribe-cpp")]
-        backend: TranscriptionBenchmarkBackend,
-        /// Override the default GGUF model path for the transcribe.cpp backend.
-        #[arg(long)]
-        model: Option<PathBuf>,
-        /// Full-corpus passes discarded before measurement.
-        #[arg(long, default_value_t = 1)]
-        warmups: usize,
-        /// Full-corpus measured passes.
-        #[arg(long, default_value_t = 7)]
-        runs: usize,
-    },
-}
-
-#[cfg(target_os = "macos")]
-#[derive(Clone, Copy, ValueEnum)]
-enum TranscriptionBenchmarkBackend {
-    Onnx,
-    TranscribeCpp,
-}
-
-#[cfg(target_os = "macos")]
-#[derive(Subcommand)]
-enum DevCommand {
-    #[cfg(debug_assertions)]
-    /// Inspect the running app and window state.
-    Status,
-    #[cfg(debug_assertions)]
-    /// Show the developer recognition dashboard.
-    Dashboard,
-    #[cfg(debug_assertions)]
-    /// Drive a deterministic HUD state.
-    Hud {
-        #[arg(value_enum)]
-        state: control::developer_control::DeveloperHudState,
-    },
-    #[cfg(debug_assertions)]
-    /// Open the app and select a pane.
-    Show {
-        #[arg(value_enum)]
-        pane: control::developer_control::DeveloperPane,
-    },
-    #[cfg(all(debug_assertions, hex_capture))]
-    /// Run a capture headlessly, feeding WAV files in place of the
-    /// microphone, and write its bundle (needs the `capture` experiment).
-    CaptureReplay {
-        /// WAV files, joined with 300 ms of silence.
-        #[arg(required = true)]
-        wavs: Vec<PathBuf>,
-    },
-    /// Render offline audio through the Hex Microphone voice filter.
-    VoiceFilter {
-        #[command(subcommand)]
-        command: control::developer_control::VoiceFilterCommand,
-    },
-    /// Read a call app's windows through Accessibility and report what is there.
-    #[command(
-        name = "call-window",
-        long_about = accessibility::probe::cli::ABOUT,
-        hide = !dev_build::is_dev_build()
-    )]
-    CallWindow(accessibility::probe::cli::Args),
-}
-
-#[cfg(debug_assertions)]
-#[cfg(target_os = "macos")]
-#[derive(Subcommand)]
-enum MeetingCommand {
-    /// Record microphone and system audio until Ctrl-C.
-    Record {
-        /// Human-readable meeting title.
-        #[arg(long)]
-        title: Option<String>,
-    },
-    /// List recorded meetings.
-    List,
-    /// Print one meeting transcript.
-    Show { id: String },
-    /// Print applications currently using microphone input.
-    Probe,
-    /// Transcribe a meeting's recorded WAV tracks and publish its transcript.
-    Transcribe { id: String },
-    /// Write an Apple Intelligence title and summary for a meeting id, or
-    /// time the provisional title and the final title and summary for a
-    /// transcript Markdown file without saving them.
-    Summarize {
-        target: String,
-        /// Override the excerpt character budget (file targets only).
-        #[arg(long)]
-        excerpt_chars: Option<usize>,
-    },
-    /// Run live chapter passes and the boundary pass over a transcript
-    /// Markdown file as a recording would, with timings, without saving.
-    Chapters { path: PathBuf },
-    /// Replay a meeting folder's tracks and report which microphone lines
-    /// echo suppression keeps.
-    Echo {
-        directory: PathBuf,
-        /// Microphone start after the system track, when the manifest has
-        /// no arrival times.
-        #[arg(long)]
-        microphone_offset_ms: Option<u64>,
-        /// Also transcribe both tracks with the selected model.
-        #[arg(long)]
-        transcribe: bool,
-    },
-}
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<()> {
@@ -338,6 +189,12 @@ fn main() -> Result<()> {
         }
         _ => {}
     }
+    if let Some(Command::Dev {
+        command: DevCommand::CleanupEval(args),
+    }) = &cli.command
+    {
+        return dictation::cleanup::cleanup_eval::run(args);
+    }
     // `hex dev` commands that run here: no data folder, log, lock, or
     // settings (call-window asks the running Hex and writes one file).
     match &cli.command {
@@ -349,11 +206,18 @@ fn main() -> Result<()> {
         }) => return accessibility::probe::cli::run(arguments, Cli::command),
         _ => {}
     }
-    // A headless render (`hex app -- --snap …`) draws fixtures: no data
-    // folder, log, lock, or settings, so it never touches the user's Hex.
+    // A headless render (`hex app -- --snap …`) or a live scene preview draws
+    // fixtures: no data folder, log, lock, or settings, so it never touches the
+    // user's Hex. An interactive preview can start workers that resolve keyboard
+    // shortcuts, so publish the layout snapshot on the main thread before Rune
+    // starts, as the full app does; headless renders keep their own path.
     if let Some(Command::App { rune_args, .. }) = &cli.command
         && !rune_args.is_empty()
     {
+        #[cfg(target_os = "macos")]
+        if !rune::tooling::Args::parse_from(rune_args.clone()).headless() {
+            keyboard::initialize_layout()?;
+        }
         rune_ui::render_app(rune_args.clone()).run();
         return Ok(());
     }
@@ -425,7 +289,9 @@ fn main() -> Result<()> {
                         println!("{}", bundle.display());
                         return Ok(());
                     }
-                    DevCommand::VoiceFilter { .. } | DevCommand::CallWindow(_) => {
+                    DevCommand::CleanupEval(_)
+                    | DevCommand::VoiceFilter { .. }
+                    | DevCommand::CallWindow(_) => {
                         unreachable!("handled before startup")
                     }
                 };
@@ -439,7 +305,9 @@ fn main() -> Result<()> {
             #[cfg(not(debug_assertions))]
             {
                 match command {
-                    DevCommand::VoiceFilter { .. } | DevCommand::CallWindow(_) => {
+                    DevCommand::CleanupEval(_)
+                    | DevCommand::VoiceFilter { .. }
+                    | DevCommand::CallWindow(_) => {
                         unreachable!("handled before startup")
                     }
                 }
@@ -557,6 +425,7 @@ fn main() -> Result<()> {
             model,
             warmups,
             runs,
+            bias,
         } => {
             let backend = match backend {
                 TranscriptionBenchmarkBackend::Onnx => transcription::benchmark::Backend::Onnx,
@@ -569,7 +438,7 @@ fn main() -> Result<()> {
                     }
                 }
             };
-            transcription::benchmark::run(&manifest, warmups, runs, backend)
+            transcription::benchmark::run(&manifest, warmups, runs, backend, bias)
         }
     }
 }
@@ -888,6 +757,9 @@ fn main() -> Result<()> {
     // portal or rtkit.
     // SAFETY: Before any other thread exists to read the environment.
     unsafe { std::env::set_var("DISABLE_RTKIT", "1") };
+    if let Some(result) = dictation::cleanup::cleanup_eval::try_run() {
+        return result;
+    }
     linux::input::route::mark_streams();
     linux::run(&SHUTDOWN)
 }
@@ -900,6 +772,9 @@ fn main() -> Result<()> {
     windows::attach_parent_console();
     if let Err(error) = dll_search {
         eprintln!("hex: SetDefaultDllDirectories failed: {error}");
+    }
+    if let Some(result) = dictation::cleanup::cleanup_eval::try_run() {
+        return result;
     }
     windows::vulkan::check();
     windows::gpu_fallback::choose();

@@ -2,20 +2,16 @@
 //! vibe-coding preset into the person's own settings (the shared
 //! vocabulary: the owner's own list, `presets/deniskey.json`; Global's
 //! word fixes and cleanup instructions from `docs/vocabulary/`; and Clean
-//! up with AI on), turns on every other Lab VibeHex added (the
-//! starred rows: Clean up on your own server, Vocabulary text view, Add to
-//! vocabulary, Cleanup progress, Files, those this Hex has; not Stop
-//! shortcut, which takes a key and is left to the person), and takes
-//! back, when turned off, only what still reads as the preset wrote it
-//! (today's list, or the one it wrote through 3.3.0); those Labs
-//! stay on, since a server, key, or shortcut set up
-//! there is the person's own. Everything it writes stays editable
-//! in Vocabulary and Output like anything typed there.
+//! up with AI on) and takes back, when turned off, only what still reads as
+//! the preset wrote it (today's list, or the one it wrote through 3.3.0).
+//! It turns no other feature on: those VibeHex added are part of the app and
+//! on from the start, so one that is off was turned off by the person, and
+//! Stop shortcut takes a key and is theirs to choose. Everything it writes
+//! stays editable in Vocabulary and Output like anything typed there.
 
 use crate::app_settings::{AppSettings, DictationPostProcessing};
 use crate::dictation::text_replacements::TextReplacement;
 use crate::dictation::vocabulary::{self, VocabularyEntry};
-use crate::labs::Feature;
 
 /// The owner's preset (`scripts/export-preset`). Its Vocabulary is the
 /// starter list, the same terms "Set me up like Denis" offers
@@ -69,21 +65,6 @@ fn add(settings: &mut AppSettings) {
         rewrite.prompt = format!("{prompt}\n\n{instructions}");
     }
     rewrite.enabled = true;
-    for feature in vibehex_labs() {
-        feature.set(settings, true);
-    }
-}
-
-/// The other Labs VibeHex added (the starred rows) that this Hex has and no
-/// organization locks: the preset turns them all on, except Stop shortcut,
-/// which takes a key (Return) and is left to the person. Meeting notes
-/// always read the vocabulary now, so the preset's terms reach them too.
-fn vibehex_labs() -> impl Iterator<Item = Feature> {
-    Feature::available().filter(|feature| {
-        feature.vibehex()
-            && !matches!(feature, Feature::RussianVibeCoding | Feature::StopShortcut)
-            && feature.managed().is_none()
-    })
 }
 
 /// Takes back what the preset wrote and the person didn't change: an
@@ -137,6 +118,7 @@ fn same(left: &str, right: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::labs::Feature;
 
     fn fix(matched: &str, output: &str) -> TextReplacement {
         TextReplacement {
@@ -155,8 +137,6 @@ mod tests {
         assert_eq!(mode.replacements.len(), replacements().len());
         assert_eq!(mode.post_processing.prompt, INSTRUCTIONS.trim());
         assert!(mode.post_processing.enabled);
-        assert!(settings.labs.ai_cleanup_server);
-        assert!(settings.labs.vocabulary_paste_list);
 
         // On again adds nothing twice.
         let once = settings.clone();
@@ -164,39 +144,33 @@ mod tests {
         assert_eq!(settings, once);
 
         russian_vibe_coding(&mut settings, false);
-        // The Labs it turned on stay on; everything else is as it was.
-        assert!(settings.labs.ai_cleanup_server);
-        assert!(settings.labs.vocabulary_paste_list);
-        settings.labs = fresh.labs.clone();
         assert_eq!(settings, fresh);
     }
 
+    /// The features that are part of VibeHex are on from the start, so one
+    /// that is off was turned off by the person: the preset leaves every
+    /// switch as it finds it, Stop shortcut's too.
     #[test]
-    fn it_turns_on_every_starred_lab_this_hex_has() {
+    fn it_leaves_every_other_switch_as_the_person_has_it() {
         let mut settings = AppSettings::default();
-        russian_vibe_coding(&mut settings, true);
-        // Its own switch is the Lab's, not the preset's, and Stop shortcut
-        // is left to the person.
-        let starred: Vec<Feature> = Feature::available()
-            .filter(|feature| {
-                feature.vibehex()
-                    && !matches!(feature, Feature::RussianVibeCoding | Feature::StopShortcut)
-            })
-            .collect();
-        assert!(starred.contains(&Feature::AiCleanupServer));
-        for feature in starred {
-            assert!(feature.on(&settings), "{} stayed off", feature.name());
+        for feature in Feature::ALL.into_iter().filter(|f| f.vibehex_base()) {
+            feature.set(&mut settings, true);
         }
-        assert!(!Feature::StopShortcut.on(&settings));
-        // Other Labs Hex itself has stay as they were.
-        for feature in Feature::ALL.into_iter().filter(|f| !f.vibehex()) {
-            assert_eq!(
-                feature.on(&settings),
-                feature.on(&AppSettings::default()),
-                "{} changed",
-                feature.name()
-            );
+        Feature::Files.set(&mut settings, false);
+        Feature::AiCleanupServer.set(&mut settings, false);
+        let before = settings.clone();
+        for on in [true, false] {
+            russian_vibe_coding(&mut settings, on);
+            for feature in Feature::ALL {
+                assert_eq!(
+                    feature.on(&settings),
+                    feature.on(&before),
+                    "{} changed",
+                    feature.name()
+                );
+            }
         }
+        assert!(!settings.labs.files && !Feature::StopShortcut.on(&settings));
     }
 
     #[test]

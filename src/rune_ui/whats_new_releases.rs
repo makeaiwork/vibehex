@@ -6,7 +6,9 @@
 //! in the window's language (Russian in a Russian window, else English),
 //! each with Open where it names a place this window has, and under New in
 //! Labs the labs it brought, each once, in the release that first named it,
-//! as Hex's rows (`lab_row`). A development build shows Next above them;
+//! as Hex's rows (`lab_row`). Between them, Turned on for everyone lists
+//! what the release switched on by itself (`on:`), each with the place to
+//! turn it off. A development build shows Next above them;
 //! a release shows the releases up to its own.
 //!
 //! The dot: after an update, the row (and the folded rail's icon) carries
@@ -191,16 +193,42 @@ fn place(ui: &Ui, known: &Known, open: &str) -> Option<Spot> {
     if !crate::control::settings::kinds().any(|(key, ..)| key == open) {
         return known.resolve(open);
     }
+    known.resolve(&row_name(ui, open)?)
+}
+
+/// A `hex settings` key's row as an answer names it: `Output › Smart
+/// spacing`.
+fn row_name(ui: &Ui, key: &str) -> Option<String> {
     use crate::assistant::changes::names::{self, Home};
-    let place = names::place(open, &ui.settings)?;
-    let name = match place.home {
+    let place = names::place(key, &ui.settings)?;
+    Some(match place.home {
         Home::Labs(lab) => {
             let (_, title) = labs::titles(ui).into_iter().find(|(id, _)| *id == lab)?;
             format!("Labs › {title}")
         }
         _ => format!("{} › {}", place.path, place.name),
+    })
+}
+
+/// What `note` switched on for everyone (`on:`), where this window has its
+/// row: its name, where it is, and Open, to turn it off there.
+fn on_rows(ui: &Ui, p: Paint, known: &Known, note: &Note) -> Vec<El> {
+    let row = |(index, key): (usize, &String)| {
+        let name = row_name(ui, key)?;
+        let spot = known.resolve(&name)?;
+        let shown = known.shown(&name)?;
+        let (path, title) = shown.rsplit_once(" › ")?;
+        let open = controls::button(
+            p,
+            &format!("on-open-{index}"),
+            tr("Open"),
+            controls::ButtonKind::Secondary,
+            move |ui, tx| open_here(ui, &spot, tx),
+        );
+        let key = format!("on-{index}");
+        Some(controls::setting_row(p, &key, title, Some(path), open))
     };
-    known.resolve(&name)
+    note.on.iter().enumerate().filter_map(row).collect()
 }
 
 /// The page.
@@ -214,7 +242,7 @@ pub(super) fn page(ui: &Ui, p: Paint) -> El {
         crate::calendar::date::local_date(crate::history::now_ms() as i64)
     };
     let all = notes::notes();
-    let mut page = controls::page("whats-new-feed");
+    let mut page = controls::page(p, "whats-new-feed");
     if Pane::Assistant.shown(ui) {
         page = page.child(ask(p));
     }
@@ -225,6 +253,7 @@ pub(super) fn page(ui: &Ui, p: Paint) -> El {
             .enumerate()
             .map(|(index, item)| highlight_row(ui, p, &known, index, item))
             .collect();
+        let on = on_rows(ui, p, &known, note);
         let labs: Vec<El> = first_named(all, note)
             .iter()
             .filter_map(|name| offered.iter().find(|(feature, _)| feature.name() == name))
@@ -232,9 +261,9 @@ pub(super) fn page(ui: &Ui, p: Paint) -> El {
             .collect();
         let new = seen.is_new(&note.version);
         let open = seen.open(index, &note.version, new);
-        page = page.child(release(p, note, (new, open), today, highlights, labs));
+        page = page.child(release(p, note, (new, open), today, highlights, (on, labs)));
     }
-    lists::scroll_body(p.k, "whats-new-scroll", page)
+    crate::rune_ui::settings_body(p, "whats-new-scroll", page)
 }
 
 /// Scenes and tests date the page from this day, so their headings stay.
@@ -304,7 +333,8 @@ fn highlight_row(ui: &Ui, p: Paint, known: &Known, index: usize, item: &Highligh
 }
 
 /// A release: its version, New while it is, and its date over its
-/// highlights, then the labs it brought under New in Labs; folded, the
+/// highlights, then what it turned on for everyone and the labs it
+/// brought under New in Labs; folded, the
 /// heading alone, which opens it.
 fn release(
     p: Paint,
@@ -312,7 +342,7 @@ fn release(
     (new, open): (bool, bool),
     today: Option<LocalDate>,
     highlights: Vec<El>,
-    labs: Vec<El>,
+    (on, labs): (Vec<El>, Vec<El>),
 ) -> El {
     let (title, when) = if note.is_next() {
         ("VibeHex Next".to_owned(), tr("Not released yet").to_owned())
@@ -373,6 +403,10 @@ fn release(
         .key(format!("release-{}", note.version))
         .gap(METRICS.split_gap)
         .child(top);
+    if open && !on.is_empty() {
+        let title = tr("Turned on for everyone");
+        section = section.child(controls::section(p, "on", title, on));
+    }
     if open && !labs.is_empty() {
         section = section.child(controls::section(p, "labs", tr("New in Labs"), labs));
     }
@@ -520,28 +554,26 @@ mod tests {
     /// The sidebar's order: the panes, Labs, About at the top; at the
     /// bottom Assistant, then What's new (then Quit on Linux).
     #[test]
-    fn what_s_new_sits_under_assistant() {
+    fn what_s_new_sits_right_of_assistant() {
         let rt = scene("mac-settings", |_| {});
         let top = |key: &str| {
             let (_, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
             y
         };
-        let order = [
-            "nav-general",
-            "nav-labs",
-            "nav-about",
-            "nav-assistant",
-            "nav-whats-new",
-        ];
+        let order = ["nav-general", "nav-labs", "nav-about", "nav-assistant"];
         let ys: Vec<f32> = order.iter().map(|key| top(key)).collect();
         assert!(
             ys.windows(2).all(|pair| pair[0] < pair[1]),
             "{order:?}: {ys:?}"
         );
         assert!(
-            top("nav-whats-new") - top("nav-about") > 200.0,
+            top("nav-assistant") - top("nav-about") > 200.0,
             "apart, at the bottom"
         );
+        // The newspaper is on Assistant's own row, at its right.
+        let at = |key: &str| rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        let (assistant, news) = (at("nav-assistant"), at("nav-whats-new"));
+        assert!((assistant.1 - news.1).abs() < 2.0 && news.0 > assistant.0);
         if crate::rune_ui::host::QUIT_IN_WINDOW {
             assert!(top("quit") > top("nav-whats-new"));
         }
@@ -651,7 +683,8 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "no place for {missing:?}");
-        // vibe.8's first highlight opens History, its fourth a Labs card.
+        // vibe.8's first highlight opens History, its fourth a row that was a Labs
+        // card then and is General's now.
         let mut rt = scene("whats-new", |_| {});
         tap(
             &mut rt,
@@ -664,8 +697,26 @@ mod tests {
             &mut rt,
             "release-3.4.0-vibe.8/highlights/card/highlight-3/open-3",
         );
-        assert!(rt.state.labs_open);
-        assert!(rt.find("lab-card-screen-vocabulary").is_some());
+        assert_eq!(rt.state.pane, Pane::General);
+        assert!(!rt.state.labs_open);
+    }
+
+    /// What a release turned on for everyone names a row this window has,
+    /// under a real key; Open goes to it.
+    #[test]
+    fn what_a_release_turned_on_opens_its_row() {
+        let rt = scene("whats-new", |_| {});
+        let known = Known::of(&rt.state);
+        let mut missing = Vec::new();
+        for note in notes::notes() {
+            for key in &note.on {
+                let real = crate::control::settings::kinds().any(|(known, ..)| known == key);
+                if !real || place(&rt.state, &known, key).is_none() {
+                    missing.push(format!("{}: {key}", note.version));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "no row for {missing:?}");
     }
 
     /// Ask Assistant what fits me opens Assistant on "New for you".

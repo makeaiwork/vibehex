@@ -133,7 +133,7 @@ pub(super) fn view(ui: &Ui, p: Paint, record: &FileRecord, layer: &mut Vec<El>) 
             p,
             "file-edit",
             ld::EDIT_ICON,
-            tr("Edit"),
+            tr("Edit text"),
             move |ui: &mut Ui, _| {
                 if ui.files.selected.as_deref() == Some(id.as_str()) {
                     ui.files.edit = TextEdit::new(markdown.clone());
@@ -233,8 +233,14 @@ pub(super) fn view(ui: &Ui, p: Paint, record: &FileRecord, layer: &mut Vec<El>) 
                 body = body.child(steps_note(p, record, version.id, parts));
             }
             if let Some(failed) = &version.failed {
+                // An Original's says which parts of the file are missing.
+                let note = if version.kind == VersionKind::Original {
+                    failed.clone()
+                } else {
+                    tr_fill("Some parts kept their text: {}", failed)
+                };
                 body = body.child(
-                    text(tr_fill("Some parts kept their text: {}", failed))
+                    text(note)
                         .key("failed")
                         .font(DESCRIPTION)
                         .color(p.warning())
@@ -1079,7 +1085,7 @@ fn timestamp_switch(ui: &Ui, p: Paint, timed: bool, layer: &mut Vec<El>) -> El {
         let timed_now = key == "timed";
         let cell = cell
             .child(icon(glyph, 13.0).key("icon").color(ink))
-            .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| {
+            .on_press(move |ui: &mut Ui, tx: &mut Tx| {
                 tx.settle();
                 ui.files.timestamps = Some(timed_now);
             });

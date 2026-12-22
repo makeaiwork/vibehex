@@ -6,6 +6,7 @@
 use rune::{Cursor, El, el, row, text};
 
 use super::super::controls::{CAPSULE, Paint};
+use super::super::glass;
 use super::call_ended::{BODY_GAP, BODY_PY, ICON_INSET, LINES_LIFT, app_icon};
 use super::{CAPSULE_INSET, Capsule, button, panel_radius, presence};
 use crate::desktop::i18n::tr;
@@ -88,9 +89,11 @@ pub(super) fn view(
         // The ✕ box sits on the capsules' 6 pt inset, like every one.
         .pr(CAPSULE.button_inset)
         .gap(BODY_GAP)
-        .radius(panel_radius(p))
-        .fill(c.bg_base)
-        .border(p.hair, c.border_base)
+        .radius(panel_radius(p));
+    let body = glass::dress(body, glass::Lift::Pill, |body| {
+        body.fill(c.bg_base).border(p.hair, c.border_base)
+    });
+    let body = body
         .child(app_icon(p, app, icon))
         .child(lines)
         .child(actions)
@@ -125,7 +128,7 @@ pub(super) fn dismiss_button(p: Paint, side: f32) -> El {
         .cursor(Cursor::Pointer)
         .no_window_drag()
         .hit()
-        .on_press_tx(|c: &mut Capsule, tx| {
+        .on_press(|c: &mut Capsule, tx: &mut rune::Tx| {
             c.close();
             c.stir(tx);
         })

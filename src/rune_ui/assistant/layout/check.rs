@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 
-use rune::render::KIND_GLYPH;
+use rune::render::Kind as Drawn;
 use rune::{ElementInfo, Runtime};
 
 /// A box may leave another's by this much, in points: rounding, a
@@ -129,11 +129,20 @@ impl Laid {
         let glyphs = rt
             .instances
             .iter()
-            .filter(|instance| instance.params[1] == KIND_GLYPH && instance.fill[3] > 0.01)
+            .filter(|instance| instance.kind() == Some(Drawn::Glyph) && instance.fill[3] > 0.01)
             .map(|instance| {
-                let [x0, y0, x1, y1] = instance.clip.map(|edge| edge / scale);
+                // What a scroll area holds is drawn in its own coordinates.
+                let area = rt.spatial_nodes().get(usize::from(instance.spatial_id()));
+                let ([dx, dy], cut) =
+                    area.map_or(([0.0; 2], instance.clip), |area| (area.offset, area.clip));
+                let clip = instance.clip;
+                let x0 = (clip[0] + dx).max(cut[0]) / scale;
+                let y0 = (clip[1] + dy).max(cut[1]) / scale;
+                let x1 = (clip[2] + dx).min(cut[2]) / scale;
+                let y1 = (clip[3] + dy).min(cut[3]) / scale;
+                let [x, y, w, h] = instance.rect;
                 Glyph {
-                    rect: instance.rect.map(|side| side / scale),
+                    rect: [x + dx, y + dy, w, h].map(|side| side / scale),
                     clip: [x0, y0, x1 - x0, y1 - y0],
                 }
             })

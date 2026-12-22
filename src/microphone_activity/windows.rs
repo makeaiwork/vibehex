@@ -10,6 +10,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -27,11 +28,21 @@ pub(crate) struct EndpointSessions {
 /// Every active endpoint of `flow` and the pids with an active
 /// (`AudioSessionStateActive`) session on it, its own pid excluded.
 pub(crate) fn active_endpoint_sessions(flow: EDataFlow) -> Result<Vec<EndpointSessions>> {
-    // SAFETY: Joins this thread to the multithreaded apartment. A thread
-    // already in it gets `S_FALSE` and a thread already in a single-threaded
-    // apartment gets `RPC_E_CHANGED_MODE`; both are fine, because the calls
-    // below need no message pump and do not depend on the apartment.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    // SAFETY: Joins this thread to the multithreaded apartment and balances
+    // `S_OK` / `S_FALSE` with `CoUninitialize` once every COM interface drops
+    // (avoiding unbounded per-poll COM init refcount growth). `RPC_E_CHANGED_MODE`
+    // leaves the caller's STA untouched and skips `CoUninitialize`.
+    struct ComGuard(bool);
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe {
+                    CoUninitialize();
+                }
+            }
+        }
+    }
+    let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok());
     let own_pid = std::process::id();
     let endpoints = (|| -> windows::core::Result<Vec<EndpointSessions>> {
         // SAFETY: Plain COM calls on interfaces this function owns. `GetId`
@@ -85,39 +96,17 @@ pub(crate) fn active_endpoint_sessions(flow: EDataFlow) -> Result<Vec<EndpointSe
     Ok(endpoints)
 }
 
-/// The processes capturing from a microphone now. A Telemost call's
-/// microphone session belongs to its Qt WebEngine helper, so the helper is
-/// reported as the Telemost process that started it.
+/// The processes capturing from a microphone now.
 pub fn active_microphone_applications() -> Result<Vec<ActiveMicrophoneApplication>> {
     let mut applications = Vec::new();
-    let mut parents = None;
+    let mut processes = running_processes(false)
+        .ok_or_else(|| eyre!("could not inspect audio process ancestry"))?;
     for endpoint in active_endpoint_sessions(eCapture)? {
         for pid in endpoint.pids {
-            let Some(mut path) = process_path(pid) else {
+            let pid = resolve_application_pid(pid, &mut processes, std::process::id());
+            let Some(path) = process_path(pid) else {
                 continue;
             };
-            let mut owner_pid = pid;
-            if super::telemost::is_qt_helper(&path) {
-                // VibeHex: one snapshot per poll, and only when a Qt helper
-                // owns a microphone session.
-                let parents = parents.get_or_insert_with(|| {
-                    running_processes(false)
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|process| (process.pid, process.parent))
-                        .collect::<std::collections::HashMap<u32, u32>>()
-                });
-                let Some((owner, owner_path)) =
-                    super::telemost::resolve_windows_helper(pid, |child| {
-                        let parent = *parents.get(&child)?;
-                        Some((parent, process_path(parent)?))
-                    })
-                else {
-                    continue;
-                };
-                owner_pid = owner;
-                path = owner_path;
-            }
             let Some(executable) = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
@@ -129,7 +118,7 @@ pub fn active_microphone_applications() -> Result<Vec<ActiveMicrophoneApplicatio
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_else(|| executable.clone());
             applications.push(ActiveMicrophoneApplication {
-                pid: owner_pid as i32,
+                pid: pid as i32,
                 bundle_id: executable,
                 name,
             });
@@ -142,18 +131,22 @@ pub fn active_microphone_applications() -> Result<Vec<ActiveMicrophoneApplicatio
 /// included) has an active render session: a call keeps its output open,
 /// muted or not, and a hung-up call closes it with the microphone (#835).
 pub(crate) fn application_running_output(canonical_bundle_id: &str) -> Result<bool> {
+    let mut processes = running_processes(false)
+        .ok_or_else(|| eyre!("could not inspect audio process ancestry"))?;
     Ok(active_endpoint_sessions(eRender)?
         .iter()
         .flat_map(|endpoint| endpoint.pids.iter().copied())
         .any(|pid| {
-            process_canonical_bundle_id(pid)
-                .is_some_and(|canonical| canonical == canonical_bundle_id)
+            process_canonical_bundle_id(resolve_application_pid(
+                pid,
+                &mut processes,
+                std::process::id(),
+            ))
+            .is_some_and(|canonical| canonical == canonical_bundle_id)
         }))
 }
 
 /// The canonical bundle identifier of `pid`'s executable, when Hex knows it.
-/// A Telemost Qt helper is not resolved to Telemost here, so a Telemost
-/// call's loopback hears every output (the route's fallback).
 pub(crate) fn process_canonical_bundle_id(pid: u32) -> Option<&'static str> {
     let path = process_path(pid)?;
     let executable = path.file_name()?.to_string_lossy().into_owned();
@@ -285,6 +278,52 @@ fn started_before(parent: Option<u64>, child: Option<u64>) -> bool {
 /// the System and Idle processes), at Hex's own process, at a parent that
 /// has exited, and at a cycle, so it always ends; a pid the list does not
 /// hold answers itself. `own_pid` is Hex's process, which is never the app.
+/// Like [`application_pid`], but lazily populates `started` via
+/// `OpenProcess` + `GetProcessTimes` only for the small handful of PIDs
+/// actually walked on an active audio session's ancestor chain instead of
+/// opening handles to every process on the system.
+pub(crate) fn resolve_application_pid(
+    pid: u32,
+    processes: &mut [RunningProcess],
+    own_pid: u32,
+) -> u32 {
+    if pid == own_pid {
+        return pid;
+    }
+    let mut app = pid;
+    let mut seen = vec![pid];
+    while let Some(child_idx) = processes.iter().position(|p| p.pid == app) {
+        let parent = processes[child_idx].parent;
+        if parent <= 4 || parent == own_pid || seen.contains(&parent) {
+            break;
+        }
+        let Some(parent_idx) = processes.iter().position(|p| p.pid == parent) else {
+            break;
+        };
+        if SYSTEM_EXECUTABLES
+            .iter()
+            .any(|system| processes[parent_idx].name.eq_ignore_ascii_case(system))
+        {
+            break;
+        }
+        if !is_helper_of(&processes[child_idx].name, &processes[parent_idx].name) {
+            break;
+        }
+        if processes[child_idx].started.is_none() {
+            processes[child_idx].started = process_started(app);
+        }
+        if processes[parent_idx].started.is_none() {
+            processes[parent_idx].started = process_started(parent);
+        }
+        if !started_before(processes[parent_idx].started, processes[child_idx].started) {
+            break;
+        }
+        seen.push(parent);
+        app = parent;
+    }
+    app
+}
+
 pub(crate) fn application_pid(pid: u32, processes: &[RunningProcess], own_pid: u32) -> u32 {
     if pid == own_pid {
         return pid;
@@ -517,6 +556,18 @@ mod tests {
 
     /// A name from the snapshot is compared without regard to the case the
     /// executable was saved as.
+    #[test]
+    fn resolve_application_pid_lazily_queries_only_walked_ancestors() {
+        let own = std::process::id();
+        let mut lazy = running_processes(false).unwrap();
+        let _ = resolve_application_pid(own, &mut lazy, 0);
+        let opened = lazy.iter().filter(|p| p.started.is_some()).count();
+        assert!(
+            opened <= 8,
+            "lazy resolution should open only walked ancestors, opened {opened}"
+        );
+    }
+
     #[test]
     fn an_app_id_matches_its_executable_regardless_of_case() {
         let processes = [

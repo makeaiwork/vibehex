@@ -10,11 +10,7 @@ const SOURCE_ICON: f32 = 14.0;
 pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) -> El {
     let pane = &ui.meetings;
     let active = meeting.status.is_active();
-    let copied = |what: &str| {
-        pane.copied
-            .as_ref()
-            .is_some_and(|(id, copied)| id == &meeting.id && copied == what)
-    };
+    let copied = |what: &str| pane.copied(&meeting.id, what);
     let armed = pane.delete_armed.as_deref() == Some(meeting.id.as_str());
     let renaming = pane.renaming.as_deref() == Some(meeting.id.as_str());
     let can_select = selectable(ui, meeting);
@@ -135,10 +131,14 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
         pane.action_error
             .as_deref()
             .map(|error| ("action-error", tr("Meeting could not be updated."), error)),
-        meeting
-            .error
-            .as_deref()
-            .map(|error| ("recording-error", tr("Recording failed."), error)),
+        meeting.error.as_deref().map(|error| {
+            let headline = if meeting.has_saved_audio {
+                tr("Meeting could not be transcribed. Your audio is saved.")
+            } else {
+                tr("Recording failed.")
+            };
+            ("recording-error", headline, error)
+        }),
         meeting
             .export_error
             .as_deref()
@@ -155,14 +155,18 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
             .map(|error| ("live-error", tr("Live transcript unavailable."), error)),
     ];
     // The title leads the document and scrolls with it; the bar stays.
-    let mut body = col()
-        .key("detail-body")
-        .gap(24.0)
-        .pt(4.0)
-        .pb(16.0)
-        .child(title);
+    let mut body = col().key("detail-body").gap(24.0).pt(4.0).pb(16.0).child(
+        match super::tags::block(ui, p, meeting) {
+            // Labs › Meeting tags: the tags sit right under the title.
+            Some(tags) => col().key("heading").gap(10.0).child(title).child(tags),
+            None => title,
+        },
+    );
     for (key, title, error) in errors.into_iter().flatten() {
         body = body.child(error_panel(p, key, title, error, Tone::Danger));
+    }
+    if let Some(again) = super::again::panel(ui, p, meeting, layer) {
+        body = body.child(again);
     }
     if !active && meeting.microphone_warning == Some(crate::meeting::TrackWarning::DigitalSilence) {
         body = body.child(error_panel(
@@ -290,7 +294,7 @@ pub(super) fn chapters(p: Paint, meeting: &Meeting, copied: &dyn Fn(&str) -> boo
                     text(crate::meeting::format_duration(chapter.start_ms))
                         .key("clock")
                         .font(p.tabular(p.description()))
-                        .color(p.faint())
+                        .color(p.muted())
                         .pt(1.0),
                 )
                 .child(words)
@@ -343,11 +347,7 @@ pub(super) fn overflow(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>
     }
     if let Some(summary) = meeting.summary.clone() {
         let id = meeting.id.clone();
-        let copied = ui
-            .meetings
-            .copied
-            .as_ref()
-            .is_some_and(|(copied, what)| copied == &meeting.id && what == "notes");
+        let copied = ui.meetings.copied(&meeting.id, "notes");
         // Stays open so "Copied" confirms the copy.
         menu = menu.item(
             MenuItem::new(if copied {
@@ -406,7 +406,14 @@ pub(super) fn overflow(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>
         }
         items += 1;
     }
-    if !active && !meeting.notes_running {
+    menu = super::again::menu_items(ui, meeting, menu, &mut items);
+    if !active
+        && !meeting.notes_running
+        && !matches!(
+            meeting.again,
+            Some(crate::meeting::retranscribe::Progress::Running { .. })
+        )
+    {
         if items > 0 {
             menu = menu.separator();
         }
@@ -443,7 +450,7 @@ pub(super) fn transcript(
         text(copy)
             .key("transcript-empty")
             .font(DESCRIPTION)
-            .color(p.faint())
+            .color(p.muted())
             .wrap()
     };
     let turns = match &meeting.transcript {
@@ -456,7 +463,7 @@ pub(super) fn transcript(
                 Tone::Danger,
             );
         }
-        Transcript::Loaded(turns) => turns,
+        Transcript::Loaded { turns, .. } => turns,
     };
     if turns.is_empty() {
         return empty(match meeting.status {
@@ -471,7 +478,6 @@ pub(super) fn transcript(
             Status::Interrupted | Status::Failed => tr("No recoverable transcript is available."),
         });
     }
-    let mut lines = col().key("turns").gap(16.0);
     // VibeHex: Labs › Listen to the recording: every turn plays from its
     // start, and the one playing is lit.
     let of = super::super::playback::Of::Meeting(meeting.id.clone());
@@ -482,60 +488,68 @@ pub(super) fn transcript(
         super::super::playback::playing_line(turns.iter().map(|turn| turn.start_ms), at)
     });
     // VibeHex: opened from an answer, the places it cites, lit, over the
-    // player. Its turns are one per line in the text the citations point
-    // into.
+    // player.
     let cited = (!selecting)
         .then(|| jump::cited(ui, Kind::Meeting, &meeting.id))
         .flatten();
-    let texts: Vec<(u64, &str)> = turns
-        .iter()
-        .map(|turn| (turn.start_ms, turn.text.as_str()))
-        .collect();
     let marks = cited
-        .map(|cited| cited.marks(&texts, 1))
+        .map(|cited| cited_marks(turns, cited))
         .unwrap_or_default();
+    let listening = meeting.status == Status::Recording && !stop_pending;
+    let turn_count = turns.len();
+    let row_count = turn_count + usize::from(listening);
+    let imported = meeting.imported;
+    let turns = std::sync::Arc::clone(turns);
+    let key_turns = std::sync::Arc::clone(&turns);
+    // VibeHex: a transcript replaced by one of as many turns has its own rows.
+    let loaded = std::sync::Arc::as_ptr(&turns).cast::<()>() as usize;
+    let mut lines = col().key("turns").gap(16.0);
     if cited.is_some() {
         lines = lines.px(jump::INSET);
     }
-    for (index, turn) in turns.iter().enumerate() {
-        if selecting {
-            lines = lines.child(selection::turn_row(
-                p,
-                index,
-                turn,
-                meeting.imported,
-                ui.meetings.selection.contains(turn),
-            ));
-            continue;
-        }
-        // Over cited words, the word playing is underlined to stand out.
-        let cited_here = marks.get(index).is_some_and(Option::is_some);
-        let listened = heard.map(|heard| {
-            let at = heard.at_ms.unwrap_or(turn.start_ms);
-            let marked = heard.marked || cited_here;
-            let lit = (Some(turn.start_ms) == playing).then_some((at, marked));
-            (&of, lit)
-        });
-        let mut shown = turn_line(p, index, turn, meeting.imported, listened);
-        if let Some(Some(mark)) = marks.get(index) {
-            let lit = matches!(listened, Some((_, Some(_))));
-            let head = speaker_head(p, turn, meeting.imported, lit);
-            shown.pop();
-            let under = jump::underlines(p, mark);
-            let (key, words) = (format!("turn{index}"), turn_words(p, turn, listened, under));
-            shown.push(jump::line(p, key, mark, (Some(head), None), words));
-        }
-        lines = lines.children(shown);
-    }
-    if meeting.status == Status::Recording && !stop_pending {
-        lines = lines.child(
-            text(tr("Listening…"))
-                .key("listening")
-                .font(p.k.ty.small)
-                .color(p.faint()),
-        );
-    }
     lines
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            row_count,
+            56.0,
+            move |_: &Ui, index| {
+                if index == turn_count {
+                    std::borrow::Cow::Borrowed("listening")
+                } else if selecting {
+                    std::borrow::Cow::Owned(format!("select-turn{index}"))
+                } else {
+                    std::borrow::Cow::Owned(turn_row_key(index, &key_turns[index]))
+                }
+            },
+            move |ui: &Ui, index| {
+                if index == turn_count {
+                    return text(tr("Listening…"))
+                        .key("listening")
+                        .font(p.k.ty.small)
+                        .color(p.muted());
+                }
+                let turn = &turns[index];
+                if selecting {
+                    return selection::turn_row(
+                        p,
+                        index,
+                        turn,
+                        imported,
+                        ui.meetings.selection.contains(turn),
+                    );
+                }
+                let mark = marks.get(index).and_then(Option::as_ref);
+                // Over cited words, the word playing is underlined to stand out.
+                let listened = heard.map(|heard| {
+                    let at = heard.at_ms.unwrap_or(turn.start_ms);
+                    let marked = heard.marked || mark.is_some();
+                    let lit = (Some(turn.start_ms) == playing).then_some((at, marked));
+                    (&of, lit)
+                });
+                turn_row(p, index, turn, imported, listened, mark)
+            },
+        )
+        .virtual_rows_version((&meeting.id, selecting, listening, loaded))
 }
 
 /// A section of the detail's body (Summary, Chapters, Transcript): a muted
@@ -563,17 +577,20 @@ impl Turn {
         } else {
             Tracks::Call
         };
-        Label::of(source, self.name.as_ref(), tracks)
+        Label::of_speaker(source, self.name.as_ref(), self.voice.as_ref(), tracks)
     }
 
     /// The label in the interface's language. A person's name is shown as
-    /// the call showed it.
-    pub(in crate::rune_ui) fn speaker(&self, imported: bool) -> &str {
+    /// the call showed it; an unnamed voice cluster translates `Speaker {}`.
+    pub(in crate::rune_ui) fn speaker(&self, imported: bool) -> std::borrow::Cow<'_, str> {
         match self.label(imported) {
-            Label::You => tr("You"),
-            Label::Them => tr("Them"),
-            Label::Speaker => tr("Speaker"),
-            Label::Named(name) => name.as_str(),
+            Label::You => std::borrow::Cow::Borrowed(tr("You")),
+            Label::Them => std::borrow::Cow::Borrowed(tr("Them")),
+            Label::Speaker => std::borrow::Cow::Borrowed(tr("Speaker")),
+            Label::Named(name) => std::borrow::Cow::Borrowed(name.as_str()),
+            Label::Voice(voice) => {
+                std::borrow::Cow::Owned(tr_fill("Speaker {}", &voice.number().to_string()))
+            }
         }
     }
 }
@@ -595,7 +612,7 @@ pub(super) fn turn_line(
             text(tr_fill("{} pause", &length(pause)))
                 .key(format!("pause{index}"))
                 .font(p.k.ty.small)
-                .color(p.faint()),
+                .color(p.muted()),
         );
     }
     let lit = matches!(listened, Some((_, Some(_))));
@@ -625,7 +642,7 @@ fn speaker_head(p: Paint, turn: &Turn, imported: bool, playing: bool) -> El {
         .key("speaker")
         .gap(8.0)
         .child(
-            text(turn.speaker(imported))
+            text(turn.speaker(imported).into_owned())
                 .key("name")
                 .font(p.k.ty.small_medium)
                 .color(p.muted()),
@@ -634,7 +651,7 @@ fn speaker_head(p: Paint, turn: &Turn, imported: bool, playing: bool) -> El {
             text(crate::meeting::format_duration(turn.start_ms))
                 .key("clock")
                 .font(p.tabular(p.meta()))
-                .color(if playing { p.accent() } else { p.faint() }),
+                .color(if playing { p.accent() } else { p.muted() }),
         )
 }
 
@@ -648,5 +665,181 @@ fn turn_words(p: Paint, turn: &Turn, listened: Option<Listened<'_>>, under: Vec<
             super::super::playback::meeting_turn(p, of, words, times, (lit, under))
         }
         None => text(turn.text.clone()).spans(under),
+    }
+}
+
+/// VibeHex: how each of `turns` shows the places an answer cites. They are
+/// one per line in the text the citations point into.
+fn cited_marks(turns: &[Turn], cited: &jump::Cited) -> Vec<Option<jump::Mark>> {
+    let texts: Vec<(u64, &str)> = turns
+        .iter()
+        .map(|turn| (turn.start_ms, turn.text.as_str()))
+        .collect();
+    cited.marks(&texts, 1)
+}
+
+/// VibeHex: the transcript row the current cited place starts in, which the
+/// scroll names to land in a row that isn't built yet.
+pub(in crate::rune_ui) fn cited_row(ui: &Ui, cited: &jump::Cited) -> Option<String> {
+    let turns = ui.meetings.meeting(cited.id())?.turns();
+    let marks = cited_marks(turns, cited);
+    let index = marks
+        .iter()
+        .position(|mark| mark.as_ref().is_some_and(jump::Mark::lands))?;
+    Some(turn_row_key(index, &turns[index]))
+}
+
+/// A turn's row in the transcript, with the pause before it if it has one.
+fn turn_row_key(index: usize, turn: &Turn) -> String {
+    if turn.pause_before_ms.is_some() {
+        format!("turn-row{index}")
+    } else {
+        format!("turn{index}")
+    }
+}
+
+/// One row of the transcript: the turn, with the pause before it; VibeHex:
+/// tinted with its cited words lit when an answer cites it.
+fn turn_row(
+    p: Paint,
+    index: usize,
+    turn: &Turn,
+    imported: bool,
+    listened: Option<Listened<'_>>,
+    mark: Option<&jump::Mark>,
+) -> El {
+    let mut shown = turn_line(p, index, turn, imported, listened);
+    let key = turn_row_key(index, turn);
+    if let Some(mark) = mark {
+        let lit = matches!(listened, Some((_, Some(_))));
+        let head = speaker_head(p, turn, imported, lit);
+        shown.pop();
+        let words = turn_words(p, turn, listened, jump::underlines(p, mark));
+        // The list names the row itself, so what the scroll lands on stays
+        // an element inside it.
+        let inner = if turn.pause_before_ms.is_some() {
+            format!("turn{index}")
+        } else {
+            "passage".to_owned()
+        };
+        shown.push(jump::line(p, inner, mark, (Some(head), None), words));
+    } else if turn.pause_before_ms.is_none() {
+        return shown.pop().unwrap_or_else(rune::el);
+    }
+    col().key(key).gap(16.0).children(shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rune_ui::{Pane, offscreen, scenes::portal_fixture, view};
+    use rune::Env;
+    use rune::text::TextSystem;
+
+    #[test]
+    fn long_meeting_transcript_virtualizes_turns_in_viewport() {
+        let mut ui = portal_fixture();
+        ui.settings.meetings.enabled = true;
+        ui.pane = Pane::Meetings;
+        let mut pane = MeetingsPane::fixture();
+        let turns: Vec<Turn> = (0..1_500)
+            .map(|i| Turn {
+                mine: i % 2 == 0,
+                name: None,
+                voice: None,
+                start_ms: i as u64 * 2_000,
+                end_ms: i as u64 * 2_000 + 1_000,
+                text: format!("Turn number {i} discussing rollout metrics."),
+                words: Vec::new(),
+                pause_before_ms: (i == 4).then_some(45_000),
+                entries: vec![crate::meeting::TranscriptEntryKey {
+                    source: if i % 2 == 0 {
+                        MeetingSource::Microphone
+                    } else {
+                        MeetingSource::System
+                    },
+                    start_ms: i as u64 * 2_000,
+                    end_ms: i as u64 * 2_000 + 1_000,
+                }],
+            })
+            .collect();
+        pane.meetings[1].transcript = Transcript::loaded(turns);
+        pane.selected = Some(pane.meetings[1].id.clone());
+        // VibeHex opens a meeting on its summary.
+        pane.tab = Some(crate::rune_ui::meeting_tabs::MeetingTab::Transcript);
+        ui.meetings = pane;
+
+        let text = TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+        let mut rt = offscreen::runtime(ui, view, (980.0, 760.0), Env::new(true, 2.0), text);
+        rt.settle_all();
+        rt.frame(0.0);
+
+        assert!(rt.find("turn0").is_some(), "top turn is mounted");
+        assert!(rt.find("pause4").is_some(), "pause marker is preserved");
+        assert!(
+            rt.find("turn1499").is_none(),
+            "far offscreen turns are not built into the element tree"
+        );
+    }
+
+    /// VibeHex: an answer cites a turn far from the view, whose row isn't
+    /// built: opening it builds the row and lands on the cited words.
+    #[test]
+    fn a_citation_lands_in_a_turn_far_offscreen() {
+        use crate::assistant::recordings::{Lines, Ref, stamp};
+        let mut ui = portal_fixture();
+        ui.settings.meetings.enabled = true;
+        let mut pane = MeetingsPane::fixture();
+        let turns: Vec<Turn> = (0..600)
+            .map(|i| Turn {
+                mine: i % 2 == 0,
+                name: None,
+                voice: None,
+                start_ms: i as u64 * 2_000,
+                end_ms: i as u64 * 2_000 + 1_000,
+                text: format!("Turn number {i} discussing rollout metrics."),
+                words: Vec::new(),
+                pause_before_ms: (i == 500).then_some(45_000),
+                entries: Vec::new(),
+            })
+            .collect();
+        let joined = turns
+            .iter()
+            .map(|turn| turn.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let id = pane.meetings[1].id.clone();
+        pane.meetings[1].transcript = Transcript::loaded(turns);
+        ui.meetings = pane;
+        let cite = |n: u32, words: &str| {
+            let at = joined.find(words).unwrap();
+            Ref {
+                n,
+                id: id.clone(),
+                offset_ms: Some(0),
+                lines: vec![Lines {
+                    at: at..at + words.len(),
+                    stamp: stamp([words]),
+                    ..Lines::default()
+                }],
+                ..Ref::default()
+            }
+        };
+        let refs = [cite(1, "Turn number 400"), cite(2, "Turn number 500")];
+        let text = TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+        let mut rt = offscreen::runtime(ui, view, (980.0, 760.0), Env::new(true, 2.0), text);
+        rt.settle_all();
+        // The second starts a row with a pause over it.
+        for (n, turn) in [(1, "turn400"), (2, "turn500")] {
+            rt.update(|ui, tx| {
+                let origin = jump::Origin::Assistant(1);
+                jump::open_from(ui, (origin, 0.0), ("Where?", &refs), n, Some(0), tx);
+            });
+            rt.settle_all();
+            rt.frame(0.0);
+            assert!(rt.find(turn).is_some(), "{turn} is built");
+            let (_, y) = rt.find("cited-now").expect("the cited words are lit");
+            assert!((100.0..500.0).contains(&y), "{turn} lands in view, at {y}");
+        }
     }
 }

@@ -48,7 +48,7 @@ pub(in crate::rune_ui) struct Cleanup {
     /// The built-in models and downloads.
     pub(super) local: super::local_cleanup::LocalModels,
     /// What Codex reports about itself.
-    pub(super) codex: super::codex_cleanup::CodexCleanup,
+    pub(in crate::rune_ui) codex: super::codex_cleanup::CodexCleanup,
 }
 
 /// Which server a model list came from: a change loads it again.
@@ -150,12 +150,14 @@ pub(super) fn section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
         rows.push(key_row(ui, p, server.provider).into());
     }
     rows.push(instructions(ui, p).into());
-    let section = super::labeled(
+    rows.extend(extra_rows(ui, p));
+    let engine = cleanup_server::Server::from_settings(saved)
+        .map_or_else(|| "OpenCode".to_owned(), |server| server.name());
+    let section = super::section_with(
         p,
         "ai-cleanup",
         tr("AI cleanup"),
-        &cleanup_server::Server::from_settings(saved)
-            .map_or_else(|| "OpenCode".into(), |server| server.name()),
+        text(engine).key("hint").font(p.k.ty.small).color(p.muted()),
         rows,
     );
     Some(if codex {
@@ -167,6 +169,41 @@ pub(super) fn section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
     } else {
         section
     })
+}
+
+/// Two base features of AI cleanup: the text around the cursor, whose line
+/// says where it goes with the engine chosen now, and Cleaning up shown
+/// over the screen while the engine works.
+fn extra_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
+    use super::super::general::vibehex_rows::{offered, switch};
+    use super::super::icons::{BOOK, SPARKLES};
+    use crate::labs::Feature;
+    let mut rows = Vec::new();
+    rows.extend(switch(
+        ui,
+        p,
+        &BOOK,
+        Feature::CursorContext,
+        "lab-cursor-context",
+    ));
+    if offered(ui, Feature::CursorContext) && Feature::CursorContext.on(&ui.settings) {
+        rows.push(
+            super::note(
+                "cursor-context-destination",
+                &super::cursor_context::line(&ui.settings),
+                p.muted(),
+            )
+            .into(),
+        );
+    }
+    rows.extend(switch(
+        ui,
+        p,
+        &SPARKLES,
+        Feature::CleanupProgress,
+        "lab-cleanup-progress",
+    ));
+    rows
 }
 
 fn runs_on_row(p: Paint, runs_on: CleanupRunsOn) -> El {
@@ -199,6 +236,7 @@ fn runs_on_row(p: Paint, runs_on: CleanupRunsOn) -> El {
     let picker = segmented(
         p,
         "ai-cleanup-runs-on-picker",
+        tr("Runs on"),
         &labels,
         selected,
         |ui: &mut Ui, index| {

@@ -19,8 +19,8 @@ model hears them, in General › Vocabulary: the same list "Set me up like
 Denis" offers in Assistant. 8 word fixes in Modes › Global ›
 Corrections («тот есть» to «то есть»). Russian cleanup instructions (speech
 stays Russian; product names and commands in English; коммит, пуш stay
-Cyrillic), with Clean up with AI switched on. It also switches on the other
-starred Labs this system has, except Stop shortcut.
+Cyrillic), with Clean up with AI switched on. No other feature's switch
+changes.
 
 **It leaves to you.** Where cleanup runs (Output › AI cleanup › Runs on;
 the default, OpenCode, must be running, or text pastes without AI cleanup), keys,
@@ -33,7 +33,7 @@ preset's added after them.
 **Turning it off.** Removes the terms, fixes and instruction text that still
 read as the preset wrote them, the 80 terms of its earlier list among them;
 a term you added or edited stays. If those were your only instructions, Clean up
-with AI goes off too. The Labs it switched on stay on.
+with AI goes off too.
 
 **Where.** Labs › Russian vibe coding (`labs.russian_vibe_coding`).
 

@@ -632,7 +632,7 @@ pub(super) fn show(ui: &mut Ui, key: &str, tx: &mut Tx) {
         Home::Meetings => Pane::Meetings,
         Home::Files => Pane::Files,
         #[cfg(hex_capture)]
-        Home::Annotate => Pane::Annotate,
+        Home::Annotate => Pane::Capture,
         #[cfg(not(hex_capture))]
         Home::Annotate => return,
     };
@@ -866,7 +866,7 @@ mod tests {
             "an untouched companion is no change"
         );
         // Picked: 60 minutes on the row, 5 on the kept reminder.
-        pick_companion(&mut ui, at, 0, false, 3);
+        pick_companion(&mut ui, at, 0, false, 4);
         pick_companion(&mut ui, at, 0, true, 3);
         let plan = card(&ui, at).unwrap().clone();
         let two = counts::Counts {
@@ -893,7 +893,7 @@ mod tests {
         set(&mut ui, at, |card| {
             card.items[0].companion = companion::of(&settings, "labs.unload_idle", &json!(true));
         });
-        pick_companion(&mut ui, at, 0, false, 0);
+        pick_companion(&mut ui, at, 0, false, 1);
         apply(&mut ui, at);
         assert!(ui.settings.labs.unload_idle);
         assert_eq!(ui.settings.labs.unload_idle_minutes, 5);

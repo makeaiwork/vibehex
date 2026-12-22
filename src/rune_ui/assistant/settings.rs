@@ -48,9 +48,7 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     if super::engine(settings, None, None).effort().is_some() {
         model.push(effort_row(ui, p));
     }
-    page("content")
-        .pt(8.0)
-        .pb(24.0)
+    page(p, "content")
         .child(section(p, "assistant-model", tr("Model"), model))
         .child(section(
             p,
@@ -88,6 +86,7 @@ fn effort_row(ui: &Ui, p: Paint) -> El {
         segmented(
             p,
             "assistant-effort-picker",
+            tr("Reasoning"),
             &[tr("Low"), tr("Medium"), tr("High")],
             selected,
             |ui: &mut Ui, index| {

@@ -65,9 +65,9 @@ pub(super) use value::ValueAt;
 
 use rune::{El, ScrollSpec, TextEdit, Tx, col};
 
+use super::Ui;
 use super::controls::{METRICS, Paint, segmented_tx};
 use super::sidebar::Pane;
-use super::{Ui, lists};
 use crate::app_settings::AppSettings;
 use crate::assistant::store::{Conversation, Store};
 use crate::assistant::worker::{self, Answering};
@@ -246,6 +246,7 @@ pub(super) fn view_switch(ui: &Ui, p: Paint) -> Option<El> {
     Some(segmented_tx(
         p,
         "assistant-view",
+        tr("View"),
         &[tr("Chat"), tr("Settings")],
         selected,
         |ui: &mut Ui, index: usize, tx: &mut Tx| {
@@ -269,8 +270,8 @@ pub(super) fn pane(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> (Vec<
     match ui.assistant.view {
         View::Settings => (
             Vec::new(),
-            lists::scroll_body(
-                p.k,
+            crate::rune_ui::settings_body(
+                p,
                 "assistant-settings-scroll",
                 settings::view(ui, p, layer),
             ),

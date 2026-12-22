@@ -9,8 +9,8 @@
 use rune::{El, col, row, text};
 
 use super::controls::{
-    ButtonKind, DESCRIPTION, METRICS, ModalWidth, Paint, button, modal_panel, modal_scroll_body,
-    modal_sheet,
+    ButtonKind, DESCRIPTION, METRICS, ModalWidth, Paint, button, button_enabled, modal_panel,
+    modal_scroll_body, modal_sheet,
 };
 use super::{Modal, Ui};
 use crate::desktop::host::{DesktopAction, DesktopUpdateStatus, ReleaseNotes, UpdateNotes};
@@ -136,6 +136,18 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Option<[El; 2]> {
     .wrap();
     let mut body = vec![description];
     body.extend(releases(p, notes));
+    // A meeting holds the restart back: the sheet says why, and Not now stays.
+    let hold = ui.restart_hold;
+    if let Some(hold) = hold {
+        body.push(
+            text(hold.reason())
+                .key("update-held")
+                .mx(METRICS.row_px)
+                .font(DESCRIPTION)
+                .color(p.muted())
+                .wrap(),
+        );
+    }
     let footer = vec![
         button(
             p,
@@ -144,11 +156,16 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Option<[El; 2]> {
             ButtonKind::Secondary,
             |ui: &mut Ui, _| close(ui),
         ),
-        button(
+        button_enabled(
             p,
             "update-restart",
-            tr("Restart to update"),
+            if hold.is_some() {
+                tr("Restart after meeting")
+            } else {
+                tr("Restart to update")
+            },
             ButtonKind::Primary,
+            hold.is_none(),
             |ui: &mut Ui, _| restart(ui),
         )
         .default_button(),

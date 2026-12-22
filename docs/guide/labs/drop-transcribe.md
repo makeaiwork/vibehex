@@ -17,7 +17,7 @@ vibehex: false
 
 **Leave it off when.** You want the text cleaned up or kept in the app.
 
-**Needs.** A speech model. VibeHex keeps this lab out of stable builds for now, because Labs › Files already takes dropped files.
+**Needs.** A speech model. VibeHex keeps this lab out of stable builds for now, because Files already takes dropped files.
 
 **Where.** Labs › Transcribe dropped audio (`labs.drop_transcribe`).
 

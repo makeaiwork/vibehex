@@ -12,7 +12,7 @@ include!(concat!(env!("OUT_DIR"), "/guide_files.rs"));
 /// One guide article.
 #[derive(Debug)]
 pub struct Article {
-    /// `labs/smart-spacing`, `topics/meetings`.
+    /// `labs/yolo-mode`, `topics/meetings`.
     pub id: &'static str,
     pub title: String,
     /// The `hex settings` keys it names (`key:` or `keys: [..]`).
@@ -70,10 +70,25 @@ impl Article {
     }
 }
 
-/// Every article, sorted by id.
+/// Every article about something VibeHex has, sorted by id.
 pub fn articles() -> &'static [Article] {
     static ARTICLES: OnceLock<Vec<Article>> = OnceLock::new();
-    ARTICLES.get_or_init(|| FILES.iter().map(|(id, text)| parse(id, text)).collect())
+    ARTICLES.get_or_init(|| {
+        FILES
+            .iter()
+            .filter(|(id, _)| article_applies(id))
+            .map(|(id, text)| parse(id, text))
+            .collect()
+    })
+}
+
+/// Whether the article `id` may be listed, searched, read and offered: a
+/// lab VibeHex hides may keep its file, and never comes up. One only another
+/// system has does, so an answer can say so.
+pub fn article_applies(id: &str) -> bool {
+    id.strip_prefix("labs/").is_none_or(|name| {
+        crate::labs::Feature::from_name(name).is_some_and(|feature| !feature.vibehex_hides())
+    })
 }
 
 /// The article with this id.
@@ -194,7 +209,7 @@ mod tests {
             .iter()
             .map(|part| std::fs::read_dir(root.join(part)).unwrap().count())
             .sum::<usize>();
-        assert_eq!(articles().len(), on_disk);
+        assert_eq!(FILES.len(), on_disk);
         for article in articles() {
             assert!(
                 !article.body.contains("<!--"),
@@ -224,13 +239,30 @@ mod tests {
         }
     }
 
+    /// A lab VibeHex hides is never listed or read, and one that is part of
+    /// the app is a topic.
+    #[test]
+    fn articles_of_hidden_labs_never_come_up() {
+        for gone in ["labs/copy-only", "labs/stop-phrase"] {
+            assert!(FILES.iter().any(|(id, _)| *id == gone), "{gone}");
+            assert!(!article_applies(gone) && article(gone).is_none(), "{gone}");
+        }
+        assert!(article_applies("labs/yolo-mode") && article_applies("topics/files"));
+        for feature in crate::labs::Feature::ALL {
+            if feature.vibehex_base() {
+                assert!(article(&format!("labs/{}", feature.name())).is_none());
+            }
+        }
+    }
+
     #[test]
     fn front_matter_gives_title_keys_and_systems() {
-        let spacing = article("labs/smart-spacing").unwrap();
+        let spacing = article("topics/smart-spacing").unwrap();
         assert_eq!(spacing.title, "Smart spacing");
         assert_eq!(spacing.keys, ["labs.smart_spacing"]);
         assert_eq!(spacing.os, "macOS");
-        assert!(spacing.is_lab());
+        assert!(!spacing.is_lab());
+        assert!(article("labs/yolo-mode").unwrap().is_lab());
         let meetings = article("topics/meetings").unwrap();
         assert!(meetings.keys.iter().any(|key| key == "meetings.enabled"));
         assert!(!meetings.is_lab());
@@ -265,8 +297,8 @@ mod tests {
     }
 
     /// Setup asks about Labs features from their front matter: each one
-    /// says whom it is for and asks one short question, and one it may
-    /// offer turns on with a switch.
+    /// says whom it is for, and one it may offer asks one short question
+    /// and turns on with a switch.
     #[test]
     fn every_labs_article_says_whom_setup_asks_and_how() {
         const TAGS: [&str; 6] = ["dictation", "code", "meetings", "files", "ru", "cleanup"];
@@ -276,8 +308,10 @@ mod tests {
             let text = std::fs::read_to_string(&file).unwrap();
             assert!(text.contains("\nfor:"), "{} has no for:", article.id);
             let words = article.ask.split_whitespace().count();
+            // VibeHex: a lab setup never offers needs no question.
+            let silent = article.uses.is_empty() && article.ask.is_empty();
             assert!(
-                (1..=12).contains(&words) && article.ask.ends_with('?'),
+                silent || (1..=12).contains(&words) && article.ask.ends_with('?'),
                 "{}: ask {:?}",
                 article.id,
                 article.ask
@@ -345,9 +379,12 @@ mod tests {
     fn every_labs_article_says_whose_the_lab_is() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guide/labs");
         for feature in crate::labs::Feature::ALL {
-            let text = std::fs::read_to_string(root.join(format!("{}.md", feature.name())))
-                .unwrap()
-                .replace("\r\n", "\n");
+            // VibeHex: `labs`' own test says which labs need an article.
+            let Ok(text) = std::fs::read_to_string(root.join(format!("{}.md", feature.name())))
+            else {
+                continue;
+            };
+            let text = text.replace("\r\n", "\n");
             let front = text
                 .strip_prefix("---\n")
                 .and_then(|rest| rest.split_once("\n---\n"))

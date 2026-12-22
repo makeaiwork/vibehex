@@ -749,7 +749,7 @@ pub(in super::super) fn chips_with(
                         .max_lines(1),
                 )
                 .child(text(at).key("at").font(small).color(p.faint()).max_lines(1))
-                .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| open(ui, cited.n, None, tx)),
+                .on_press(move |ui: &mut Ui, tx: &mut Tx| open(ui, cited.n, None, tx)),
         );
     }
     Some(line)

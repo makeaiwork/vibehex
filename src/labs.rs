@@ -10,6 +10,9 @@
 //! every build; `Dev` exists only in dev builds (`dev_build::is_dev_build`:
 //! debug, local, test, and dev-channel builds). A stable build never lists,
 //! accepts, or runs a Dev feature, and keeps its saved setting untouched.
+//! VibeHex treats the labs it hides the same way (`Feature::vibehex_hides`),
+//! and has its own base labs on and out of the Labs pane
+//! (`Feature::vibehex_base`).
 //!
 //! Gate a feature where its work starts (the worker, thread, or capture
 //! that does it), not only where its UI shows.
@@ -29,8 +32,6 @@ mod feature;
 mod gates;
 mod group;
 mod vibehex;
-#[cfg(test)]
-mod web;
 
 pub use self::cli::{LabsCommand, run, run_retired_experiments};
 pub use self::feature::Feature;
@@ -123,7 +124,7 @@ impl Feature {
         settings: &AppSettings,
         policy: crate::policy::Policy,
     ) -> bool {
-        self.on(settings) && self.shipped() && self.on_this_os() && policy.labs_lock(self).is_none()
+        self.on(settings) && self.runs() && self.on_this_os() && policy.labs_lock(self).is_none()
     }
 }
 
@@ -175,6 +176,10 @@ static UNLOAD_IDLE_MINUTES: AtomicU64 = AtomicU64::new(15);
 /// `Feature::KeepMicrophoneOpen` in [`BANK`]: 0 turns it off.
 static MICROPHONE_LINGER_SECONDS: AtomicU64 = AtomicU64::new(0);
 
+/// How many dictations keep their audio under Labs › Keep recordings,
+/// paired with `Feature::KeepRecordings` in [`BANK`]: 0 has no count limit.
+static DICTATION_AUDIO_MAX_COUNT: AtomicU64 = AtomicU64::new(0);
+
 /// Labs › HUD height's gap in points above the Dock, paired with
 /// `Feature::HudHeight` in [`BANK`].
 static HUD_BOTTOM_GAP: AtomicU64 = AtomicU64::new(HUD_BOTTOM_GAP_DEFAULT as u64);
@@ -185,6 +190,9 @@ static CAPS_LOCK_SLOW_BLINK: AtomicBool = AtomicBool::new(false);
 
 /// None while YOLO mode is off; an empty app list sends everywhere.
 static YOLO_MODE_APPS: RwLock<Option<Vec<String>>> = RwLock::new(None);
+
+/// None while Labs › Only my languages is off; otherwise the saved list.
+static AUTO_LANGUAGES: RwLock<Option<Vec<String>>> = RwLock::new(None);
 
 /// The words that start a voice prompt. An invalid saved phrase reads as the
 /// default.
@@ -201,6 +209,10 @@ static STOP_PHRASE_TEXT: LazyLock<RwLock<String>> =
 static SIGNATURE_TEXT: LazyLock<RwLock<String>> =
     LazyLock::new(|| RwLock::new(crate::dictation::signature::DEFAULT_TEXT.to_owned()));
 
+/// Whether the signature ends the dictation's line ("see you soon x") instead
+/// of taking a line of its own.
+static SIGNATURE_SAME_LINE: AtomicBool = AtomicBool::new(false);
+
 /// The words Labs › Clipboard phrase replaces with the clipboard. An invalid
 /// saved phrase reads as the default.
 static CLIPBOARD_PHRASE_TEXT: LazyLock<RwLock<String>> =
@@ -216,6 +228,14 @@ static DICTATION_STYLE_CHOICE: LazyLock<RwLock<DictationStyle>> =
 static MEETING_AUDIO_SOURCE_CHOICE: LazyLock<RwLock<crate::meeting::audio_source::SourceChoice>> =
     LazyLock::new(|| RwLock::new(crate::meeting::audio_source::SourceChoice::All));
 
+/// The microphone Labs › Backup microphone records from, or System default
+/// while `None`.
+static BACKUP_MICROPHONE_DEVICE: RwLock<Option<String>> = RwLock::new(None);
+
+/// Normalized watched names or topics for Labs › Meeting radar.
+static MEETING_RADAR_TERMS: LazyLock<RwLock<Vec<String>>> =
+    LazyLock::new(|| RwLock::new(Vec::new()));
+
 pub(super) fn ensure_loaded() {
     if LOADED.load(Ordering::Acquire) {
         return;
@@ -229,7 +249,13 @@ fn load_from_disk() {
     if LOADED.load(Ordering::Acquire) {
         return;
     }
-    let saved = AppSettings::saved_labs();
+    // A test starts from the defaults: this machine's saved switches must
+    // not decide what a test draws or measures.
+    let saved = if cfg!(test) {
+        LabsSettings::default()
+    } else {
+        AppSettings::saved_labs()
+    };
     store_all(&saved);
     LOADED.store(true, Ordering::Release);
 }
@@ -320,10 +346,17 @@ fn store_meeting_audio_source_choice(choice: crate::meeting::audio_source::Sourc
         .unwrap_or_else(|error| error.into_inner()) = choice;
 }
 
+/// Records normalized watch terms for Labs › Meeting radar.
+fn store_meeting_radar_terms(terms: &[String]) {
+    *MEETING_RADAR_TERMS
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = crate::meeting::radar::normalize_terms(terms);
+}
+
 fn store_all(settings: &LabsSettings) {
     let policy = crate::policy::Policy::current();
     let reaches = |feature: Feature| {
-        feature.shipped() && feature.on_this_os() && policy.labs_lock(feature).is_none()
+        feature.runs() && feature.on_this_os() && policy.labs_lock(feature).is_none()
     };
     let bank = encode_where(settings, reaches);
     // Publish payloads before bank bits so any reader observing a bit enabled
@@ -331,6 +364,10 @@ fn store_all(settings: &LabsSettings) {
     UNLOAD_IDLE_MINUTES.store(unload_idle_minutes(settings), Ordering::Release);
     MICROPHONE_LINGER_SECONDS.store(linger_seconds(settings), Ordering::Release);
     HUD_BOTTOM_GAP.store(hud_gap_points(settings), Ordering::Release);
+    DICTATION_AUDIO_MAX_COUNT.store(
+        settings.dictation_audio_max_count.map_or(0, u64::from),
+        Ordering::Release,
+    );
     CAPS_LOCK_SLOW_BLINK.store(
         settings.caps_lock_light == CapsLockLight::SlowBlink && reaches(Feature::CapsLockDictation),
         Ordering::Release,
@@ -339,14 +376,24 @@ fn store_all(settings: &LabsSettings) {
         .write()
         .unwrap_or_else(|error| error.into_inner()) =
         (settings.yolo_mode && reaches(Feature::YoloMode)).then(|| settings.yolo_mode_apps.clone());
+    *AUTO_LANGUAGES
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = (settings.only_my_languages
+        && reaches(Feature::OnlyMyLanguages))
+    .then(|| settings.auto_languages.clone());
     store_voice_prompt_phrase(&settings.voice_prompt_phrase);
     store_stop_phrase_text(&settings.stop_phrase_text);
     store_signature_text(&settings.signature_text);
+    SIGNATURE_SAME_LINE.store(settings.signature_same_line, Ordering::Release);
     store_clipboard_phrase_text(&settings.clipboard_phrase_text);
     store_dictation_style_choice(settings.dictation_style_choice);
     store_meeting_audio_source_choice(settings.meeting_audio_source_choice.clone());
     // VibeHex: its labs' own switches, beside the bank.
     vibehex::store(settings);
+    store_meeting_radar_terms(&settings.meeting_radar_terms);
+    *BACKUP_MICROPHONE_DEVICE
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = settings.backup_microphone_device.clone();
     for (slot, word) in BANK.iter().zip(bank.0) {
         slot.store(word, Ordering::Release);
     }
@@ -367,6 +414,15 @@ pub fn window_dark(labs: &LabsSettings, system_dark: bool) -> bool {
     }
 }
 
+/// Whether `labs` turn on Labs › Refined navigation: an underline rail in
+/// Labs, drill-in Settings, and anchored split dividers. Read by the views it
+/// restyles, so a stable build ignores a saved switch (and keeps it in
+/// settings.json).
+#[allow(dead_code)] // Used in PR 4 behind RefinedNavigation
+pub(crate) fn refined_navigation(labs: &LabsSettings) -> bool {
+    Feature::RefinedNavigation.shipped() && labs.refined_navigation
+}
+
 /// Records the switches the loaded or saved settings hold.
 pub(crate) fn apply(settings: &LabsSettings) {
     {
@@ -377,16 +433,24 @@ pub(crate) fn apply(settings: &LabsSettings) {
     // Labs › Pause from menu bar: turning it off resumes at once, without
     // waiting for the menu to refresh; the menu row hides itself there.
     crate::shortcut_pause::reconcile(pause_menu());
-    // Labs › Clean up what I say and its v2: turning one off frees its
-    // loaded model.
-    crate::dictation::cleanup::reconcile(cleanup_tagger(), cleanup_tagger_v2());
+    // Labs › Meeting radar: turning it off immediately restores call audio.
+    crate::meeting::radar::reconcile_lab(meeting_radar());
+    #[cfg(target_os = "macos")]
+    {
+        crate::dictation::audio::notify_policy_changed();
+        crate::audio::airpods_stereo::reconcile();
+    }
+    #[cfg(target_os = "linux")]
+    if !airpods_direct_capture() {
+        crate::linux::airpods::shutdown();
+    }
 }
 
 #[cfg(test)]
 fn encode(settings: &LabsSettings) -> SwitchBank {
     let policy = crate::policy::Policy::current();
     encode_where(settings, |feature| {
-        feature.shipped() && feature.on_this_os() && policy.labs_lock(feature).is_none()
+        feature.runs() && feature.on_this_os() && policy.labs_lock(feature).is_none()
     })
 }
 
@@ -405,7 +469,7 @@ fn encode_where(settings: &LabsSettings, reaches: impl Fn(Feature) -> bool) -> S
 /// The names of the features on, for `hex status`.
 pub fn active_names(settings: &AppSettings) -> Vec<String> {
     Feature::available()
-        .filter(|feature| feature.on(settings))
+        .filter(|feature| feature.card_owner() == *feature && feature.on(settings))
         .map(|feature| feature.name().into())
         .collect()
 }
@@ -414,16 +478,17 @@ pub fn active_names(settings: &AppSettings) -> Vec<String> {
 pub fn log_launch() {
     tracing::info!(
         live_text = live_text(),
-        failure_notices = failure_notices(),
         live_typing = live_typing(),
-        live_chapters = live_chapters(),
+        live_chapters = crate::app_settings::meeting_live_chapters(),
+        speaker_names = crate::app_settings::meeting_speaker_names(),
         typed_text = typed_text(),
-        screen_vocabulary = screen_vocabulary(),
-        learn_from_corrections = learn_from_corrections(),
+        clean_up_what_i_say = crate::app_settings::clean_up_what_i_say(),
+        screen_vocabulary = crate::app_settings::screen_vocabulary(),
+        learn_from_corrections = crate::app_settings::learn_from_corrections(),
         cursor_context = cursor_context(),
+        screen_recording = screen_recording(),
         copy_dictation_audio = copy_dictation_audio(),
         hold_through_keys = hold_through_keys(),
-        confirm_long_cancels = confirm_long_cancels(),
         "labs"
     );
 }
@@ -450,6 +515,28 @@ mod tests {
         let error = resolve("yearly-stats", |_| true).unwrap_err().to_string();
         assert!(error.contains("history-stats"), "{error}");
         assert_eq!(Feature::from_name("yearly-stats"), None);
+        for name in [
+            "clean-up-what-i-say",
+            "clean-up-what-i-say-v2",
+            "screen-vocabulary",
+            "learn-from-corrections",
+            "speaker-names",
+            "live-chapters",
+            "transcript-edits",
+            "meeting-import",
+            "failure-notices",
+            "confirm-long-cancels",
+            "meeting-indicator-display",
+            "calendar-select-all",
+            "paste-last-picker",
+            "new-settings-window",
+            "sidebar-search",
+            "settings-rows",
+        ] {
+            let error = resolve(name, |_| true).unwrap_err().to_string();
+            assert!(error.contains("graduated"), "{name}: {error}");
+            assert_eq!(Feature::from_name(name), None);
+        }
     }
 
     #[test]
@@ -544,17 +631,37 @@ mod tests {
 
     #[test]
     fn the_developer_tools_are_dev_only() {
-        for feature in [Feature::VoiceFilter, Feature::PasteLastPicker] {
+        for feature in [
+            Feature::VoiceFilter,
+            Feature::VoiceRemote,
+            Feature::Translate,
+        ] {
             assert_eq!(feature.audience(), Audience::Dev, "{}", feature.name());
             assert!(resolve(feature.name(), |f| f.audience().reaches(false)).is_err());
         }
         let labs = LabsSettings {
-            paste_last_picker: true,
+            voice_remote: true,
+            translate: true,
             ..LabsSettings::default()
         };
-        assert!(
-            !encode_where(&labs, |f| f.audience().reaches(false)).is_on(Feature::PasteLastPicker)
-        );
+        let stable = encode_where(&labs, |f| f.audience().reaches(false));
+        assert!(!stable.is_on(Feature::VoiceRemote));
+        assert!(!stable.is_on(Feature::Translate));
+    }
+
+    #[test]
+    fn translate_is_a_dev_macos_lab_off_by_default() {
+        let feature = Feature::Translate;
+        assert_eq!(feature.name(), "translate");
+        assert_eq!(feature.settings_key(), "labs.translate");
+        assert_eq!(feature.group(), Group::Output);
+        assert_eq!(feature.audience(), Audience::Dev);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261214);
+        assert_eq!(feature.title(), "Translate");
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(Feature::from_name("translate"), Some(feature));
+        assert_eq!(Feature::for_settings_key("labs.translate"), Some(feature));
     }
 
     /// Stands in for a Dev feature in a stable build.
@@ -608,32 +715,88 @@ mod tests {
     }
 
     #[test]
-    fn the_cleanup_tagger_is_a_macos_output_lab_off_by_default() {
-        let feature = Feature::CleanupTagger;
-        assert_eq!(feature.name(), "clean-up-what-i-say");
-        assert_eq!(feature.settings_key(), "labs.cleanup_tagger");
+    fn tech_words_is_an_output_lab_for_everyone_off_by_default() {
+        let feature = Feature::TechWords;
+        assert_eq!(feature.name(), "tech-words");
+        assert_eq!(feature.settings_key(), "labs.tech_words");
         assert_eq!(feature.group(), Group::Output);
         assert_eq!(feature.audience(), Audience::Everyone);
-        assert_eq!(feature.oses(), &[Os::Macos]);
-        assert_eq!(feature.added(), 20261126);
+        assert_eq!(feature.added(), 20261210);
         assert!(!feature.on(&AppSettings::default()));
-        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
-        assert_eq!(Feature::from_name("clean-up-what-i-say"), Some(feature));
+        assert_eq!(feature.title(), "Tech terms");
+        assert_eq!(Feature::from_name("tech-words"), Some(feature));
+        assert_eq!(Feature::for_settings_key("labs.tech_words"), Some(feature));
     }
 
     #[test]
-    fn the_cleanup_tagger_v2_is_a_dev_output_lab_off_by_default() {
-        let feature = Feature::CleanupTaggerV2;
-        assert_eq!(feature.name(), "clean-up-what-i-say-v2");
-        assert_eq!(feature.settings_key(), "labs.cleanup_tagger_v2");
+    fn clean_up_italian_is_an_output_lab_for_everyone_off_by_default() {
+        let feature = Feature::ItalianCleanup;
+        assert_eq!(feature.name(), "italian-cleanup");
+        assert_eq!(feature.settings_key(), "labs.italian_cleanup");
         assert_eq!(feature.group(), Group::Output);
-        assert_eq!(feature.audience(), Audience::Dev);
+        assert_eq!(feature.audience(), Audience::Everyone);
         assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
-        assert_eq!(feature.added(), 20261127);
+        assert_eq!(feature.added(), 20261210);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.title(), "Clean up Italian");
+        assert_eq!(Feature::from_name("italian-cleanup"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.italian_cleanup"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn meeting_retranscribe_is_a_meetings_lab_for_everyone_off_by_default() {
+        let feature = Feature::MeetingRetranscribe;
+        assert_eq!(feature.name(), "meeting-retranscribe");
+        assert_eq!(feature.settings_key(), "labs.meeting_retranscribe");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.title(), "Transcribe meetings again");
+        assert_eq!(
+            Feature::for_settings_key("labs.meeting_retranscribe"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn speaker_diarization_is_a_meetings_lab_for_everyone_on_every_os_off_by_default() {
+        let feature = Feature::SpeakerDiarization;
+        assert_eq!(feature.name(), "speaker-diarization");
+        assert_eq!(feature.settings_key(), "labs.speaker_diarization");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert_eq!(feature.added(), 20261210);
         assert!(!feature.on(&AppSettings::default()));
         assert!(feature.on_this_os());
-        assert!(resolve(feature.name(), |f| f.audience().reaches(false)).is_err());
-        assert_eq!(Feature::from_name("clean-up-what-i-say-v2"), Some(feature));
+        assert_eq!(feature.title(), "Speaker diarization");
+        assert_eq!(Feature::from_name("speaker-diarization"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.speaker_diarization"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn keep_cancelled_words_is_a_macos_history_lab_for_everyone_off_by_default() {
+        let feature = Feature::KeepCancelledWords;
+        assert_eq!(feature.name(), "keep-cancelled-words");
+        assert_eq!(feature.settings_key(), "labs.keep_cancelled_words");
+        assert_eq!(feature.group(), Group::History);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261209);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.title(), "Keep cancelled words");
+        assert_eq!(Feature::from_name("keep-cancelled-words"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.keep_cancelled_words"),
+            Some(feature)
+        );
     }
 
     #[test]
@@ -647,21 +810,6 @@ mod tests {
         assert!(!feature.on(&AppSettings::default()));
         assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
         assert_eq!(Feature::from_name("middle-mouse-dictation"), Some(feature));
-    }
-
-    #[test]
-    fn the_speaker_names_lab_is_a_macos_meetings_lab_off_by_default() {
-        let feature = Feature::MeetingSpeakerNames;
-        assert_eq!(feature.name(), "speaker-names");
-        assert_eq!(feature.settings_key(), "labs.meeting_speaker_names");
-        assert_eq!(feature.title(), "Speaker names");
-        assert_eq!(feature.group(), Group::Meetings);
-        assert_eq!(feature.audience(), Audience::Everyone);
-        assert_eq!(feature.oses(), &[Os::Macos]);
-        assert_eq!(feature.added(), 20261127);
-        assert!(!feature.on(&AppSettings::default()));
-        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
-        assert_eq!(Feature::from_name("speaker-names"), Some(feature));
     }
 
     #[test]
@@ -698,6 +846,54 @@ mod tests {
     }
 
     #[test]
+    fn the_liquid_glass_hud_lab_is_a_macos_dictation_lab_off_by_default() {
+        let feature = Feature::LiquidGlassHud;
+        assert_eq!(feature.name(), "liquid-glass-hud");
+        assert_eq!(feature.settings_key(), "labs.liquid_glass_hud");
+        assert_eq!(feature.title(), "Liquid Glass HUD");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261130);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
+        assert_eq!(Feature::from_name("liquid-glass-hud"), Some(feature));
+    }
+
+    #[test]
+    fn the_meeting_radar_lab_is_a_dev_macos_meetings_lab_off_by_default() {
+        let feature = Feature::MeetingRadar;
+        assert_eq!(feature.name(), "meeting-radar");
+        assert_eq!(feature.settings_key(), "labs.meeting_radar");
+        assert_eq!(feature.extra_settings_keys(), &["labs.meeting_radar_terms"]);
+        assert_eq!(feature.title(), "Meeting radar");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Dev);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261201);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
+        assert!(resolve(feature.name(), |f| f.audience().reaches(false)).is_err());
+        assert_eq!(Feature::from_name("meeting-radar"), Some(feature));
+    }
+
+    #[test]
+    fn the_voice_remote_lab_is_a_dev_macos_dictation_lab_off_by_default() {
+        let feature = Feature::VoiceRemote;
+        assert_eq!(feature.name(), "voice-remote");
+        assert_eq!(feature.settings_key(), "labs.voice_remote");
+        assert_eq!(feature.title(), "Voice remote");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Dev);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261201);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
+        assert!(resolve(feature.name(), |f| f.audience().reaches(false)).is_err());
+        assert_eq!(Feature::from_name("voice-remote"), Some(feature));
+    }
+
+    #[test]
     fn the_meeting_microphone_mute_lab_is_a_macos_meetings_lab_off_by_default() {
         let feature = Feature::MeetingMicrophoneMute;
         assert_eq!(feature.name(), "meeting-microphone-mute");
@@ -708,25 +904,6 @@ mod tests {
         assert!(!feature.on(&AppSettings::default()));
         assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
         assert_eq!(Feature::from_name("meeting-microphone-mute"), Some(feature));
-    }
-
-    #[test]
-    fn the_meeting_indicator_display_lab_is_a_desktop_meetings_lab_off_by_default() {
-        let feature = Feature::MeetingIndicatorDisplay;
-        assert_eq!(feature.name(), "meeting-indicator-display");
-        assert_eq!(feature.group(), Group::Meetings);
-        assert_eq!(feature.audience(), Audience::Everyone);
-        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows]);
-        assert_eq!(feature.added(), 20261124);
-        assert!(!feature.on(&AppSettings::default()));
-        assert_eq!(
-            feature.on_this_os(),
-            cfg!(any(target_os = "macos", target_os = "windows"))
-        );
-        assert_eq!(
-            Feature::from_name("meeting-indicator-display"),
-            Some(feature)
-        );
     }
 
     #[test]
@@ -763,6 +940,238 @@ mod tests {
     }
 
     #[test]
+    fn the_dictation_mic_lab_is_a_macos_dictation_lab_off_by_default() {
+        let feature = Feature::DictationMic;
+        assert_eq!(feature.name(), "dictation-mic");
+        assert_eq!(feature.settings_key(), "labs.dictation_mic");
+        assert_eq!(feature.title(), "Pick the microphone from the CLI");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261210);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(Feature::from_name("dictation-mic"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.dictation_mic"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_backup_microphone_lab_is_a_macos_dictation_lab_off_by_default() {
+        let feature = Feature::BackupMicrophone;
+        assert_eq!(feature.name(), "backup-microphone");
+        assert_eq!(feature.settings_key(), "labs.backup_microphone");
+        assert_eq!(feature.title(), "Backup microphone");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(AppSettings::default().labs.backup_microphone_device, None);
+        assert_eq!(
+            Feature::for_settings_key("labs.backup_microphone_device"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_keep_bluetooth_mic_warm_lab_is_a_macos_dictation_lab_off_by_default() {
+        let feature = Feature::KeepBluetoothMicWarm;
+        assert_eq!(feature.name(), "keep-bluetooth-mic-warm");
+        assert_eq!(feature.settings_key(), "labs.keep_bluetooth_mic_warm");
+        assert_eq!(feature.title(), "Keep Bluetooth microphone warm");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261203);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
+        assert_eq!(Feature::from_name("keep-bluetooth-mic-warm"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.keep_bluetooth_mic_warm"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_airpods_stereo_lab_is_a_macos_dictation_lab_off_by_default() {
+        let feature = Feature::AirpodsStereo;
+        assert_eq!(feature.name(), "airpods-stereo");
+        assert_eq!(feature.settings_key(), "labs.airpods_stereo");
+        assert_eq!(feature.title(), "Keep AirPods in stereo");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261204);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
+        assert_eq!(Feature::from_name("airpods-stereo"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.airpods_stereo"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_paste_dictation_audio_lab_is_a_macos_output_lab_off_by_default() {
+        let feature = Feature::PasteDictationAudio;
+        assert_eq!(feature.name(), "paste-dictation-audio");
+        assert_eq!(feature.settings_key(), "labs.paste_dictation_audio");
+        assert_eq!(feature.title(), "Paste dictation audio");
+        assert_eq!(feature.group(), Group::Output);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261212);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
+        assert_eq!(Feature::from_name("paste-dictation-audio"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.paste_dictation_audio"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_horizon_typing_lab_is_a_macos_output_lab_off_by_default() {
+        let feature = Feature::HorizonTyping;
+        assert_eq!(feature.name(), "horizon-typing");
+        assert_eq!(feature.settings_key(), "labs.horizon_typing");
+        assert_eq!(feature.title(), "Type into Omnissa Horizon");
+        assert_eq!(feature.group(), Group::Output);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261208);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
+        assert_eq!(Feature::from_name("horizon-typing"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.horizon_typing"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_vocabulary_spellings_lab_is_a_dictation_lab_on_every_os_off_by_default() {
+        let feature = Feature::VocabularySpellings;
+        assert_eq!(feature.name(), "vocabulary-spellings");
+        assert_eq!(feature.settings_key(), "labs.vocabulary_spellings");
+        assert_eq!(feature.title(), "Misheard as for every model");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on_this_os());
+        assert_eq!(
+            Feature::for_settings_key("labs.vocabulary_spellings"),
+            Some(feature)
+        );
+        // Saved under the key it first shipped as, it still loads on.
+        let saved: crate::app_settings::LabsSettings =
+            serde_json::from_str(r#"{"cohere_spellings": true}"#).unwrap();
+        assert!(saved.vocabulary_spellings);
+    }
+
+    #[test]
+    fn the_sound_alike_vocabulary_lab_is_a_dictation_lab_on_every_os_off_by_default() {
+        let feature = Feature::SoundAlikeVocabulary;
+        assert_eq!(feature.name(), "sound-alike-vocabulary");
+        assert_eq!(feature.settings_key(), "labs.sound_alike_vocabulary");
+        assert_eq!(feature.title(), "Sound-alike vocabulary");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(
+            Feature::for_settings_key("labs.sound_alike_vocabulary"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_only_my_languages_lab_is_a_models_lab_on_every_os_off_by_default() {
+        let feature = Feature::OnlyMyLanguages;
+        assert_eq!(feature.name(), "only-my-languages");
+        assert_eq!(feature.settings_key(), "labs.only_my_languages");
+        assert_eq!(feature.title(), "Only my languages");
+        assert_eq!(feature.group(), Group::Models);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        let settings = AppSettings::default();
+        assert!(!feature.on(&settings));
+        assert!(settings.labs.auto_languages.is_empty());
+        assert_eq!(
+            Feature::for_settings_key("labs.auto_languages"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_meeting_lifecycle_events_lab_is_a_meetings_lab_on_every_os_off_by_default() {
+        let feature = Feature::MeetingLifecycleEvents;
+        assert_eq!(feature.name(), "meeting-lifecycle-events");
+        assert_eq!(feature.settings_key(), "labs.meeting_lifecycle_events");
+        assert_eq!(feature.title(), "Meeting events for other apps");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(
+            Feature::from_name("meeting-lifecycle-events"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_meet_app_speaker_names_lab_is_a_windows_meetings_lab_off_by_default() {
+        let feature = Feature::MeetAppSpeakerNames;
+        assert_eq!(feature.name(), "meet-app-speaker-names");
+        assert_eq!(feature.settings_key(), "labs.meet_app_speaker_names");
+        assert_eq!(feature.title(), "Google Meet speaker names");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Windows]);
+        assert_eq!(feature.added(), 20261203);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "windows"));
+        assert_eq!(Feature::from_name("meet-app-speaker-names"), Some(feature));
+    }
+
+    #[test]
+    fn the_classic_indicator_lab_ships_on_every_os_and_is_off_by_default() {
+        let feature = Feature::ClassicIndicator;
+        assert_eq!(feature.settings_key(), "labs.classic_indicator");
+        assert_eq!(feature.name(), "classic-indicator");
+        assert_eq!(feature.title(), "Classic indicator");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert_eq!(feature.added(), 20261202);
+        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on_this_os());
+        assert_eq!(Feature::from_name("classic-indicator"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.classic_indicator"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_meeting_shortcut_lab_ships_on_every_os_and_owns_meetings_hotkey() {
+        let feature = Feature::MeetingShortcut;
+        assert_eq!(feature.settings_key(), "labs.meeting_shortcut");
+        assert_eq!(feature.name(), "meeting-shortcut");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert_eq!(feature.added(), 20261202);
+        assert_eq!(feature.extra_settings_keys(), ["meetings.hotkey"]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on_this_os());
+        assert_eq!(Feature::from_name("meeting-shortcut"), Some(feature));
+        assert_eq!(Feature::for_settings_key("meetings.hotkey"), Some(feature));
+    }
+
+    #[test]
     fn every_labs_feature_encodes_independently_in_the_switch_bank() {
         let default_bank = encode_where(&LabsSettings::default(), |_| true);
         for feature in Feature::ALL {
@@ -775,8 +1184,8 @@ mod tests {
 
         for feature in Feature::ALL {
             let mut settings = AppSettings::default();
-            // VibeHex: Russian vibe coding's preset turns other labs on; its
-            // own switch is the one under test.
+            // VibeHex: Russian vibe coding writes its preset too; its own
+            // switch is the one under test.
             if feature == Feature::RussianVibeCoding {
                 feature.set_field(&mut settings, true);
             } else {
@@ -815,6 +1224,7 @@ mod tests {
             opencode_in_wsl: true,
             typed_text: true,
             live_text: true,
+            screen_recording: true,
             ..LabsSettings::default()
         };
         let bank = encode(&labs);
@@ -828,15 +1238,7 @@ mod tests {
             cfg!(target_os = "windows")
         );
         assert_eq!(bank.is_on(Feature::TypedText), cfg!(target_os = "linux"));
-    }
-
-    #[test]
-    fn live_chapters_ships_on_every_os() {
-        assert_eq!(
-            Feature::LiveChapters.oses(),
-            &[Os::Macos, Os::Windows, Os::Linux]
-        );
-        assert!(Feature::LiveChapters.on_this_os());
+        assert_eq!(bank.is_on(Feature::ScreenRecording), cfg!(hex_capture));
     }
 
     #[test]
@@ -925,25 +1327,39 @@ mod tests {
 
     /// Assistant answers from docs/guide, so a Labs feature ships with its
     /// article there, named by its `hex labs` name and carrying its key.
+    /// VibeHex: only labs a Mac lists need one. The base's articles live in
+    /// `docs/guide/topics`; those of labs it hides may stay
+    /// (`assistant::guide::article_applies` leaves them out).
     #[test]
-    fn every_lab_has_a_guide_article_with_its_key() {
+    fn every_listed_lab_has_a_guide_article_with_its_key() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guide/labs");
         let field = |text: &str, name: &str| {
             text.lines()
                 .find_map(|line| line.strip_prefix(name))
                 .map(|value| value.trim().to_owned())
         };
+        let needs_article = |feature: Feature| {
+            feature.audience() == Audience::Everyone
+                && feature.oses().contains(&Os::Macos)
+                && !feature.vibehex_hides()
+                && !feature.vibehex_base()
+        };
         let mut problems = Vec::new();
         for feature in Feature::ALL {
             let path = dir.join(format!("{}.md", feature.name()));
             let Ok(text) = std::fs::read_to_string(&path) else {
-                problems.push(format!(
-                    "{} has no article at {}",
-                    feature.name(),
-                    path.display()
-                ));
+                if needs_article(feature) {
+                    problems.push(format!(
+                        "{} has no article at {}",
+                        feature.name(),
+                        path.display()
+                    ));
+                }
                 continue;
             };
+            if feature.vibehex_base() {
+                problems.push(format!("{}: the base is no lab", path.display()));
+            }
             if field(&text, "feature:").as_deref() != Some(feature.name()) {
                 problems.push(format!(
                     "{}: `feature:` isn't {}",
@@ -973,5 +1389,247 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    #[test]
+    fn unified_capture_requires_screenshots_and_screenshots_declares_companion_keys() {
+        let unified = Feature::UnifiedCapture;
+        assert_eq!(unified.name(), "unified-capture");
+        assert_eq!(unified.settings_key(), "labs.unified_capture");
+        assert_eq!(unified.group(), Group::Annotate);
+        assert_eq!(unified.audience(), Audience::Everyone);
+        assert_eq!(unified.oses(), &[Os::Macos]);
+        assert!(!unified.on(&AppSettings::default()));
+
+        let base = LabsSettings::default();
+        // Turning on unified_capture without screenshots leaves the runtime gate false.
+        apply(&LabsSettings {
+            unified_capture: true,
+            screenshots: false,
+            ..base.clone()
+        });
+        assert!(!unified_capture());
+
+        // With both enabled on macOS, unified_capture() matches screenshots().
+        apply(&LabsSettings {
+            unified_capture: true,
+            screenshots: true,
+            ..base.clone()
+        });
+        assert_eq!(unified_capture(), screenshots());
+
+        // A dev build carries it with Screenshots alone.
+        #[cfg(target_os = "macos")]
+        {
+            apply(&LabsSettings {
+                unified_capture: false,
+                screenshots: true,
+                ..base.clone()
+            });
+            assert!(screenshots());
+            assert!(unified_capture());
+            let _stable = crate::dev_build::pretend_stable();
+            assert!(!unified_capture());
+        }
+        apply(&base);
+
+        for key in [
+            "screenshots.hotkey",
+            "screenshots.area_hotkey",
+            "screenshots.window_hotkey",
+            "screenshots.screen_hotkey",
+            "screenshots.history_hotkey",
+            "screenshots.text_hotkey",
+            "screenshots.folder",
+            "screenshots.format",
+            "screenshots.jpeg_quality",
+            "screenshots.freeze_screen",
+            "screenshots.timer_seconds",
+            "screenshots.window_wallpaper",
+            "screenshots.window_padding",
+            "screenshots.window_shadow",
+            "screenshots.copy_only",
+            "screenshots.image_1x",
+            "screenshots.history_enabled",
+            "screenshots.history_days",
+            "screenshots.cursor_info",
+            "screenshots.hide_desktop_icons",
+            "screenshots.toolbar_position",
+            "screenshots.stack_corner",
+            "screenshots.stack_order",
+            "screenshots.save_file",
+            "screenshots.copy_file",
+            "screenshots.quick_access",
+            "screenshots.auto_close",
+            "screenshots.confirm_delete",
+            "screenshots.dismiss_hint_shown",
+            "screenshots.destination",
+        ] {
+            assert_eq!(Feature::for_settings_key(key), Some(Feature::Screenshots));
+        }
+        for key in [
+            "screenshots.record_hotkey",
+            "screenshots.scale_to_1x",
+            "screenshots.max_resolution",
+            "screenshots.frame_rate",
+            "screenshots.quality",
+            "screenshots.record_codec",
+            "screenshots.export_size",
+            "screenshots.export_folder",
+            "screenshots.record_kind",
+            "screenshots.record_microphone",
+            "screenshots.record_system_audio",
+            "screenshots.record_save_file",
+            "screenshots.record_quick_access",
+            "screenshots.record_copy_file",
+            "screenshots.record_open_editor",
+        ] {
+            assert_eq!(
+                Feature::for_settings_key(key),
+                Some(Feature::ScreenRecording)
+            );
+        }
+    }
+
+    #[test]
+    fn screen_recording_is_independent_of_screenshots_and_annotate() {
+        let feature = Feature::ScreenRecording;
+        assert_eq!(feature.name(), "screen-recording");
+        assert_eq!(feature.settings_key(), "labs.screen_recording");
+        assert_eq!(feature.group(), Group::Annotate);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(hex_capture));
+        assert_eq!(feature.added(), 20261215);
+        assert_eq!(
+            feature.extra_settings_keys().len(),
+            15,
+            "recording keys belong to the independent Recording Lab"
+        );
+
+        let base = LabsSettings::default();
+        apply(&LabsSettings {
+            screen_recording: true,
+            screenshots: false,
+            ..base.clone()
+        });
+        assert_eq!(screen_recording(), cfg!(hex_capture));
+        assert!(!screenshots());
+        apply(&base);
+        assert!(!screen_recording());
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn status_hides_companion_screenshot_labs_in_dev_and_lists_them_in_stable() {
+        let mut settings = AppSettings::default();
+        settings.labs.screenshots = true;
+        settings.labs.unified_capture = true;
+        settings.labs.screenshot_auto_close = true;
+        let dev = active_names(&settings);
+        assert!(dev.contains(&"screenshots".to_owned()));
+        assert!(!dev.contains(&"unified-capture".to_owned()));
+        assert!(!dev.contains(&"screenshot-auto-close".to_owned()));
+        {
+            let _stable = crate::dev_build::pretend_stable();
+            let stable = active_names(&settings);
+            assert!(stable.contains(&"screenshots".to_owned()));
+            assert!(stable.contains(&"unified-capture".to_owned()));
+            assert!(stable.contains(&"screenshot-auto-close".to_owned()));
+        }
+        assert!(
+            settings.labs.unified_capture,
+            "the saved switch is untouched"
+        );
+        assert!(settings.labs.screenshot_auto_close);
+    }
+
+    #[test]
+    fn local_ocr_is_a_dictation_lab_on_every_os_off_by_default() {
+        let feature = Feature::LocalOcr;
+        assert_eq!(feature.name(), "local-ocr");
+        assert_eq!(feature.settings_key(), "labs.local_ocr");
+        assert_eq!(feature.title(), "Read text from screen");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert_eq!(feature.added(), 20261218);
+        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on_this_os());
+        assert_eq!(Feature::from_name("local-ocr"), Some(feature));
+        assert_eq!(Feature::for_settings_key("labs.local_ocr"), Some(feature));
+        assert!(!local_ocr());
+    }
+
+    #[test]
+    fn keyboard_shortcuts_is_opt_in_and_ignored_in_stable_builds() {
+        let feature = Feature::KeyboardShortcuts;
+        let mut settings = AppSettings::default();
+        assert!(!feature.on(&settings));
+        feature.set(&mut settings, true);
+        assert!(feature.saved_on(&settings));
+        let _stable = crate::dev_build::pretend_stable();
+        assert!(!feature.saved_on(&settings));
+        assert!(!encode(&settings.labs).is_on(feature));
+        assert!(resolve("keyboard-shortcuts", Feature::shipped).is_err());
+        assert!(feature.on(&settings));
+    }
+
+    #[test]
+    fn the_labs_lock_holds_keyboard_shortcuts_off_and_keeps_its_switch_saved() {
+        let feature = Feature::KeyboardShortcuts;
+        let policy = crate::policy::Policy::default().with(crate::policy::Lock::Labs);
+        assert_eq!(policy.labs_lock(feature), Some(crate::policy::Lock::Labs));
+        assert_eq!(
+            policy.setting_lock("labs.keyboard_shortcuts"),
+            Some(crate::policy::Lock::Labs)
+        );
+        let mut saved = AppSettings::default();
+        saved.labs.keyboard_shortcuts = true;
+        assert!(!feature.enabled_under(&saved, policy));
+        let mut loaded = saved.clone();
+        policy.enforce(&mut loaded);
+        assert!(!loaded.labs.keyboard_shortcuts);
+        let mut written = loaded.clone();
+        policy.keep_saved(&mut written, &saved);
+        assert!(written.labs.keyboard_shortcuts);
+    }
+
+    #[test]
+    fn refined_navigation_is_opt_in_and_ignored_in_stable_builds() {
+        let feature = Feature::RefinedNavigation;
+        let mut settings = AppSettings::default();
+        assert!(!feature.on(&settings));
+        assert!(!refined_navigation(&settings.labs));
+        feature.set(&mut settings, true);
+        assert!(feature.saved_on(&settings));
+        assert!(refined_navigation(&settings.labs));
+        let _stable = crate::dev_build::pretend_stable();
+        assert!(!feature.saved_on(&settings));
+        assert!(!refined_navigation(&settings.labs));
+        assert!(!encode(&settings.labs).is_on(feature));
+        assert!(resolve("refined-navigation", Feature::shipped).is_err());
+        assert!(feature.on(&settings));
+    }
+
+    #[test]
+    fn the_labs_lock_holds_refined_navigation_off_and_keeps_its_switch_saved() {
+        let feature = Feature::RefinedNavigation;
+        let policy = crate::policy::Policy::default().with(crate::policy::Lock::Labs);
+        assert_eq!(policy.labs_lock(feature), Some(crate::policy::Lock::Labs));
+        assert_eq!(
+            policy.setting_lock("labs.refined_navigation"),
+            Some(crate::policy::Lock::Labs)
+        );
+        let mut saved = AppSettings::default();
+        saved.labs.refined_navigation = true;
+        assert!(!feature.enabled_under(&saved, policy));
+        let mut loaded = saved.clone();
+        policy.enforce(&mut loaded);
+        assert!(!loaded.labs.refined_navigation);
+        let mut written = loaded.clone();
+        policy.keep_saved(&mut written, &saved);
+        assert!(written.labs.refined_navigation);
     }
 }

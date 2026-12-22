@@ -93,10 +93,23 @@ pub fn default_prompt(language: &str) -> &'static str {
         .map_or("", String::as_str)
 }
 
+/// Whether `prompt` is one of the defaults, in any language.
+pub fn is_default_prompt(prompt: &str) -> bool {
+    table()
+        .values()
+        .any(|default| default.trim() == prompt.trim())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app_settings::prompt_defaults::PROMPT_LANGUAGES;
+
+    #[test]
+    fn an_edited_prompt_is_not_a_default_one() {
+        assert!(is_default_prompt(&format!("{}\n", default_prompt("ru"))));
+        assert!(!is_default_prompt("Write the notes in Russian."));
+    }
 
     #[test]
     fn every_prompt_language_has_a_summary_prompt() {

@@ -190,6 +190,7 @@ pub(super) fn notes_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
             segmented(
                 p,
                 "meeting-notes-effort-picker",
+                tr("Reasoning"),
                 &[tr("Low"), tr("Medium"), tr("High")],
                 selected,
                 |ui: &mut Ui, index| {

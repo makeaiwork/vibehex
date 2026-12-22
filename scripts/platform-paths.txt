@@ -28,6 +28,7 @@ packaging/legacy-downloads/
 packaging/hex.service
 packaging/anomaly.hex.desktop
 resources/linux/
+resources/windows/
 docs/linux.md
 docs/nix.md
 docs/windows.md
@@ -55,3 +56,5 @@ sdk/
 
 # VibeHex's logo (rune_ui/brand.rs) lives in the Linux icon folder
 keep packaging/linux/icons/hicolor/128x128/apps/anomaly.hex.png
+# src/desktop/tray_icon.rs embeds it; Rust modules stay, and the script checks what they embed
+keep resources/windows/tray-32.rgba

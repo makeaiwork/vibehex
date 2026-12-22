@@ -198,7 +198,7 @@ fn lines(facts: &Facts) -> Vec<String> {
         },
         notes(facts),
         match &facts.files {
-            FilesCleanup::Off => "Files cleanup: Labs › Files is off".into(),
+            FilesCleanup::Off => "Files cleanup: Files is off".into(),
             FilesCleanup::AsDictation(runs) => {
                 format!("Files cleanup: as dictation ({})", runs.name())
             }

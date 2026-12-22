@@ -79,7 +79,8 @@ pub struct Version {
     pub edited: bool,
     /// The three-steps note was closed.
     pub note_closed: bool,
-    /// Why some of it kept its input text.
+    /// Why some of it kept its input text; an Original's parts the model
+    /// couldn't transcribe, as a whole sentence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
     /// A request stopped before it finished: `text` is what came.

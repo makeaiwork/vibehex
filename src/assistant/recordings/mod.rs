@@ -152,18 +152,26 @@ pub struct Line {
     /// Its bytes in the item's text as its pane shows it: a meeting's
     /// turns one per line, a Files Original's paragraphs.
     pub at: Range<usize>,
+    /// Its words alone, without the speaker `text` may name.
+    said: String,
 }
 
 impl Line {
     /// `text` from `start_ms` to `end_ms`, at `at`, starting at its first
     /// timed word when `words` time it.
-    fn new(text: &str, (start_ms, end_ms): (u64, u64), words: &[u64], at: Range<usize>) -> Self {
+    pub(crate) fn new(
+        text: &str,
+        (start_ms, end_ms): (u64, u64),
+        words: &[u64],
+        at: Range<usize>,
+    ) -> Self {
         let first = crate::meeting::word_starts(text, words).and_then(|words| words.first());
         Self {
             text: text.trim().to_owned(),
             start_ms: first.copied().unwrap_or(start_ms).max(start_ms),
             end_ms: end_ms.max(start_ms),
             at,
+            said: text.trim().to_owned(),
         }
     }
 }
@@ -203,6 +211,33 @@ pub struct Lines {
     pub end_ms: u64,
     /// Their bytes in the item's text (see [`Line::at`]).
     pub at: Range<usize>,
+    /// [`stamp`] of the words that stood there, so a text that changed since
+    /// (Transcribe again, deleted lines) lights the passage by its time
+    /// instead of other words; 0 in an answer from before it was kept.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub stamp: u32,
+}
+
+fn is_zero(stamp: &u32) -> bool {
+    *stamp == 0
+}
+
+/// A short fingerprint of `texts`' letters and digits in order, whatever
+/// their case, spacing, and punctuation (joining lines into turns can change
+/// those); never 0.
+pub fn stamp<'a>(texts: impl IntoIterator<Item = &'a str>) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for letter in texts
+        .into_iter()
+        .flat_map(str::chars)
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+    {
+        for byte in u32::from(letter).to_le_bytes() {
+            hash = (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+        }
+    }
+    hash.max(1)
 }
 
 /// One step of the search, as the pane lists it.
@@ -332,8 +367,10 @@ impl Excerpt {
     /// none when it hasn't them all.
     fn lines_of(&self, mark: u32, first: u32, last: u32) -> Option<Lines> {
         let index = |id: u32| id.checked_sub(1).map(|index| index as usize);
-        let from = self.lines.get(index(first)?)?;
-        let to = self.lines.get(index(last)?)?;
+        let (first_at, last_at) = (index(first)?, index(last)?);
+        let from = self.lines.get(first_at)?;
+        let to = self.lines.get(last_at)?;
+        let cited = self.lines.get(first_at..=last_at).unwrap_or_default();
         Some(Lines {
             mark,
             first,
@@ -341,6 +378,7 @@ impl Excerpt {
             start_ms: from.start_ms,
             end_ms: to.end_ms.max(from.start_ms),
             at: from.at.start..to.at.end.max(from.at.start),
+            stamp: stamp(cited.iter().map(|line| line.said.as_str())),
         })
     }
 }

@@ -37,11 +37,10 @@ pub const MORE: usize = 30;
 /// what the person's own use adds.
 const NEW: usize = 2;
 const SEEN: usize = 3;
-/// The fewest dictations in 30 days, long dictations kept, and the share
-/// into a terminal or a code editor, that the use speaks for a feature.
+/// The fewest dictations in 30 days and long dictations kept that the use
+/// speaks for a feature.
 const OFTEN: usize = 20;
 const LONG: usize = 5;
-const CODE_SHARE: u32 = 30;
 
 /// What a press asks, in English for `tr`: the turn's question.
 pub const QUESTION: &str = "What's new for me?";
@@ -49,7 +48,6 @@ pub const QUESTION: &str = "What's new for me?";
 const NOW_OFTEN: &str =
     "You dictated {} times in the last 30 days. Each message still needs Return from you.";
 const NOW_LONG: &str = "{count} of your dictations in History ran over {words} words.";
-const NOW_CODE: &str = "{}% of your dictations go into a terminal or a code editor.";
 
 const GAINED_ONE: &str = "Since your setup on {} VibeHex gained 1 Labs feature.";
 const GAINED: &str = "Since your setup on {date} VibeHex gained {count} Labs features.";
@@ -130,9 +128,6 @@ fn seen(key: &str, usage: &Usage) -> Option<String> {
                 ("words", &LONG_WORDS.to_string()),
             ],
         )),
-        "labs.screen_vocabulary" if usage.code_share >= CODE_SHARE => {
-            Some(tr_fill(NOW_CODE, &usage.code_share.to_string()))
-        }
         _ => None,
     }
 }
@@ -340,8 +335,7 @@ pub fn opening(fresh: &Fresh, last_ms: u64) -> String {
 #[cfg(test)]
 pub fn words() -> Vec<&'static str> {
     vec![
-        QUESTION, NOW_OFTEN, NOW_LONG, NOW_CODE, GAINED_ONE, GAINED, FITS_ONE, FITS, ROWS, REST,
-        NOTHING,
+        QUESTION, NOW_OFTEN, NOW_LONG, GAINED_ONE, GAINED, FITS_ONE, FITS, ROWS, REST, NOTHING,
     ]
 }
 
@@ -461,7 +455,6 @@ mod tests {
         assert!(often.contains("212"), "{often}");
         let long = seen("labs.more_dictation_shortcuts", &usage).unwrap();
         assert!(long.contains("38") && long.contains("60"), "{long}");
-        assert_eq!(seen("labs.screen_vocabulary", &usage), None);
         assert_eq!(seen("labs.return_to_app", &usage), None);
         let quiet = Usage {
             last_30_days: 3,

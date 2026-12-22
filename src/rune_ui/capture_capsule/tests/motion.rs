@@ -247,7 +247,7 @@ fn play(
         crate::rune_ui::offscreen::runtime(state, view, (PANEL_W, PANEL_H), env(dark), text());
     rt.poll = Some(poll);
     rt.set_system_reduced_motion(variant == Variant::Reduced);
-    rt.scene.set_trace(trace);
+    rt.set_trace(trace);
     rt.frame(0.0);
     let mut next = 0;
     let mut samples = Vec::new();
@@ -291,7 +291,7 @@ fn play(
         });
         frame(&mut rt, index);
     }
-    if let Some(mut trace) = rt.scene.take_trace() {
+    if let Some(mut trace) = rt.take_trace() {
         trace.flush().unwrap();
     }
     let actions = actions.lock().unwrap().clone();
@@ -1024,7 +1024,7 @@ fn picker_scripts() -> Vec<PickerScript> {
             start: picker_aim(Mode::Area, [240.0, 160.0]),
             beats: vec![
                 (0.1, Do::Want(Some(Mode::Area))),
-                // Too small to record: it closes onto the release.
+                // A small drag still records, grown to the 36-point minimum.
                 (0.6, Do::Press([240.0, 160.0])),
                 (0.6, Do::Drag([262.0, 178.0], 0.15)),
                 (1.0, Do::Move([300.0, 180.0], 0.5)),
@@ -1111,7 +1111,7 @@ fn play_picker(
     );
     rt.poll = Some(picker::poll);
     rt.set_system_reduced_motion(variant == Variant::Reduced);
-    rt.scene.set_trace(trace);
+    rt.set_trace(trace);
     rt.frame(0.0);
     let mut pointer = script.start.pointer.unwrap_or([0.0, 0.0]);
     let mut glide: Option<Glide> = None;
@@ -1179,7 +1179,7 @@ fn play_picker(
         });
         frame(&mut rt, index);
     }
-    if let Some(mut trace) = rt.scene.take_trace() {
+    if let Some(mut trace) = rt.take_trace() {
         trace.flush().unwrap();
     }
     let actions = actions.lock().unwrap().clone();
@@ -1256,7 +1256,7 @@ fn the_picker_records_what_it_shows_and_comes_to_rest() {
             (
                 "onscreen-area",
                 vec![Action::Start(CaptureTarget::Area {
-                    rect: [300.0, 180.0, 360.0, 260.0]
+                    rect: [240.0, 160.0, 36.0, 36.0]
                 })]
             ),
             ("onscreen-modes", vec![]),
@@ -1286,8 +1286,8 @@ fn run_for(rt: &mut Runtime<PickerState>, secs: f64) {
 }
 
 /// A second display may sit left of or above the primary, at a negative
-/// origin. The picker's rect is global, so it targets the primary display;
-/// targeting the one under the pointer would add that origin twice.
+/// origin. The picker's rect is read from its display's top-left: on the
+/// Mac, the primary display's, the global origin.
 #[test]
 fn the_picker_covers_the_display_under_the_pointer_wherever_it_sits() {
     assert_eq!(picker::DISPLAY, rune::DisplayTarget::Primary);
@@ -1502,7 +1502,11 @@ fn recording_dim_stills() {
     let display = [0.0, 0.0, DISPLAY[0], DISPLAY[1]];
     let window = picker::tests::windows()[0].frame;
     for (name, kind, target) in [
-        ("recording-dim-area", picker::Kind::Area, [340.0, 200.0, 300.0, 180.0]),
+        (
+            "recording-dim-area",
+            picker::Kind::Area,
+            [340.0, 200.0, 300.0, 180.0],
+        ),
         ("recording-dim-window", picker::Kind::Window, window),
     ] {
         for dark in [false, true] {
@@ -1530,16 +1534,76 @@ fn recording_dim_stills() {}
 fn ring_length(rt: &Runtime<CapsuleState>) -> f32 {
     rt.instances
         .iter()
-        .filter(|q| {
-            q.params[1] == rune::render::KIND_SEGMENT && (q.params[0] - 1.5).abs() < 0.01
-        })
+        .filter(|q| q.params[1] == rune::render::KIND_SEGMENT && (q.params[0] - 1.5).abs() < 0.01)
         .map(|q| (q.radii[2] - q.radii[0]).hypot(q.radii[3] - q.radii[1]))
         .sum()
 }
 
 /// The Undo ring drains by about the same small step every frame, stands
-/// still with no frames asked for while the pointer holds it, drains again
-/// from there once it leaves, and asks for nothing once the window ends.
+#[test]
+fn the_live_search_caret_blinks_resets_on_typing_and_keeps_focus_on_list_press() {
+    let (mut rt, _) = live(vec![processing_input(), Input::Routed(guess())]);
+    rt.update(|s, tx| {
+        s.inbox.push(Input::OpenList);
+        tx.wake_after(std::time::Duration::ZERO);
+    });
+    for _ in 0..12 {
+        rt.frame(1.0 / FPS);
+    }
+    assert!(
+        search_caret_x(&rt).is_some(),
+        "caret starts solid when search opens"
+    );
+    // Advance into the off half of the 0.53 s blink cycle (settle ran 1.0 s from t=0,
+    // wait 0.6 s past the latest reset).
+    let mut saw_off = false;
+    let mut saw_on_again = false;
+    for _ in 0..80 {
+        rt.frame(1.0 / FPS);
+        match (saw_off, search_caret_x(&rt).is_some()) {
+            (false, false) => saw_off = true,
+            (true, true) => {
+                saw_on_again = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_off && saw_on_again, "caret blinks off and back on");
+
+    // Advance until caret is in its off phase, then type: it must light immediately.
+    while search_caret_x(&rt).is_some() {
+        rt.frame(1.0 / FPS);
+    }
+    rt.update(|s, tx| {
+        s.inbox.push(Input::Type("s".into()));
+        tx.wake_after(std::time::Duration::ZERO);
+    });
+    rt.frame(1.0 / FPS);
+    assert!(
+        search_caret_x(&rt).is_some(),
+        "typing immediately lights the caret"
+    );
+
+    // Pressing inside the list panel (without releasing on a row) preserves field focus.
+    let [lx, ly, _, _] = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("footer"))
+        .unwrap()
+        .rect;
+    rt.pointer_move(lx + 4.0, ly + 4.0);
+    rt.frame(1.0 / FPS);
+    rt.pointer_down(lx + 4.0, ly + 4.0);
+    rt.frame(1.0 / FPS);
+    rt.pointer_up(lx + 4.0, ly + 4.0);
+    rt.frame(1.0 / FPS);
+    assert!(
+        search_caret_x(&rt).is_some(),
+        "pressing on the list panel does not blur the search field"
+    );
+}
+
 #[test]
 fn the_undo_ring_drains_every_frame_holds_under_the_pointer_and_rests() {
     let stage = |s| In(Input::Stage(s));
@@ -1614,8 +1678,7 @@ fn the_undo_ring_drains_every_frame_holds_under_the_pointer_and_rests() {
             holds > 30,
             "{name}: the pointer held the ring for {holds} frames"
         );
-        let ends: std::collections::BTreeSet<_> =
-            drains.iter().map(|d| d.2.to_bits()).collect();
+        let ends: std::collections::BTreeSet<_> = drains.iter().map(|d| d.2.to_bits()).collect();
         assert_eq!(
             ends.len(),
             2,

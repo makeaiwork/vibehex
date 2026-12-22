@@ -1,7 +1,7 @@
 ---
 topic: troubleshooting
 title: Troubleshooting
-keys: [dictation_hotkey, shortcut_mode, microphone, release_microphone_while_idle, avoid_bluetooth_microphone, transcription.model, transcription.language, transcription_device, labs.unload_idle, labs.ai_cleanup_server, dictation_processing.server.runs_on, dictation_processing.server.codex_wait_seconds, labs.copy_only, paste_with_shift, meetings.enabled, meetings.summaries, meetings.opencode_model]
+keys: [dictation_hotkey, shortcut_mode, microphone, release_microphone_while_idle, avoid_bluetooth_microphone, transcription.model, transcription.language, transcription_device, labs.unload_idle, labs.ai_cleanup_server, dictation_processing.server.runs_on, dictation_processing.server.codex_wait_seconds, paste_with_shift, meetings.enabled, meetings.summaries, meetings.opencode_model]
 os: every OS
 ---
 
@@ -14,7 +14,6 @@ Try the causes in order, then open the article named. A Mac's missing permission
 2. Mac: Accessibility ("Device Control and Data Access" on macOS 27) is off. Press **Allow** in General › Permissions needed; if grey, **Still grey? Fix it**; if it says "Turns on when VibeHex restarts", **Restart VibeHex**.
 3. Linux Wayland: press **Allow** on Permissions needed › Paste into apps. If refused, it only copies; press Ctrl+V.
 4. A terminal ignores Ctrl+V: turn on **Terminal paste** (General › Advanced › Output on Linux; Labs on Windows).
-5. Mac or Windows: **Labs › Copy dictation only** is on, so text is only copied.
 
 Lost text is in History. See "Dictation shortcut, HUD, and pasting".
 
@@ -39,11 +38,11 @@ Choose the model first, then **General › Language**: a model without your lang
 ## Dictation is slow
 1. Pick the model badged Fastest in Speech model › Compare.
 2. Windows and Linux: **Speech engine** (General › Advanced › Dictation). On Windows x64, if the row says the graphics driver's Vulkan is missing or too old, VibeHex uses the CPU until you update the GPU driver.
-3. Slow only after a pause: turn off **Labs › Unload model when idle**.
+3. Slow only after a pause: turn off **Labs › Free memory when idle**.
 4. AI cleanup waits for its engine; with Codex, up to **Wait for Codex** (1 minute).
 
 ## AI cleanup doesn't run
-1. **Clean up with AI** is off (Output › AI cleanup). Without **Labs › Clean up on your own server**, cleanup needs a running OpenCode.
+1. **Clean up with AI** is off (Output › AI cleanup). With **Runs on** set to OpenCode it needs a running OpenCode.
 2. The engine failed or was slow, so text pasted without cleanup. Press **Test** on its row. After three in a row, Assistant's start page says why and opens the setting.
 3. An Output › In some apps rule with no steps skips it.
 
@@ -69,7 +68,7 @@ Mac: **Allow** on Meetings › Settings › Screen & System Audio Recording; if 
 Check **Meetings › Settings › After a meeting › Summaries** first. **Off** writes no titles or summaries on its own, and it is the default on Windows and Linux; on Windows and Linux turn the switch on (OpenCode, which must be running); on a Mac choose **On this Mac** or **OpenCode**. On this Mac needs Apple Intelligence on macOS 26, switched on, with its model downloaded; the row says which is missing. If **Notes › Written by** names a writer, Summaries is hidden and that writer decides.
 
 ## A setting or tab isn't there
-Labs features are off by default, and some exist on one OS only. Some former Labs features are now ordinary settings or always on: Stop when the call ends, Keep audio, Descriptive meeting file names and Separate notes file are in Meetings › Settings (see "Meetings"), `hex transcribe` always works, and shortcut rows have Reset. Still stuck: About › Email the developer. VibeHex's logs are in the `logs` folder of its data folder (see "Privacy"), each capped at 10 MB.
+Labs features are off by default, and some exist on one OS only. Some former Labs features are now ordinary settings or always on: Stop when the call ends, Keep audio, Descriptive meeting file names and Separate notes file are in Meetings › Settings (see "Meetings"), many others are on from the start with their row in General, Output or Meetings, `hex transcribe` always works, and shortcut rows have Reset. Still stuck: About › Email the developer. VibeHex's logs are in the `logs` folder of its data folder (see "Privacy"), each capped at 10 MB.
 
 ## My settings went back to the defaults
 If the settings file can't be read, VibeHex runs on the defaults and never saves over that file; fix or remove it and VibeHex picks the change up within seconds. This version keeps settings it doesn't know (from a newer VibeHex) when it saves; older versions dropped them. `hex settings apply <file>` sets several back at once.

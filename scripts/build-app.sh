@@ -7,7 +7,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 # name and bundle ID so it installs beside the released Hex and never
 # touches its permissions; it never checks for updates.
 # HEX_LOCAL_BUILD=1 marks a build made from a checkout for its owner's own
-# machine (Developer ID signed as usual): it shows "Local build · updates off"
+# machine (Developer ID signed as usual): it shows "Local build, updates off"
 # with its commit and never checks for or offers updates.
 # HEX_RELEASE_UNSIGNED=1 builds the release app (VibeHex, ai.makeaiwork.vibehex) ad-hoc
 # signed: the Release workflow's build job, which holds no credentials. Its
@@ -130,8 +130,9 @@ url_scheme=hex
 [ "${HEX_TEST_BUILD:-}" = 1 ] && url_scheme=hex-test
 /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLName $bundle_id" "$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 $url_scheme" "$bundle/Contents/Info.plist"
-# The helper mirrors a cabled iPhone as a camera; macOS asks on Hex's behalf.
-plutil -replace NSCameraUsageDescription -string "VibeHex mirrors and records a cabled iPhone's screen for a capture." "$bundle/Contents/Info.plist"
+# Camera access by the helper is attributed to VibeHex, its responsible process;
+# cover the optional recording overlay and cabled iPhone mirroring.
+plutil -replace NSCameraUsageDescription -string "VibeHex uses your camera when you add it to a screen recording. Camera access also lets VibeHex mirror and record a connected iPhone's screen." "$bundle/Contents/Info.plist"
 # VibeHex: an Annotate capture keeps Hex's file type (anomaly.hex.annotation,
 # .hexannotation; the data folder is shared), and Finder names it for VibeHex.
 case "$app_name" in
@@ -154,9 +155,7 @@ xcrun actool "$root/app/AppIcon.icon" \
 cp "$icon_output/AppIcon.icns" "$icon_output/Assets.car" "$bundle/Contents/Resources/"
 
 sign "$bundle/Contents/Library/HexMicrophone.driver"
-# Hex runs it only to decode the capture's movie, which needs no
-# entitlement; anything it touches is attributed to Hex, its responsible
-# process.
+# The camera entitlement belongs to Hex as the helper's responsible process.
 sign --identifier "$bundle_id.scrawl-helper" "$bundle/Contents/MacOS/scrawl-helper"
 for library in $llama_libraries; do
   sign "$bundle/Contents/Frameworks/$library"

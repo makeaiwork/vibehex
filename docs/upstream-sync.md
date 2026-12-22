@@ -10,20 +10,22 @@ standing decisions are answers the owner has already given, and each sync gets o
 - A sync is one merge of `upstream/dev` on a branch `sync/upstream-<date>`, in its own worktree under
   `/Volumes/DropboxSSD/dev/wt/`. The PR goes to `origin` `dev` and is merged with a merge commit, never
   squashed: a squash loses the merge base and the next sync replays every old conflict.
-- Build and checks on macOS: `scripts/check` (fmt, code shape, clippy, every test). Cargo is not on
-  `PATH`; the toolchain lives on the external disk.
-- Checks macOS cannot run: Linux-only code, `rune_ui::tests` and the golden images. GitHub Actions are
-  off on the fork, so they run in an arm64 Ubuntu 24.04 container. Golden images take upstream's side
-  in the merge and are regenerated there. The capture capsule's images are macOS's: regenerate them
-  with `HEX_UPDATE_GOLDENS=1 cargo test --locked --bin hex capture_capsule_goldens` on the Mac.
+- Build and checks: `scripts/check` on the Mac runs all of it (fmt, code shape, no leftover platform
+  folders, the preset export, clippy, every test, the window's tests and the golden images included).
+  Cargo is not on `PATH`; the toolchain lives on the external disk. GitHub Actions are off on the fork.
+- After each merge run `python3 -I scripts/drop-platforms.py`: it deletes the folders in
+  `scripts/platform-paths.txt` (Linux, Windows, iOS, Android, `site/`, `sdk/`) that the merge brought back.
+- Golden images are drawn on the Mac: take upstream's side in the merge, then
+  `HEX_UPDATE_GOLDENS=1 cargo test --locked --bin hex golden` (and `exposed_ends`). Upstream draws them on
+  Linux, so upstream's copies never match here.
+- Tests of the window that only hold on Linux carry `#[cfg(target_os = "linux")]`; upstream's new ones
+  assume Linux (the `portal` scene, no unified History), so expect to gate or move some at each sync.
+- Assistant's recorded conversations (`rune_ui/assistant/flow_pins.rs`) change when the base or the
+  options change: print them with `HEX_PRINT_PINS=1`, read why, then replace.
 - A Rune update moves the antialiasing of all text, so nearly every image changes. The skill's
   `golden-review.py` sorts them: images whose layout changed are all looked at, beside the fork's
   image from before the merge; the rest differ only in glyph rendering. The comparison lets 0.2% of
   the pixels differ, so an image can be stale: a regenerated one may show an older change.
-- The container runs as root, and `updater::legacy::tests::a_legacy_linux_install_moves_into_the_installers_layout`
-  runs the installer, which refuses root. It fails there and passes as a normal user (`setpriv`).
-- `rune_ui::tests` have never run on the merged code until the container runs them: expect fork
-  tests that assumed upstream's old layout or wording, and run each failure alone before fixing it.
 - New upstream strings that name Hex: `python3 scripts/vibehex-names.py` rewrites them to VibeHex and
   adds their rows in every language from Hex's own translations (`--check` only lists them).
 - A finished meeting has both `transcript.ndjson` and `transcript.md`; test fixtures need both.
@@ -109,6 +111,37 @@ lab choice, checks, a test build for the owner. The PR waits for the owner's loo
 - Enhanced screen vocabulary keeps the fork's reading; upstream's document names and short terms are ported in.
 - Skip short rewrites gets its word limit outside the hidden Modes editor.
 - Retention also trashes `microphone.echo-cancelled.wav`, copies already left behind included.
+
+**Fixed after the merge**
+
+- The local API answered a refused request and closed with the body unread, so on a Mac the client saw a
+  reset connection instead of the reason: it reads a small body first.
+- Search in the window had lost Notes (Written by, Reasoning, Summary prompt), Questions about a meeting,
+  Files' Reasoning rows and Codex's plan usage; the built-in cleanup models are found too.
+- Setup on a Mac no longer asks about Terminal paste, a Windows card.
+- A long spelling ran out of Assistant's vocabulary card in a narrow window.
+- The recording pill dropped "Screen Recording permission is off for VibeHex", three characters over its limit.
+- Rise and fall sounds need their lab only when that theme is the one chosen.
+- Seven base parts have no switch in ordinary settings (AiCleanupServer, CollapsibleSidebar, Files,
+  MeetingPause, MeetingRetranscribe, Playback, VocabularyPasteList). Someone who turned one off could not
+  turn it on again: its Labs card is back while it is off.
+- A settings link to Annotate or Screenshots while capture is off opens the Labs card that turns it on.
+- The preset exporter knows the keys that left Labs (`screen_vocabulary`, `meetings.live_chapters`).
+- Golden tests that ran only on Linux (capsules, editor, recording, HUD) run on the Mac, so nothing the
+  window draws goes unchecked.
+- The recording card set length and size apart with a middle dot; it is space now.
+- "Back to Assistant" no longer touches the pane's title.
+- Tests read Codex's model names from the real data folder, so golden images depended on the computer;
+  tests keep no list now.
+- Search offered "Summary prompt" while its row was hidden (no writer chosen).
+- Six window tests run side by side instead of Hex's two, and golden tests get more time: Hex's limits are
+  for its CI runners.
+
+**Deferred**
+
+- `ROADMAP.md`, `docs/releasing.md` and other Hex documents still name the deleted folders: they are
+  upstream's text and are left as they come.
+- The long press of the middle mouse button left with Middle-mouse dictation (removed).
 
 ### 2026-11-30: upstream 14aa26be (767 commits, Hex 3.5.0 to 3.5.2)
 

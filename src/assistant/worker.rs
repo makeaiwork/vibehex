@@ -812,7 +812,7 @@ mod tests {
         }
     }
 
-    const REFUSED: &str = "Turn it on.\n```hex-change\n{\"key\":\"labs.filler_words\",\"value\":true}\n{\"key\":\"labs.teleport\",\"value\":true}\n```\nSources: labs/filler-words";
+    const REFUSED: &str = "Turn it on.\n```hex-change\n{\"key\":\"labs.filler_words\",\"value\":true}\n{\"key\":\"labs.teleport\",\"value\":true}\n```\nSources: topics/filler-words";
 
     #[test]
     fn a_reply_with_changes_becomes_cards_and_refusals() {
@@ -829,7 +829,7 @@ mod tests {
         ));
         let (_, turn) = finished();
         assert_eq!(turn.answer, "Turn it on.");
-        assert_eq!(turn.sources, ["labs/filler-words"]);
+        assert_eq!(turn.sources, ["topics/filler-words"]);
         assert_eq!(turn.cards.len(), 1);
         // A built-in model isn't asked again.
         assert_eq!(turn.refused.len(), 1);

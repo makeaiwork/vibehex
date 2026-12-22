@@ -12,11 +12,13 @@ script does the whole pass at once:
   - adds the renamed string's rows to vibehex/naming.rs in every language,
     taken from Hex's own rows with the name replaced: the six-column table
     (Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian) and one
-    table each for French, Portuguese, Russian, Hungarian, and Turkish.
+    table each for French, Portuguese, Russian, Hungarian, Turkish, and
+    Italian.
     Traditional Chinese has no rows to write: it is converted from the
     Simplified Chinese column (desktop/i18n/traditional_chinese.rs);
-  - does the same for a literal that already says VibeHex but has no rows,
-    when its Hex twin has them.
+  - does the same for any literal that already says VibeHex but has no rows,
+    when its Hex twin has them (a Labs card's line, say, which no `tr` call
+    names).
 
 Names that keep "Hex" (Hex Microphone, Hex Meetings, ...) are left alone, as
 in the tests. Run from the repository root:
@@ -41,13 +43,22 @@ KEPT_NAMES = ["Hex Microphone", "Hex Meetings", "Hex Screenshot", "Hex Recording
 NAME = re.compile(r"(?<![^\W\d_])Hex(?![a-z])(?! Microphone| Meetings| Screenshot| Recording)")
 STRING = re.compile(r'"((?:[^"\\]|\\.)*)"', re.S)
 # Hex's tables: src/desktop/i18n.rs and every file beside it (its feature
-# sections included: agents.rs, calls.rs, ...). A six-column table is any const
-# typed `&[(&str, [&str; 6])]`; a one-language table is a const named after its
-# language, or `TRANSLATIONS` in that language's own file.
+# sections included: agents.rs, calls.rs, ... and folders such as italian/;
+# never vibehex/, which is ours). A six-column table is any const typed
+# `&[(&str, [&str; 6])]`; a one-language table is a const named after its
+# language, or `TRANSLATIONS` in that language's own file or folder.
 LANGUAGE_FILES = {"FRENCH": "french.rs", "PORTUGUESE": "portuguese.rs", "RUSSIAN": "russian.rs",
-                  "HUNGARIAN": "hungarian.rs", "TURKISH": "turkish.rs"}
+                  "HUNGARIAN": "hungarian.rs", "TURKISH": "turkish.rs", "ITALIAN": "italian.rs"}
 TWO_COLUMN = list(LANGUAGE_FILES)
 CONST = re.compile(r"const (\w+)\s*:\s*&\[\(&str,\s*(\[&str;\s*(\d+)\]|&str)\)\]\s*=\s*&\[")
+
+
+# A `const NOTE: &str = "..."` a table names a row by (sound_server.rs).
+NAMED_KEY = re.compile(r'const (\w+)\s*:\s*&str\s*=\s*("(?:[^"\\]|\\.)*")\s*;', re.S)
+# The end of a table: `];` on its own line, or `)];` after its only row.
+END = re.compile(r"\n\)?\];")
+# The name with a case ending in a translation (Hungarian "a Hexet").
+INFLECTED = re.compile(r"(?<!Vibe)(?<![^\W\d_])Hex(?=(?:et|ből|ben|nek|owi)\b)")
 
 
 def names_hex(text):
@@ -56,6 +67,17 @@ def names_hex(text):
 
 def rename(text):
     return NAME.sub("VibeHex", text)
+
+
+def rename_cell(text):
+    return INFLECTED.sub("VibeHex", rename(text))
+
+
+def with_named_keys(text):
+    """A table file with each row named by a constant naming its string."""
+    for match in NAMED_KEY.finditer(text):
+        text = re.sub(r"\(\s*%s\s*," % match.group(1), lambda _: "(" + match.group(2) + ",", text)
+    return text
 
 
 def unescape(raw):
@@ -95,10 +117,12 @@ def table(text, name, width):
 
 def tables(text):
     """Every table const in `text`: (name, width, rows)."""
+    text = with_named_keys(text)
     found = []
     for match in CONST.finditer(text):
         width = int(match.group(3)) if match.group(3) else 1
-        end = text.find("\n];", match.end())
+        closing = END.search(text, match.end())
+        end = closing.start() if closing else len(text)
         strings = [unescape(m.group(1)) for m in STRING.finditer(text[match.end():end])]
         rows = {}
         for i in range(0, len(strings) - width, width + 1):
@@ -111,10 +135,15 @@ def hex_tables():
     """Hex's six-column rows and each language's one-column rows, merged."""
     six = {}
     two = {name: {} for name in TWO_COLUMN}
-    files = [SRC / "desktop" / "i18n.rs"] + sorted(I18N.glob("*.rs"))
+    nested = [path for path in sorted(I18N.glob("*/**/*.rs"))
+              if path.relative_to(I18N).parts[0] != "vibehex"]
+    files = [SRC / "desktop" / "i18n.rs"] + sorted(I18N.glob("*.rs")) + nested
     for path in files:
         text = path.read_text()
-        language = next((name for name, file in LANGUAGE_FILES.items() if path.name == file), None)
+        # `french.rs`, or a part of `italian/`.
+        owner = path.relative_to(SRC / "desktop").parts[1:2]
+        language = next((name for name, file in LANGUAGE_FILES.items()
+                         if owner and owner[0] in (file, file.removesuffix(".rs"))), None)
         for name, width, rows in tables(text):
             if width == 6:
                 for key, row in rows.items():
@@ -190,12 +219,13 @@ def main():
             path.write_text(new_text)
 
         # A literal that already says VibeHex but has no rows yet.
-        for value in called:
+        literals = {unescape(m.group(1)) for m in STRING.finditer(code) if "VibeHex" in m.group(1)}
+        for value in called | literals:
             if "VibeHex" in value and value not in six and value not in fork_keys:
                 twin = value.replace("VibeHex", "Hex")
                 if twin in six:
                     renamed.setdefault(value, twin)
-                else:
+                elif value in called:
                     underivable.append((relative, value))
 
     additions = {"TRANSLATIONS": [], **{name: [] for name in TWO_COLUMN}}
@@ -205,8 +235,8 @@ def main():
         if old not in six or any(old not in two[name] for name in TWO_COLUMN):
             underivable.append(("(tables)", new))
             continue
-        row = [rename(cell) for cell in six[old]]
-        others = {name: rename(two[name][old][0]) for name in TWO_COLUMN}
+        row = [rename_cell(cell) for cell in six[old]]
+        others = {name: rename_cell(two[name][old][0]) for name in TWO_COLUMN}
         for cell in row + list(others.values()):
             if re.search(r"(?<!Vibe)Hex", cell) and not any(kept in cell for kept in KEPT_NAMES):
                 inflected.append((new, cell))

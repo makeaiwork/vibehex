@@ -110,6 +110,9 @@ pub struct CalendarEvent {
     pub cancelled: bool,
     /// The user declined the invitation.
     pub declined: bool,
+    /// The user was invited and hasn't answered yet.
+    #[serde(default)]
+    pub pending: bool,
     /// Everyone else invited, by name.
     pub attendees: Vec<String>,
     pub location: Option<String>,
@@ -146,7 +149,7 @@ impl CallProvider {
             Self::GoogleMeet => Some("meet.google.com"),
             Self::Teams => Some("com.microsoft.teams2"),
             Self::Slack => Some("com.tinyspeck.slackmacgap"),
-            Self::Webex => None,
+            Self::Webex => Some("com.webex.meetingmanager"),
         }
     }
 
@@ -157,7 +160,8 @@ impl CallProvider {
             Self::Zoom => Some("us.zoom.xos"),
             Self::Teams => Some("com.microsoft.teams2"),
             Self::Slack => Some("com.tinyspeck.slackmacgap"),
-            Self::GoogleMeet | Self::Webex => None,
+            Self::Webex => Some("com.webex.meetingmanager"),
+            Self::GoogleMeet => None,
         }
     }
 
@@ -174,7 +178,7 @@ impl CallProvider {
                 "teams.live.com",
             ],
             Self::Slack => &["com.tinyspeck.slackmacgap", "app.slack.com"],
-            Self::Webex => &["webex.com"],
+            Self::Webex => &["com.webex.meetingmanager", "webex.com"],
         }
     }
 
@@ -266,14 +270,22 @@ pub fn is_meeting(event: &CalendarEvent) -> bool {
     event.attendees.iter().any(|name| !name.trim().is_empty()) || call_link(event).is_some()
 }
 
-/// The included meetings among `events`, soonest first.
-pub fn meetings(events: &[CalendarEvent], includes: impl Fn(&str) -> bool) -> Vec<CalendarMeeting> {
+/// The included meetings among `events`, soonest first. `skip_unanswered`
+/// also leaves out invitations the user hasn't answered (Labs › Hide
+/// unanswered invitations).
+pub fn meetings(
+    events: &[CalendarEvent],
+    skip_unanswered: bool,
+    includes: impl Fn(&str) -> bool,
+) -> Vec<CalendarMeeting> {
     let mut meetings = events
         .iter()
         .filter(|event| includes(&event.calendar) && is_meeting(event))
+        .filter(|event| !(skip_unanswered && event.pending))
         .map(CalendarMeeting::from_event)
         .collect::<Vec<_>>();
     meetings.sort_by_key(|meeting| meeting.start_ms);
+    meetings.truncate(MAX_EVENTS as usize);
     meetings
 }
 
@@ -300,7 +312,10 @@ fn links(text: &str) -> impl Iterator<Item = Url> + '_ {
     let mut rest = text;
     std::iter::from_fn(move || {
         loop {
-            let start = rest.find("http")?;
+            let start = rest
+                .as_bytes()
+                .windows(4)
+                .position(|bytes| bytes.eq_ignore_ascii_case(b"http"))?;
             let candidate = &rest[start..];
             let end = candidate
                 .find(|character: char| {
@@ -651,7 +666,8 @@ mod native {
     /// one bounded EventKit read. Call it off the main and audio threads.
     pub fn read_meetings(settings: &CalendarSettings, now_ms: i64) -> Result<Vec<CalendarMeeting>> {
         let events = events(now_ms - LATE_GRACE_MS, now_ms + LOOKAHEAD_MS)?;
-        Ok(super::meetings(&events, |calendar| {
+        let skip_unanswered = crate::labs::hide_unanswered_invites();
+        Ok(super::meetings(&events, skip_unanswered, |calendar| {
             settings.includes(calendar)
         }))
     }
@@ -693,19 +709,15 @@ mod native {
     }
 
     pub fn open_privacy_settings() {
-        if let Err(error) = std::process::Command::new("/usr/bin/open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
-            .spawn()
-        {
-            tracing::warn!(%error, "could not open Calendars privacy settings");
-        }
+        super::open_in_background(
+            "/usr/bin/open",
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars",
+        );
     }
 
     /// Opens a meeting's call link in its app or the browser.
     pub fn open_link(url: &str) {
-        if let Err(error) = std::process::Command::new("/usr/bin/open").arg(url).spawn() {
-            tracing::warn!(%error, "could not open the meeting link");
-        }
+        super::open_in_background("/usr/bin/open", url);
     }
 }
 
@@ -732,12 +744,27 @@ mod native {
     /// Opens a meeting's call link in its app or the browser.
     pub fn open_link(url: &str) {
         #[cfg(target_os = "linux")]
-        let opened = std::process::Command::new("xdg-open").arg(url).spawn();
+        super::open_in_background("xdg-open", url);
         #[cfg(target_os = "windows")]
-        let opened = std::process::Command::new("explorer.exe").arg(url).spawn();
-        if let Err(error) = opened {
-            tracing::warn!(%error, "could not open the meeting link");
-        }
+        super::open_in_background("explorer.exe", url);
+    }
+}
+
+/// Reap launchers off the UI thread, including ones that wait for a browser.
+fn open_in_background(program: &'static str, argument: &str) {
+    let argument = argument.to_owned();
+    if let Err(error) = std::thread::Builder::new()
+        .name("calendar-open".into())
+        .spawn(move || {
+            if let Err(error) = crate::desktop::background_process::command(program)
+                .arg(argument)
+                .status()
+            {
+                tracing::warn!(%error, "could not open the calendar link");
+            }
+        })
+    {
+        tracing::warn!(%error, "could not start the calendar launcher");
     }
 }
 
@@ -828,13 +855,37 @@ mod tests {
     }
 
     #[test]
+    fn unanswered_invitations_are_skipped_only_when_asked() {
+        let mut unanswered = event("Invite");
+        unanswered.pending = true;
+        let answered = event("Sync");
+        let ids = |skip| {
+            meetings(&[unanswered.clone(), answered.clone()], skip, |_| true)
+                .into_iter()
+                .map(|meeting| meeting.title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(false), ["Invite", "Sync"]);
+        assert_eq!(ids(true), ["Sync"]);
+    }
+
+    #[test]
+    fn events_without_a_pending_field_still_decode() {
+        let event: CalendarEvent = serde_json::from_str(
+            r#"{"id":"a","calendar":"c","title":"t","startMs":0,"endMs":1,"allDay":false,"free":false,"cancelled":false,"declined":false,"attendees":[]}"#,
+        )
+        .unwrap();
+        assert!(!event.pending);
+    }
+
+    #[test]
     fn excluded_calendars_are_left_out_and_meetings_sort_by_start() {
         let mut later = event("Later");
         later.start_ms += (60 * MINUTE) as f64;
         later.end_ms += (60 * MINUTE) as f64;
         let mut personal = event("Dentist");
         personal.calendar = "personal".into();
-        let found = meetings(&[later, event("Sooner"), personal], |calendar| {
+        let found = meetings(&[later, event("Sooner"), personal], false, |calendar| {
             calendar != "personal"
         });
         let titles = found
@@ -1350,7 +1401,7 @@ mod tests {
         let mut personal = event("Personal sync");
         personal.calendar = "personal".into();
         personal.url = Some("https://zoom.us/j/81234567890".into());
-        let included = meetings(&[personal], |calendar| calendar != "personal");
+        let included = meetings(&[personal], false, |calendar| calendar != "personal");
         assert!(included.is_empty());
         assert_eq!(
             matched(&included, 101 * MINUTE, Some(CallProvider::Zoom)),

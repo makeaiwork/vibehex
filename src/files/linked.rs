@@ -114,12 +114,7 @@ mod tests {
                 offset_ms: Some(0),
                 label: "Them".into(),
                 text: "The limit holds.".into(),
-                lines: vec![Line {
-                    text: "The limit holds.".into(),
-                    start_ms: 0,
-                    end_ms: 900,
-                    at: 0..16,
-                }],
+                lines: vec![Line::new("The limit holds.", (0, 900), &[], 0..16)],
             }],
             steps: vec![Step::Meetings {
                 searched: 4,

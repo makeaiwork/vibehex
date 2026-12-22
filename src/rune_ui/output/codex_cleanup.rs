@@ -270,6 +270,7 @@ fn model_row(ui: &Ui, p: Paint, status: &Status, layer: &mut Vec<El>) -> El {
         None,
         ui.open == Some(MODEL_MENU),
         choices,
+        Vec::new(),
         |ui: &mut Ui| super::super::settings::toggle_menu(ui, MODEL_MENU),
         layer,
         MODEL_WIDTH,
@@ -299,6 +300,7 @@ fn effort_row(ui: &Ui, p: Paint) -> El {
         segmented(
             p,
             "ai-cleanup-codex-effort-picker",
+            tr("Reasoning"),
             &[tr("Low"), tr("Medium"), tr("High")],
             selected,
             |ui: &mut Ui, index| {
@@ -337,6 +339,7 @@ fn wait_row(ui: &Ui, p: Paint) -> El {
         segmented(
             p,
             "ai-cleanup-codex-wait-picker",
+            tr("Wait for Codex"),
             &[tr("30 s"), tr("1 min"), tr("2 min")],
             selected,
             |ui: &mut Ui, index| {

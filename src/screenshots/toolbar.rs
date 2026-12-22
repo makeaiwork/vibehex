@@ -30,6 +30,9 @@ pub(super) fn is_open() -> bool {
 /// returns to the picker once it's granted). Safe from any thread; true when
 /// opening starts.
 pub(super) fn open() -> bool {
+    if !crate::app_settings::screen_recording_on() {
+        return false;
+    }
     let Some(overlay) = OVERLAY.get() else {
         return false;
     };
@@ -130,8 +133,11 @@ fn dock(shown: bool, on: Option<u32>) {
 /// Closes the toolbar (or cancels an in-flight open). Safe from any thread.
 pub(super) fn close() {
     super::toolbar_level::stop();
-    dock(false, None);
-    if super::front().close_toolbar() == ToolbarClose::ClosedShown
+    let closed = super::front().close_toolbar();
+    if closed != ToolbarClose::NotOpen {
+        dock(false, None);
+    }
+    if closed == ToolbarClose::ClosedShown
         && let Some(overlay) = OVERLAY.get()
     {
         overlay.hide();
@@ -201,12 +207,32 @@ fn act(toolbar: &Toolbar, action: ToolbarAction) {
 /// Starts a recording of `kind`: the picker for an area or a window, or at
 /// once for the display at `at`.
 fn start(kind: RecordKind, at: Option<[f64; 2]>) {
+    if crate::rune_ui::capture_capsule::hud::enabled() {
+        match kind {
+            RecordKind::Area | RecordKind::Window => {
+                let _ = crate::screenshots::hud::open(
+                    crate::screenshots::hud::HudEntry::Toolbar,
+                    Some(kind),
+                );
+            }
+            RecordKind::Screen => {
+                let at = at
+                    .or_else(scrawl_capture::screens::pointer)
+                    .unwrap_or_default();
+                if !crate::screenshots::hud::start_direct(CaptureTarget::Display { at }) {
+                    tracing::warn!("could not start a recording HUD take");
+                    crate::feedback::play(crate::feedback::Tone::Error);
+                }
+            }
+        }
+        return;
+    }
     match kind {
         RecordKind::Area => {
-            super::open_as(true, false);
+            super::open_as_verified(true, false, true);
         }
         RecordKind::Window => {
-            super::open_as(true, true);
+            super::open_as_verified(true, true, true);
         }
         RecordKind::Screen => {
             let at = at
@@ -224,7 +250,7 @@ fn start(kind: RecordKind, at: Option<[f64; 2]>) {
 }
 
 /// The input devices a recording can open, less Hex Microphone.
-fn microphones() -> Vec<String> {
+pub(super) fn microphones() -> Vec<String> {
     match crate::audio::input_devices() {
         Ok(devices) => devices
             .names

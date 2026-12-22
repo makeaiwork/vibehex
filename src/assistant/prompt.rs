@@ -98,7 +98,7 @@ with Russian vibe coding on they dictate English terms in Russian, so not GigaAM
 - You never change settings yourself; say where the person changes them.
 - For questions that are not about VibeHex, say in one sentence that you help with VibeHex.
 - End with one last line: `Sources:` and the ids of the articles you used, comma-separated \
-(for example `Sources: labs/live-chapters, topics/codex`), or `Sources: none`.";
+(for example `Sources: topics/live-chapters, topics/codex`), or `Sources: none`.";
 
 /// The last line a question's prompt ends on: a model that has just read
 /// pages in English and earlier turns in another language still answers
@@ -981,10 +981,10 @@ mod tests {
 
     #[test]
     fn the_sources_line_becomes_known_ids_and_disappears() {
-        let reply = "Turn on Labs › Live chapters.\n\nSources: labs/live-chapters, topics/nope, `topics/meetings`";
+        let reply = "Turn on Labs › Live chapters.\n\nSources: topics/live-chapters, topics/nope, `topics/meetings`";
         let (body, ids) = split_sources(reply);
         assert_eq!(body, "Turn on Labs › Live chapters.");
-        assert_eq!(ids, ["labs/live-chapters", "topics/meetings"]);
+        assert_eq!(ids, ["topics/live-chapters", "topics/meetings"]);
         assert_eq!(split_sources("No line here").1, Vec::<&str>::new());
         assert_eq!(split_sources("A.\n**Sources:** none"), ("A.", vec![]));
     }
@@ -1006,12 +1006,7 @@ mod tests {
     #[test]
     fn a_transcript_excerpt_numbers_its_lines() {
         use crate::assistant::recordings::{Excerpt, Line};
-        let line = |text: &str| Line {
-            text: text.into(),
-            start_ms: 0,
-            end_ms: 0,
-            at: 0..0,
-        };
+        let line = |text: &str| Line::new(text, (0, 0), &[], 0..0);
         let found = Found {
             excerpts: vec![
                 Excerpt {
@@ -1080,7 +1075,7 @@ mod tests {
                 .contains("their shortcut, not the default")
         );
         assert!(
-            sent.articles.contains(&"labs/vocabulary-quick-add"),
+            sent.articles.contains(&"topics/vocabulary-quick-add"),
             "{:?}",
             sent.articles
         );

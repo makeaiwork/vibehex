@@ -194,8 +194,11 @@ fn onboarding_continue_without_model() {
         rt.find("transcription-add-file").is_some(),
         "Add model file…"
     );
+    // macOS says it in the menu bar, not in General.
     assert!(
-        texts(&rt).contains(&"VibeHex can't dictate until a speech model is installed".to_owned()),
+        cfg!(target_os = "macos")
+            || texts(&rt)
+                .contains(&"VibeHex can't dictate until a speech model is installed".to_owned()),
         "the status says so too"
     );
 
@@ -656,4 +659,46 @@ fn the_login_ask_speaks_each_platforms_wording() {
             "{caps:?}: {on:?}"
         );
     }
+
+    let mac_approve = texts(&runtime_for(
+        ready_with_login(
+            platform::Capabilities::MACOS,
+            LoginItemStatus::RequiresApproval,
+            false,
+        ),
+        true,
+        PANE_SIZE,
+    ));
+    assert!(
+        mac_approve.contains(&"Allow in Login Items".to_owned()),
+        "{mac_approve:?}"
+    );
+    assert!(
+        mac_approve.contains(&"macOS wants your OK first. It's very protective.".to_owned()),
+        "{mac_approve:?}"
+    );
+
+    let win_approve = texts(&runtime_for(
+        ready_with_login(
+            platform::Capabilities::WINDOWS,
+            LoginItemStatus::RequiresApproval,
+            false,
+        ),
+        true,
+        PANE_SIZE,
+    ));
+    assert!(
+        win_approve.contains(&"Open settings".to_owned()),
+        "{win_approve:?}"
+    );
+    assert!(
+        win_approve.contains(&"Windows wants your OK in Startup Apps first.".to_owned()),
+        "{win_approve:?}"
+    );
+    assert!(
+        !win_approve
+            .iter()
+            .any(|text| text.contains("macOS") || text.contains("Login Items")),
+        "{win_approve:?}"
+    );
 }

@@ -266,8 +266,8 @@ fn other_or_mixed_never_brings_a_model_that_doesnt_hear_their_language() {
             "{model:?}"
         );
     }
-    // A model that finds the language itself stays: SenseVoice's Chinese.
-    let card = plan_for(&on(Model::SenseVoiceSmall, "zh"), "mixed").unwrap();
+    // A model that finds the language itself stays: Qwen3's Chinese.
+    let card = plan_for(&on(Model::Qwen3Asr06B, "zh"), "mixed").unwrap();
     assert!(row(&card, "transcription.model").is_none());
     assert_eq!(
         row(&card, "transcription.language").unwrap().to,

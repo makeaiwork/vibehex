@@ -18,10 +18,10 @@ pub(super) use facts::{blurb, recommendation_label, size_text};
 mod list;
 
 use rune::{El, col, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Placement, Select, SelectAppearance};
 
 use super::controls::{
-    ButtonKind, Paint, button, modal_sheet, pressable_row, row_switch, segmented,
+    ButtonKind, MODAL, Paint, button, modal_sheet, pressable_row, row_switch, segmented,
 };
 use super::lists::{Tone, error_panel};
 use super::{Modal, Request, Ui};
@@ -89,6 +89,9 @@ pub(super) enum View {
 #[derive(Default)]
 pub(super) struct Picker {
     pub(super) view: View,
+    /// The language shown in the picker when browsing another language; `None`
+    /// follows `settings.transcription.language`.
+    pub(super) language: Option<String>,
     /// The models that don't speak the saved language, in the full list.
     pub(super) others_open: bool,
     /// The card order while Labs › Sort and filter models is on.
@@ -159,6 +162,7 @@ pub(super) fn open(ui: &mut Ui) {
     ui.picker.clear_deletion();
     // Models already on this computer: headers only, on a worker.
     super::found::scan(ui);
+    ui.picker.language = None;
     ui.picker.sort = Sort::default();
     ui.picker.supported_only = false;
     ui.picker.downloaded_only = false;
@@ -176,12 +180,42 @@ pub(super) fn open_for_setup(ui: &mut Ui, language: &'static str) {
     ui.picker.setup_language = Some(language);
 }
 
-/// The language the picker shows models for: the saved one, or the first
-/// run's while it opened the picker.
-pub(super) fn shown_language(ui: &Ui) -> String {
+/// Opens the picker directly on `language`'s comparison columns.
+pub(super) fn open_for_language(ui: &mut Ui, language: &str) {
+    open(ui);
+    ui.picker.language = Some(language.to_owned());
+}
+
+/// The language the picker compares and chooses for. VibeHex: the first run's
+/// while its model step opened the picker, before anything is saved.
+pub(super) fn language(ui: &Ui) -> &str {
     ui.picker
         .setup_language
-        .map_or_else(|| ui.settings.transcription.language.clone(), str::to_owned)
+        .or(ui.picker.language.as_deref())
+        .unwrap_or(&ui.settings.transcription.language)
+}
+
+/// Every dictation language Settings and the picker header offer, Auto first,
+/// then sorted by name, including any extra language declared by an import.
+pub(super) fn language_choices(ui: &Ui) -> Vec<&'static str> {
+    let mut codes: Vec<&'static str> = transcription_models::LANGUAGES
+        .iter()
+        .map(|(code, _)| *code)
+        .collect();
+    let model = transcription_models::definition(ui.settings.transcription.model);
+    for code in model.language_choices() {
+        if !codes.contains(&code) {
+            codes.push(code);
+        }
+    }
+    for active in [ui.settings.transcription.language.as_str(), language(ui)] {
+        if let Some(code) = transcription_models::known_language(active)
+            && !codes.contains(&code)
+        {
+            codes.push(code);
+        }
+    }
+    transcription_models::menu_order(&codes)
 }
 
 /// Switches between the comparison and the full list.
@@ -333,7 +367,7 @@ pub(super) fn benchmark_detail(record: &BenchmarkRecord) -> String {
                 .map_or_else(|| tr("Hardware unknown").to_owned(), str::to_owned),
         );
     }
-    parts.push(tr("Speed: upstream figure; hardware and method unknown").to_owned());
+    parts.push(tr("Speed: upstream figure. Hardware and method unknown.").to_owned());
     super::lists::apart(&parts)
 }
 
@@ -392,9 +426,19 @@ pub(super) fn close(ui: &mut Ui) {
 
 pub(super) fn on_close(ui: &mut Ui) {
     ui.picker.setup_language = None; // VibeHex: the first run's picker
+    if ui.open == Some(super::Menu::Pick("picker-language")) {
+        ui.open = None;
+    }
+    ui.picker.language = None;
     ui.picker.in_use_first = None;
     ui.picker.clear_deletion();
     ui.picker.cloud.reset(); // VibeHex
+}
+
+fn set_picker_language(ui: &mut Ui, language: &str) {
+    ui.open = None;
+    ui.picker.clear_deletion();
+    ui.picker.language = Some(language.to_owned());
 }
 
 pub(super) fn cancel(ui: &mut Ui) {
@@ -403,14 +447,14 @@ pub(super) fn cancel(ui: &mut Ui) {
     }
 }
 
-/// Asks for `model` with the saved language when it supports it, else with
+/// Asks for `model` with the picker's language when it supports it, else with
 /// its default language, which Settings then names.
 pub(super) fn choose(ui: &mut Ui, model: &ModelDefinition) {
     choose_in(ui, model, None);
 }
 
 /// VibeHex: [`choose`], in `language` when one is given (a setup plan's
-/// language row with its model row), else in the language saved now.
+/// language row with its model row), else in the picker's language.
 pub(super) fn choose_in(ui: &mut Ui, model: &ModelDefinition, language: Option<&str>) {
     ui.picker.clear_deletion();
     ui.found.error = None;
@@ -420,39 +464,62 @@ pub(super) fn choose_in(ui: &mut Ui, model: &ModelDefinition, language: Option<&
         close(ui);
         return super::onboarding::select(ui, model.id);
     }
+    let wanted = language.unwrap_or(self::language(ui)).to_owned();
+    let chosen_language = model.language_for(&wanted).to_owned();
     let current = &ui.settings.transcription;
-    let wanted = language.unwrap_or(&current.language).to_owned();
     // A file that is here but not checked is not active yet: choosing it
     // sends it through the model preparation, which verifies and adopts it.
-    let ready = ui.picker.ready(model, &wanted);
-    if transcription_selection_is_active(current, model, ready) && current.language == wanted {
+    let ready = ui.picker.ready(model, &chosen_language);
+    if transcription_selection_is_active(current, model, ready)
+        && current.language == chosen_language
+    {
         close(ui);
         return;
     }
-    let language = model.language_for(&wanted).to_owned();
-    ui.picker.fallback = (language != wanted).then(|| LanguageFallback {
+    ui.picker.fallback = (chosen_language != wanted).then_some(LanguageFallback {
         model: model.id,
-        from: wanted.clone(),
+        from: wanted,
     });
+    ui.picker.language = Some(chosen_language.clone());
     ui.send(Request::ChooseModel {
         model: model.id,
-        language,
+        language: chosen_language,
     });
 }
 
-/// Prepares the saved model again for `language`, which installs or loads
-/// whatever that language needs (Apple Speech's locales).
+/// Switches dictation to `language`: keeps the current model when it speaks
+/// `language`, switches to the best installed model that does, or opens the
+/// Speech model picker on `language` ready to download one in a click.
 pub(super) fn choose_language(ui: &mut Ui, language: &str) {
     ui.open = None;
+    ui.picker.fallback = None;
     let current = &ui.settings.transcription;
     if current.language == language {
         return;
     }
-    ui.picker.fallback = None;
-    ui.send(Request::ChooseModel {
-        model: current.model,
-        language: language.to_owned(),
-    });
+    let current_model = transcription_models::definition(current.model);
+    if current_model.supports_language(language) {
+        ui.send(Request::ChooseModel {
+            model: current.model,
+            language: language.to_owned(),
+        });
+        return;
+    }
+    let best_installed = transcription_models::picker_models(language)
+        .into_iter()
+        .map(|(model, _)| model)
+        .find(|model| {
+            model.available()
+                && model.supports_language(language)
+                && ui.picker.installed(model, language)
+        });
+    match best_installed {
+        Some(model) => ui.send(Request::ChooseModel {
+            model: model.id,
+            language: language.to_owned(),
+        }),
+        None => open_for_language(ui, language),
+    }
 }
 
 /// The fallback's note, once the service saved the model it was chosen for.
@@ -491,26 +558,112 @@ pub(super) fn delete(ui: &mut Ui, id: TranscriptionModelId) {
     }
 }
 
+/// The comparison header's interactive `Speech model for [Language ▾]` line.
+fn compare_heading(ui: &Ui, p: Paint, language: &str, menus: &mut Vec<El>) -> El {
+    let codes = language_choices(ui);
+    let labels: Vec<&'static str> = codes.iter().copied().map(language_name).collect();
+    let selected = codes.iter().position(|code| *code == language).unwrap_or(0);
+    let current = labels
+        .get(selected)
+        .copied()
+        .unwrap_or_else(|| language_name(language));
+    let menu = super::Menu::Pick("picker-language");
+    let open = ui.open == Some(menu);
+    let choices = codes.clone();
+    let picker_select = Select::new("picker-language", &labels)
+        .appearance(SelectAppearance::Inline)
+        .current(Some(current))
+        .open(open)
+        .placement(Placement::BottomStart)
+        .on_close(|ui: &mut Ui| ui.open = None)
+        .on_choose(move |ui: &mut Ui, value: &str, _: &mut rune::Tx| {
+            if let Some(code) = choices
+                .iter()
+                .copied()
+                .find(|code| language_name(code) == value)
+            {
+                set_picker_language(ui, code);
+            } else {
+                ui.open = None;
+            }
+        })
+        .build(p.k, menus)
+        .on_press(super::controls::revealing_press(
+            open,
+            "picker-language-content".to_owned(),
+            Some(format!("option{selected}")),
+            move |ui: &mut Ui| super::settings::toggle_menu(ui, menu),
+        ))
+        .fill(if open { p.k.c.hover } else { p.k.c.layer_02 })
+        .label(tr("Language"))
+        .a11y_value(current);
+    let template = tr("Speech model for {language}");
+    let (before, after) = template
+        .split_once("{language}")
+        .map_or((template.trim(), ""), |(b, a)| (b.trim(), a.trim()));
+    let mut line = row()
+        .key("picker-title")
+        .gap(8.0)
+        .center_y()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0);
+    if !before.is_empty() {
+        line = line.child(
+            text(before.to_owned())
+                .key("title")
+                .role("heading")
+                .level(2)
+                .font(p.k.ty.body_medium)
+                .color(p.text())
+                .shrink()
+                .truncate(),
+        );
+    }
+    line = line.child(picker_select);
+    if !after.is_empty() {
+        let mut trailing = text(after.to_owned())
+            .key("title-after")
+            .font(p.k.ty.body_medium)
+            .color(p.text())
+            .shrink()
+            .truncate();
+        if before.is_empty() {
+            trailing = trailing.role("heading").level(2);
+        }
+        line = line.child(trailing);
+    }
+    line
+}
+
 /// The picker among the window's modals. VibeHex: the first run shows the
 /// one its model step opened above itself ([`over_first_run`]).
 pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
     if ui.first_run.is_some() {
         return Vec::new();
     }
-    sheet(ui, p).into()
+    sheet(ui, p)
 }
 
 /// VibeHex: the picker above the first run, while it is open.
-pub(super) fn over_first_run(ui: &Ui, p: Paint) -> Option<[El; 2]> {
+pub(super) fn over_first_run(ui: &Ui, p: Paint) -> Option<Vec<El>> {
     ui.is_modal(Modal::Picker).then(|| sheet(ui, p))
 }
 
-/// The picker's scrim and panel over the window ([`modal_sheet`]).
-fn sheet(ui: &Ui, p: Paint) -> [El; 2] {
+/// The picker's scrim and panel over the window ([`modal_sheet`]), then any
+/// open menu above the sheet.
+fn sheet(ui: &Ui, p: Paint) -> Vec<El> {
     let c = &p.k.c;
-    let language = shown_language(ui);
+    let language = language(ui).to_owned();
+    let mut menus = Vec::new();
     let view = ui.picker.view;
+    let panel_width = if p.viewport.0 > 0.0 {
+        PANEL_WIDTH.min((p.viewport.0 - 2.0 * MODAL.margin).max(0.0))
+    } else {
+        PANEL_WIDTH
+    };
     let inset = match view {
+        View::Compare if panel_width < PANEL_WIDTH => 16.0,
         View::Compare => 24.0,
         View::All => 16.0,
     };
@@ -570,11 +723,19 @@ fn sheet(ui: &Ui, p: Paint) -> [El; 2] {
                 &language,
                 &transcription_models::picker_models(&language),
             );
-            header = header.pl(24.0).child(heading(&title));
+            // VibeHex: the first run asked its language already, so its
+            // picker names it with no menu; then the Cloud section.
+            header = header
+                .pl(inset)
+                .child(if ui.picker.setup_language.is_some() {
+                    heading(&title)
+                } else {
+                    compare_heading(ui, p, &language, &mut menus)
+                });
             col()
                 .key("compare-and-cloud")
-                .child(compare::body(ui, p, &entries, &language))
-                .children(cloud::section(ui, p, 24.0)) // VibeHex
+                .child(compare::body(ui, p, &entries, &language, panel_width))
+                .children(cloud::section(ui, p, inset))
         }
         View::All => {
             let shown = shown_models(ui, &language);
@@ -628,7 +789,8 @@ fn sheet(ui: &Ui, p: Paint) -> [El; 2] {
         .key("transcription-picker")
         .role("dialog")
         .label(title)
-        .w(PANEL_WIDTH)
+        .w_full()
+        .max_w(PANEL_WIDTH)
         .radius(p.k.radius.xl)
         .fill(c.bg_base)
         .border(p.hair, c.border_weak)
@@ -638,17 +800,24 @@ fn sheet(ui: &Ui, p: Paint) -> [El; 2] {
         // Presses inside the panel stay inside.
         .on_press(|_: &mut Ui| {})
         .child(header);
-    // The comparison fits; the list scrolls inside the window's height.
+    // The comparison hugs its content and scrolls when a zoomed or short
+    // window constrains it; the full list scrolls inside the window's height.
     panel = match view {
-        View::Compare => panel.child(content),
-        View::All => panel.h(PANEL_HEIGHT).child(super::faded_body(
+        View::Compare => panel.child(super::list_detail::fit_scroll_body(
+            p.k,
+            "picker-compare-scroll",
+            content,
+        )),
+        View::All => panel.h_full().max_h(PANEL_HEIGHT).child(super::faded_body(
             p.k,
             "model-scroll",
             content,
             super::SHEET_FADE,
         )),
     };
-    modal_sheet(p, "picker", panel, close)
+    let mut layers = Vec::from(modal_sheet(p, "picker", panel, close));
+    layers.extend(menus);
+    layers
 }
 
 /// `model`'s preparation label and progress while the service prepares it.
@@ -684,6 +853,7 @@ fn sort_filter_row(ui: &Ui, p: Paint, language: &str) -> El {
     let sort = segmented(
         p,
         "picker-sort",
+        tr("Sort and filter models"),
         &labels,
         ui.picker.sort.index(),
         |ui: &mut Ui, index| ui.picker.sort = Sort::ALL[index],
@@ -1160,5 +1330,35 @@ mod tests {
         open(&mut ui);
         assert_eq!(ui.picker.sort, Sort::Recommended);
         assert!(!ui.picker.supported_only);
+    }
+
+    #[test]
+    fn choosing_an_unsupported_language_uses_an_installed_model_or_opens_the_picker() {
+        let mut ui = ui_with_installed_model();
+        choose_language(&mut ui, "zh");
+        assert!(ui.is_modal(Modal::Picker));
+        assert_eq!(language(&ui), "zh");
+        assert!(matches!(&ui.service, super::super::Service::Fixture(sent) if sent.is_empty()));
+
+        close(&mut ui);
+        assert_eq!(language(&ui), "en");
+
+        ui.picker.installed = Some(vec![
+            TranscriptionModelId::ParakeetUnifiedEnglish,
+            TranscriptionModelId::Qwen3Asr06B,
+        ]);
+        choose_language(&mut ui, "zh");
+        assert!(!ui.is_modal(Modal::Picker));
+        assert!(matches!(
+            &ui.service,
+            super::super::Service::Fixture(sent)
+                if matches!(
+                    sent.as_slice(),
+                    [Request::ChooseModel {
+                        model: TranscriptionModelId::Qwen3Asr06B,
+                        language,
+                    }] if language == "zh"
+                )
+        ));
     }
 }

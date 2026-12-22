@@ -21,7 +21,7 @@ vibehex: false
 
 **Needs.** macOS. Nothing else.
 
-**Good to know.** If the app has closed or VibeHex can't bring it back within half a second, nothing is pasted: you get the error tone, and Paste last dictation has the text. Such a dictation isn't saved to History. Paste last dictation, meetings and Labs › Copy dictation only never switch apps.
+**Good to know.** If the app has closed or VibeHex can't bring it back within half a second, nothing is pasted: you get the error tone, and Paste last dictation has the text. Such a dictation isn't saved to History. Paste last dictation and meetings never switch apps.
 
 **Where.** Labs › Return to app (`labs.return_to_app`).
 

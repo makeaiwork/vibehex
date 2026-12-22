@@ -9,9 +9,9 @@ use super::entry::WordTiming;
 /// start per word between spaces (a piece the model spaced inside counts
 /// once per word). A line whose pieces were joined without spaces (CJK)
 /// counts fewer words than this, and `turn::word_starts` then rejects it.
-pub(super) fn word_times(pieces: &[WordTiming]) -> Vec<u64> {
+pub(super) fn word_times<'a>(pieces: impl IntoIterator<Item = &'a WordTiming>) -> Vec<u64> {
     pieces
-        .iter()
+        .into_iter()
         .flat_map(|piece| {
             std::iter::repeat_n(piece.start_ms, piece.text.split_whitespace().count())
         })

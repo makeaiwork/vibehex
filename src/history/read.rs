@@ -335,6 +335,7 @@ mod tests {
             kind: HistoryKind::Dictation,
             raw_text: "so the qdrant index".into(),
             final_text: "So the Qdrant index.".into(),
+            ocr_prompt: None,
             application: Some("Zed".into()),
             processing: None,
             audio_ms: 900,

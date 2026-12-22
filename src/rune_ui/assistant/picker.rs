@@ -206,7 +206,7 @@ fn choice(p: Paint, conversation: &Conversation, on: bool, now_ms: u64) -> El {
                         .truncate(),
                 ),
         )
-        .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| {
+        .on_press(move |ui: &mut Ui, tx: &mut Tx| {
             tx.settle();
             ui.open = None;
             ui.assistant.open = Some(id);

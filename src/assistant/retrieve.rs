@@ -359,11 +359,11 @@ mod tests {
     fn english_and_russian_find_the_same_article() {
         assert_eq!(
             search("my dictation sticks to the previous word", 1)[0].id,
-            "labs/smart-spacing"
+            "topics/smart-spacing"
         );
         assert_eq!(
             search("текст слипается с предыдущим словом", 1)[0].id,
-            "labs/smart-spacing"
+            "topics/smart-spacing"
         );
     }
 

@@ -8,10 +8,11 @@ use std::thread;
 use std::time::Instant;
 
 use color_eyre::eyre::{Result, WrapErr, eyre};
-use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, TimestampKind, Transcript};
+use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, TimestampKind};
 
 use crate::continuation::InputActivity;
 use crate::dictation::context::ContextSnapshot;
+use crate::dictation::listener_wake::{ListenerWake, WakingSender};
 use crate::dictation::paste_last::LastDictation;
 use crate::dictation::processor::ProcessingObservation;
 use crate::dictation::{DictationClip, correction_watch, pad_for_parakeet};
@@ -102,14 +103,16 @@ struct InferenceJob {
     language: String,
     /// The clip, kept for History while Labs › Keep recordings is on.
     recording: Option<crate::history::Recording>,
+    /// The clip's 16 kHz mono samples, kept in memory for clipboard paste into
+    /// OpenCode Desktop while Labs › Paste dictation audio is on.
+    paste_audio: Option<Vec<f32>>,
     /// See [`JobTimings::send_gate`].
     send_gate: Option<crate::dictation::yolo_mode::SendGate>,
     /// Labs › Stop phrase: the words its capture ended with, read when the
     /// phrase was heard, removed from the transcript before processing.
     stop_phrase: Option<String>,
-    /// VibeHex: why the cloud speech model fell back on a local one, set by
-    /// the engine's run (`transcription::cloud`).
-    fell_back: Arc<Mutex<Option<crate::transcription::cloud::FellBack>>>,
+    /// VibeHex: why the cloud speech model fell back on a local one.
+    fell_back: FellBackSlot,
 }
 
 struct ProcessorJob {
@@ -125,6 +128,8 @@ struct ProcessorJob {
     recording: Option<crate::history::Recording>,
     /// VibeHex: History's speech model line when the cloud model fell back.
     cloud_fallback: Option<String>,
+    paste_audio: Option<Vec<f32>>,
+    ocr_prompt: Option<String>,
 }
 
 /// Pipeline timings carried from inference through output for the final log.
@@ -147,6 +152,8 @@ struct CompletedTranscript {
     nothing: bool,
     /// Corrected local transcript before mode processing.
     raw: String,
+    /// The local OCR text that prompted this transcription, when one did.
+    ocr_prompt: Option<String>,
     application: Option<String>,
     /// [`crate::dictation::context::ContextSnapshot::bundle_name`].
     bundle_name: Option<String>,
@@ -158,6 +165,7 @@ struct CompletedTranscript {
     recording: Option<crate::history::Recording>,
     /// VibeHex: what the dictation read, for its History entry.
     read: Option<crate::history::read::HistoryRead>,
+    paste_audio: Option<Vec<f32>>,
 }
 
 enum OutputJob {
@@ -177,6 +185,10 @@ enum OutputJob {
         target: TranscriptionTarget,
         result: Box<Result<CompletedTranscript, String>>,
     },
+    /// Paste Last's text alone. Every macOS build pastes the newest item
+    /// through [`Self::Recent`] now, so only a build without `hex_capture`
+    /// and the output-order tests still make one.
+    #[cfg_attr(all(hex_capture, not(test)), allow(dead_code))]
     Paste {
         ticket: OutputTicket,
         kind: PasteKind,
@@ -206,57 +218,23 @@ impl OutputJob {
     }
 }
 
-#[derive(Default)]
-struct JobControl {
-    /// A printing stop's reply; dropping the job unanswered tells it the
-    /// dictation was cancelled or failed.
-    print: Mutex<Option<crate::control::PrintReply>>,
-    /// VibeHex: a cloud dictation's audio, for History should no model
-    /// transcribe it (`history::untranscribed`).
-    untranscribed: Mutex<Option<crate::history::untranscribed::Pending>>,
-}
-
-impl JobControl {
-    /// VibeHex: `error`, after a cloud dictation nothing transcribed is kept
-    /// in History, saying so when it was.
-    fn keep_untranscribed(
-        &self,
-        target: TranscriptionTarget,
-        error: String,
-        history: Option<&History>,
-    ) -> String {
-        let pending = self
-            .untranscribed
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take();
-        match pending {
-            Some(pending) => pending.keep(target.history_kind(false), error, history),
-            None => error,
-        }
-    }
-
-    fn answer_print(&self, transcript: crate::control::PrintedTranscript) {
-        if let Some(reply) = self
-            .print
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take()
-        {
-            reply.send(transcript);
-        }
-    }
-}
-
+mod hotkey;
+mod job_control;
 mod ordered;
+mod priority;
+mod process_text;
+use job_control::{FellBackSlot, JobControl, cloud_fallback};
 use ordered::{OrderedOutputs, OutputTicket, TicketKind};
+pub(crate) use priority::{
+    at_background_priority, deprioritize_background_thread, prioritize_inference_thread,
+};
 
 pub struct DictationWorker {
     engine: Option<Arc<TranscriptionEngine>>,
     inference_jobs: Option<SyncSender<InferenceJob>>,
     output_jobs: Option<SyncSender<OutputJob>>,
     events: Receiver<WorkerEvent>,
-    event_sender: mpsc::Sender<WorkerEvent>,
+    event_sender: WakingSender<WorkerEvent>,
     state: Arc<Mutex<WorkerState>>,
     inference_worker: Option<thread::JoinHandle<()>>,
     processor_workers: Vec<thread::JoinHandle<()>>,
@@ -278,6 +256,8 @@ struct WorkerState {
     /// Whether the dictation shortcut, rather than `hex dictation`, started
     /// the capture now recording (Labs › YOLO mode).
     started_by_shortcut: bool,
+    /// The hotkey capture's local OCR context, owned by this capture alone.
+    ocr: Option<crate::dictation::ocr_capture::OcrCapture>,
 }
 
 impl WorkerState {
@@ -295,6 +275,7 @@ impl DictationWorker {
         activity: InputActivity,
         transformations: Arc<crate::personal_commands::TransformationClient>,
         history: Option<History>,
+        wake: ListenerWake,
     ) -> Self {
         const PROCESSOR_WORKERS: usize = 2;
         // Admission caps accepted jobs, so a submitted job always has a slot.
@@ -302,7 +283,10 @@ impl DictationWorker {
             mpsc::sync_channel::<InferenceJob>(MAX_PENDING_OUTPUTS);
         let (processor_jobs, processor_receiver) = mpsc::sync_channel::<ProcessorJob>(4);
         let (output_jobs, output_receiver) = mpsc::sync_channel::<OutputJob>(8);
+        // Every event wakes the listener's idle wait, so a finished job's
+        // paste reaches the HUD without waiting out that sleep (#4021).
         let (event_sender, events) = mpsc::channel();
+        let event_sender = WakingSender::new(event_sender, wake);
         let state = Arc::new(Mutex::new(WorkerState::default()));
 
         let (_, selection) = crate::app_settings::transcription_selection();
@@ -415,11 +399,26 @@ impl DictationWorker {
         context: ContextSnapshot,
         stop_phrase: Option<String>,
     ) -> Result<DictationJobId, &'static str> {
-        self.submit(clip, target, context, None, stop_phrase)
+        self.submit(clip, target, context, None, stop_phrase, None)
+    }
+
+    /// Like [`Self::transcribe`], for a shortcut capture released at
+    /// `released_at`: Labs › YOLO mode's Return counts its delay from there,
+    /// so a dictation that finished early sends early too.
+    pub fn transcribe_released(
+        &self,
+        clip: DictationClip,
+        target: TranscriptionTarget,
+        context: ContextSnapshot,
+        stop_phrase: Option<String>,
+        released_at: Instant,
+    ) -> Result<DictationJobId, &'static str> {
+        self.submit(clip, target, context, None, stop_phrase, Some(released_at))
     }
 
     /// Like a paste, but the transcript (processed unless `raw`) goes to
-    /// `print`.
+    /// `print`. A translation reply gets raw trimmed words, with no processing
+    /// or other output side effects.
     pub fn transcribe_printed(
         &self,
         clip: DictationClip,
@@ -428,12 +427,28 @@ impl DictationWorker {
         context: ContextSnapshot,
         stop_phrase: Option<String>,
     ) -> Result<DictationJobId, &'static str> {
-        let target = if raw {
+        let translation = if let crate::control::PrintReply::Translation(id) = &print {
+            crate::translate::released(*id);
+            Some(*id)
+        } else {
+            None
+        };
+        let target = if translation.is_some() {
+            TranscriptionTarget::Translate
+        } else if raw {
             TranscriptionTarget::RawPrint
         } else {
             TranscriptionTarget::Print
         };
-        self.submit(clip, target, context, Some(print), stop_phrase)
+        match self.submit(clip, target, context, Some(print), stop_phrase, None) {
+            Ok(job) => Ok(job),
+            Err(error) => {
+                if let Some(id) = translation {
+                    crate::translate::transcript(id, crate::control::PrintedTranscript::NoSpeech);
+                }
+                Err(error)
+            }
+        }
     }
 
     fn submit(
@@ -443,6 +458,7 @@ impl DictationWorker {
         context: ContextSnapshot,
         print: Option<crate::control::PrintReply>,
         stop_phrase: Option<String>,
+        released_at: Option<Instant>,
     ) -> Result<DictationJobId, &'static str> {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         let job_id = DictationJobId(state.next_output_sequence()?);
@@ -454,6 +470,11 @@ impl DictationWorker {
         )
         .then(|| state.return_to.take())
         .flatten();
+        // `state` is already locked here; read `ocr` through the guard instead
+        // of re-locking `self.state`, and leave hotkey OCR alone for Service.
+        let mut capture_ocr = (!matches!(target, TranscriptionTarget::Service))
+            .then(|| state.ocr.take())
+            .flatten();
         let (Some(engine), Some(jobs), Some(output)) =
             (&self.engine, &self.inference_jobs, &self.output_jobs)
         else {
@@ -468,54 +489,103 @@ impl DictationWorker {
         let submitted_at = Instant::now();
         let audio_ms = clip.duration_ms();
         let send_gate = (matches!(target, TranscriptionTarget::Paste) && state.started_by_shortcut)
-            .then(crate::dictation::yolo_mode::SendGate::open);
-        // Labs › Words on screen: this capture's terms belong to its
-        // whole-clip run and no other job. Only a model that reads the terms
-        // gives up its live stream, whose vocabulary is fixed when it starts
-        // (before the window was read); a model that ignores them keeps it.
+            .then(|| {
+                let released_at = released_at.unwrap_or_else(Instant::now);
+                crate::dictation::yolo_mode::SendGate::open_at(released_at)
+            });
+        // Words on screen: keep the live stream when the model ignores
+        // vocabulary, when a biased stream (Parakeet) compiled the capture's
+        // exact screen terms at begin, or when a prompt model has none.
         let screen_terms = context.screen_terms.clone();
-        let keeps_stream = screen_terms.is_empty() || !crate::dictation::vocabulary::uses_terms();
-        let stream = clip.take_stream().filter(|_| keeps_stream);
+        let uses_terms = crate::dictation::vocabulary::uses_terms_for(selection.model);
+        let streams_terms = crate::dictation::vocabulary::streams_terms_for(selection.model);
+        let mut stream = clip
+            .take_stream()
+            .filter(|stream| stream.reusable_for(&screen_terms, uses_terms, streams_terms));
+        if let Some(stream) = &mut stream {
+            stream.set_punctuates_downstream(crate::dictation::cleanup::will_punctuate(
+                target.processes(),
+                &language,
+            ));
+        }
         // Pause chunks decoded during the hold heard the terms the window
         // read had found by then: they stand in for the clip's start when
         // those are this capture's terms.
-        let uses_terms = crate::dictation::vocabulary::uses_terms();
         let pause_chunks = clip
             .take_pause_chunks()
             .filter(|chunks| chunks.reusable_for(&selection, &screen_terms, uses_terms));
         let _capture = clip.take_capture_marker();
         let samples = clip.into_transcription_samples();
-        crate::dictation::diagnostics::persist(&samples);
-        let recording = match target {
-            TranscriptionTarget::Service => None,
-            _ => crate::history::Recording::keep(&samples),
-        };
-        // VibeHex: kept for History should the cloud model fail.
-        let application = context.application.clone();
-        let untranscribed = target.history_kind(false).and_then(|_| {
-            crate::history::untranscribed::Pending::of(&selection, &samples, application, audio_ms)
-        });
-        *control
-            .untranscribed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = untranscribed;
+        // Labs › Keep recordings, Labs › Paste dictation audio, and the
+        // retained diagnostic WAV all need this audio after the engine takes
+        // it, so its copy is made here, and only when one of them is on. Their
+        // own work runs once inference is dispatched: nothing a person waits on
+        // sits between the release and the model.
+        let may_retain_audio = target.may_retain_audio();
+        let keep_recording = may_retain_audio
+            && !matches!(target, TranscriptionTarget::Service)
+            && crate::labs::keep_recordings();
+        let paste_audio = matches!(
+            target,
+            TranscriptionTarget::Paste | TranscriptionTarget::RawPaste
+        ) && crate::labs::paste_dictation_audio()
+            && crate::paste::audio_fits_wav_cap(samples.len());
+        let retain_audio = may_retain_audio && crate::dictation::diagnostics::enabled();
+        let copied = (keep_recording || paste_audio || retain_audio).then(|| samples.clone());
+        // VibeHex: kept for History should the cloud model fail, so its audio
+        // is copied before the engine takes it, whatever the switches above say.
+        control.hold_audio(
+            target,
+            &selection,
+            &samples,
+            context.application.clone(),
+            audio_ms,
+        );
         let prepare_ms = submitted_at.elapsed().as_millis();
-        let fell_back = Arc::new(Mutex::new(None)); // VibeHex: `transcription::cloud`
+        let fell_back = FellBackSlot::default(); // VibeHex: `transcription::cloud`
         let ran = fell_back.clone();
         let offline = Box::new(move |model: &mut WarmTranscriber, samples: Vec<f32>| {
             let _busy = DictationInference::begin();
             let transcriber = model
                 .activate(&selection)
                 .map_err(|error| error.to_string())?;
-            let text = crate::dictation::vocabulary::for_capture(&screen_terms, || {
-                transcriber.transcribe(samples)
-            });
+            let heard = crate::dictation::ocr_capture::with_ocr_prompt(
+                capture_ocr.as_mut(),
+                |ocr_prompt| {
+                    crate::dictation::vocabulary::for_capture(&screen_terms, || {
+                        transcriber
+                            .transcribe_with_language(samples)
+                            .map(|mut heard| {
+                                heard.ocr_prompt = ocr_prompt.map(str::to_owned);
+                                heard
+                            })
+                    })
+                },
+            );
+            // VibeHex: whether the cloud model fell back on a local one.
             *ran.lock().unwrap_or_else(|error| error.into_inner()) = transcriber.take_fell_back();
-            text.map_err(|error| error.to_string())
+            heard.map_err(|error| error.to_string())
         });
         let transcript = engine
             .finish_with_chunks(stream, pause_chunks, samples, offline)
             .map_err(|_| "dictation worker is unavailable")?;
+        let (recording, paste_audio) = match copied {
+            Some(audio) => {
+                if retain_audio {
+                    crate::dictation::diagnostics::persist_in_background(&audio);
+                }
+                match (keep_recording, paste_audio) {
+                    (true, true) => {
+                        let paste_samples = (!audio.is_empty()).then(|| audio.clone());
+                        (crate::history::Recording::keep_owned(audio), paste_samples)
+                    }
+                    (true, false) => (crate::history::Recording::keep_owned(audio), None),
+                    (false, true) => (None, (!audio.is_empty()).then_some(audio)),
+                    (false, false) => (None, None),
+                }
+            }
+            None => (None, None),
+        };
         let ticket = OutputTicket::new(
             job_id.0,
             TicketKind::Dictation { job_id, target },
@@ -536,6 +606,7 @@ impl DictationWorker {
             return_to,
             language,
             recording,
+            paste_audio,
             send_gate,
             stop_phrase,
             fell_back,
@@ -593,18 +664,21 @@ impl DictationWorker {
             .map_err(|_| "dictation worker is unavailable")
     }
 
+    /// Pastes the newest dictation or Annotate capture, as a tap of Paste
+    /// Last does.
     pub fn paste_last(&self) -> Result<(), &'static str> {
         #[cfg(hex_capture)]
-        if crate::paste::recent::enabled() {
-            return self.paste_recent(crate::paste::recent::Request {
-                id: None,
-                target: crate::paste::recent::Target::capture()
-                    .ok_or("could not confirm the paste target")?,
-            });
-        }
+        return self.paste_recent(crate::paste::recent::Request {
+            id: None,
+            version: Default::default(),
+            target: crate::paste::recent::Target::capture()
+                .ok_or("could not confirm the paste target")?,
+        });
+        #[cfg(not(hex_capture))]
         self.submit_paste(PasteKind::LastTranscript)
     }
 
+    #[cfg(not(hex_capture))]
     fn submit_paste(&self, kind: PasteKind) -> Result<(), &'static str> {
         self.enqueue_paste(kind, |ticket| OutputJob::Paste { ticket, kind })
     }
@@ -700,7 +774,7 @@ fn run_output_worker(
     activity: InputActivity,
     history: Option<History>,
     state: &Mutex<WorkerState>,
-    events: &mpsc::Sender<WorkerEvent>,
+    events: &WakingSender<WorkerEvent>,
 ) {
     let mut paster = Paster::new(activity);
     let mut last_transcript = None;
@@ -759,7 +833,7 @@ fn run_output_worker(
                 }
                 job => finish_output(
                     job,
-                    &mut |text, mode| paster.paste(text, mode),
+                    &mut |text, mode, audio| paster.paste_with_audio(text, mode, audio),
                     &mut last_transcript,
                     history.as_ref(),
                     &mut pending,
@@ -785,7 +859,7 @@ fn run_output_worker(
 fn run_processor_worker(
     jobs: &Mutex<Receiver<ProcessorJob>>,
     output: &SyncSender<OutputJob>,
-    events: &mpsc::Sender<WorkerEvent>,
+    events: &WakingSender<WorkerEvent>,
     transformations: &crate::personal_commands::TransformationClient,
 ) {
     loop {
@@ -794,13 +868,16 @@ fn run_processor_worker(
             .unwrap_or_else(|error| error.into_inner())
             .recv();
         let Ok(job) = job else { break };
-        let mut processed =
-            process_job_text(&job, crate::dictation::config::dictation_profiles, || {
+        let mut processed = process_text::process_job_text(
+            &job,
+            crate::dictation::config::dictation_profiles,
+            || {
                 let _ = events.send(WorkerEvent::Stage {
                     job_id: job.job_id,
                     stage: DictationJobStage::Processing,
                 });
-            });
+            },
+        );
         processed.apply_transformations(
             transformations,
             &job.context,
@@ -810,11 +887,21 @@ fn run_processor_worker(
         if let Some(observation) = &processed.observation
             && let Some(error) = &observation.fallback
         {
-            tracing::warn!(
-                profile = observation.profile,
-                %error,
-                "dictation processing fell back to the previous pipeline output"
-            );
+            // Detect leaves a dictation to the English cleanup as heard on
+            // purpose; History names why, and the log is no warning (#3767).
+            if crate::dictation::cleanup::skipped_on_detect_language(observation) {
+                tracing::info!(
+                    profile = observation.profile,
+                    reason = %error,
+                    "dictation cleanup skipped: the dictation language is Detect"
+                );
+            } else {
+                tracing::warn!(
+                    profile = observation.profile,
+                    %error,
+                    "dictation processing fell back to the previous pipeline output"
+                );
+            }
         }
         if output
             .send(OutputJob::Completed {
@@ -830,12 +917,14 @@ fn run_processor_worker(
                     text: processed.text,
                     nothing: processed.nothing,
                     raw: job.text,
+                    ocr_prompt: job.ocr_prompt,
                     application: job.context.application,
                     bundle_name: job.context.bundle_name,
                     return_to: job.return_to,
                     timings: job.timings,
                     processing: processed.observation,
                     recording: job.recording,
+                    paste_audio: job.paste_audio,
                 })),
             })
             .is_err()
@@ -843,34 +932,6 @@ fn run_processor_worker(
             break;
         }
     }
-}
-
-/// Select processing when the worker reaches the job; the stage precedes processing.
-fn process_job_text(
-    job: &ProcessorJob,
-    profiles: impl FnOnce() -> crate::dictation::processor::Profiles,
-    processing: impl FnOnce(),
-) -> crate::dictation::processor::Processed {
-    let profiles = profiles();
-    // A voice prompt can run a request even when the mode's own rewrite and
-    // transformations are off, so the HUD shows its stage too.
-    if profiles.processes(&job.context)
-        || profiles.voice_prompts(
-            &job.text,
-            &job.language,
-            &job.context,
-            crate::dictation::processor::Source::Dictation,
-        )
-    {
-        processing();
-    }
-    profiles.process_cancellable(
-        &job.text,
-        &job.language,
-        &job.context,
-        &AtomicBool::new(false),
-        crate::dictation::processor::Source::Dictation,
-    )
 }
 
 #[cfg(hex_capture)]
@@ -886,9 +947,9 @@ fn run_inference_worker(
     jobs: Receiver<InferenceJob>,
     processor_jobs: &SyncSender<ProcessorJob>,
     output: &SyncSender<OutputJob>,
-    events: &mpsc::Sender<WorkerEvent>,
+    events: &WakingSender<WorkerEvent>,
 ) {
-    while let Ok(job) = jobs.recv() {
+    while let Ok(mut job) = jobs.recv() {
         let _busy = DictationInference::begin();
         let _ = events.send(WorkerEvent::Stage {
             job_id: job.job_id,
@@ -900,6 +961,7 @@ fn run_inference_worker(
         let audio_ms = job.audio_ms;
         let transcript = job.transcript.wait();
         let cloud_fallback = cloud_fallback(&job.fell_back); // VibeHex
+        let mut ocr_prompt = None;
         let result = transcript.map(|transcribed| {
             tracing::info!(
                 source = transcribed.source.label(),
@@ -907,6 +969,9 @@ fn run_inference_worker(
                 audio_ms,
                 "transcribed dictation"
             );
+            job.context.transcription_model = transcribed.model;
+            job.context.heard_language = transcribed.language;
+            ocr_prompt = transcribed.ocr_prompt;
             let raw = transcribed.text;
             // Labs › Stop phrase: the words that finished this capture never
             // reach the text, and a capture that was only the phrase reads as
@@ -951,6 +1016,8 @@ fn run_inference_worker(
                         timings,
                         recording: job.recording,
                         cloud_fallback,
+                        paste_audio: job.paste_audio,
+                        ocr_prompt,
                     })
                     .is_err()
                 {
@@ -963,10 +1030,12 @@ fn run_inference_worker(
                 let application = job.context.application;
                 let bundle_name = job.context.bundle_name;
                 let recording = job.recording;
+                let paste_audio = job.paste_audio;
                 let result = result.map(|text| CompletedTranscript {
                     raw: text.clone(),
                     text,
                     nothing: false,
+                    ocr_prompt,
                     application,
                     bundle_name,
                     return_to: job.return_to,
@@ -974,6 +1043,7 @@ fn run_inference_worker(
                     processing: None,
                     recording,
                     read,
+                    paste_audio,
                 });
                 if output
                     .send(OutputJob::Completed {
@@ -992,19 +1062,6 @@ fn run_inference_worker(
     }
 }
 
-/// VibeHex: when the cloud speech model fell back on a local one for this
-/// dictation, says so beside the HUD and gives History's speech model line.
-fn cloud_fallback(
-    fell_back: &Mutex<Option<crate::transcription::cloud::FellBack>>,
-) -> Option<String> {
-    let fell_back = fell_back
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .take()?;
-    crate::rune_ui::live_text::show_notice(fell_back.notice(), std::time::Duration::from_secs(6));
-    Some(fell_back.history_label())
-}
-
 fn join_worker(worker: Option<thread::JoinHandle<()>>, name: &str) {
     if let Some(worker) = worker
         && worker.join().is_err()
@@ -1012,27 +1069,6 @@ fn join_worker(worker: Option<thread::JoinHandle<()>>, name: &str) {
         tracing::error!(worker = name, "worker panicked during shutdown");
     }
 }
-
-#[cfg(target_os = "macos")]
-pub(crate) fn prioritize_inference_thread() {
-    // ggml worker pthreads start at default QoS instead of inheriting this
-    // class; GGUF sessions use one decoder thread so decoding stays here.
-    const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
-    unsafe extern "C" {
-        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
-    }
-    // SAFETY: This configures only the calling worker thread using the public
-    // macOS pthread QoS API. Relative priority zero is valid for this class.
-    let status = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
-    if status == 0 {
-        tracing::info!("dictation inference worker uses user-interactive QoS");
-    } else {
-        tracing::warn!(status, "could not raise dictation inference worker QoS");
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn prioritize_inference_thread() {}
 
 static DICTATION_INFERENCE: AtomicUsize = AtomicUsize::new(0);
 
@@ -1061,39 +1097,9 @@ pub(crate) fn dictation_busy() -> bool {
         || crate::audio::recording_environment::intentional_recording_active()
 }
 
-/// Runs `work` at utility QoS on the dictation inference thread, then
-/// restores its user-interactive class.
-pub(crate) fn at_background_priority<R>(work: impl FnOnce() -> R) -> R {
-    const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
-    const QOS_CLASS_UTILITY: u32 = 0x11;
-    unsafe extern "C" {
-        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
-    }
-    // SAFETY: These configure only the calling thread using the public macOS
-    // pthread QoS API. Relative priority zero is valid for both classes.
-    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) };
-    let result = work();
-    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
-    result
-}
-
-/// Runs the calling thread at utility QoS for background transcription.
-pub(crate) fn deprioritize_background_thread() {
-    const QOS_CLASS_UTILITY: u32 = 0x11;
-    unsafe extern "C" {
-        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
-    }
-    // SAFETY: This configures only the calling thread using the public macOS
-    // pthread QoS API. Relative priority zero is valid for this class.
-    let status = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) };
-    if status != 0 {
-        tracing::warn!(status, "could not lower background transcription QoS");
-    }
-}
-
 fn finish_output(
     job: OutputJob,
-    paste: &mut impl FnMut(&str, PasteMode) -> Result<String>,
+    paste: &mut impl FnMut(&str, PasteMode, Option<&[f32]>) -> Result<String>,
     last_transcript: &mut Option<LastDictation>,
     history: Option<&History>,
     pending: &mut PendingSend,
@@ -1149,7 +1155,7 @@ fn finish_output(
                 PasteKind::LastTranscript => output_history::paste_last(
                     last_transcript.as_ref(),
                     history.and_then(History::recovered_output),
-                    paste,
+                    &mut |text, mode| paste(text, mode, None),
                 ),
             };
             ticket.settle();
@@ -1190,14 +1196,19 @@ impl Parakeet {
         Ok(parakeet)
     }
 
-    /// Streams decode like offline runs, at segment timestamps: only the text
-    /// of a stream is used.
+    /// Streams decode like untimed offline runs, at segment timestamps: only
+    /// the text of a stream is used.
     fn stream_run_options(&self) -> RunOptions {
+        self.text_run_options()
+    }
+
+    /// [`Self::options`] for a run whose caller keeps only the text and the
+    /// detected language. Word timings cost a model such as Cohere Transcribe
+    /// 2 an extra alignment pass that such a run throws away (#4018); timed
+    /// runs keep [`Self::options`] unchanged.
+    fn text_run_options(&self) -> RunOptions {
         RunOptions {
-            timestamps: match self.options.timestamps {
-                TimestampKind::Word | TimestampKind::Token => TimestampKind::Segment,
-                timestamps => timestamps,
-            },
+            timestamps: text_timestamps(self.options.timestamps),
             ..self.options.clone()
         }
     }
@@ -1290,10 +1301,10 @@ impl Parakeet {
             },
             ..Default::default()
         };
-        if let (Some(selection), Some(definition)) = (selection, definition) {
+        if let (Some(selection), Some(definition)) = (selection, &definition) {
             let runtime_language = crate::transcription::gguf_session::validate_gguf_artifact(
                 model_path,
-                &definition,
+                definition,
                 &architecture,
                 &variant,
                 selection,
@@ -1314,7 +1325,10 @@ impl Parakeet {
             }
             options.language = runtime_language;
         }
-        let session = OfflineGgufSession::new(model)?;
+        let mut session = OfflineGgufSession::new(model)?;
+        if let (Some(selection), Some(definition)) = (selection, &definition) {
+            session.limit_auto_languages(definition, &selection.language);
+        }
         let weights_bytes = std::fs::metadata(model_path).map_or(0, |meta| meta.len() as usize);
         Ok(Self {
             session,
@@ -1334,7 +1348,8 @@ impl Parakeet {
     /// them out, and the next run pays to bring them back. A prewarm pays that
     /// before the audio arrives, and is skipped right after another run.
     pub(crate) fn prewarm(&mut self) -> Result<()> {
-        if self.session.ran_recently() {
+        // Apple silicon has no discrete GPU to power down between runs.
+        if self.session.ran_recently(false) {
             return Ok(());
         }
         let started = Instant::now();
@@ -1387,8 +1402,17 @@ impl Parakeet {
     /// whole-clip padding; chunks only apply the minimum duration, never
     /// another model-specific trailing context.
     pub fn transcribe(&mut self, samples: &[f32]) -> Result<String> {
+        self.transcribe_with_language(samples)
+            .map(|heard| heard.text)
+    }
+
+    /// [`Self::transcribe`] with the language the model reported hearing.
+    pub(crate) fn transcribe_with_language(
+        &mut self,
+        samples: &[f32],
+    ) -> Result<crate::transcription::Heard> {
         self.session
-            .transcribe_chunked(samples, &self.options, self.max_audio_samples)
+            .transcribe_chunked(samples, &self.text_run_options(), self.max_audio_samples)
     }
 
     /// [`Self::transcribe`] with the model's own segment and word times,
@@ -1407,10 +1431,37 @@ impl Parakeet {
         crate::transcription::gguf_session::timestamp_level(self.options.timestamps)
     }
 
-    pub fn transcribe_segments(&mut self, samples: &[f32]) -> Result<Transcript> {
+    pub fn transcribe_segments(
+        &mut self,
+        samples: &[f32],
+    ) -> Result<crate::transcription::transcript::Transcript> {
         self.session
-            .run(samples, &self.options)
-            .wrap_err("transcription failed")
+            .transcribe_chunked_timed(samples, &self.options, self.max_audio_samples)
+    }
+
+    /// [`Self::transcribe_segments`] in `language` for this run only, on the
+    /// weights already loaded (Labs › Transcribe meetings again).
+    pub fn transcribe_segments_in(
+        &mut self,
+        samples: &[f32],
+        language: &str,
+    ) -> Result<crate::transcription::transcript::Transcript> {
+        let hint = self
+            .model_id()
+            .and_then(|model| crate::transcription::models::language_hint(model, language));
+        let saved = std::mem::replace(&mut self.options.language, hint);
+        let result = self.transcribe_segments(samples);
+        self.options.language = saved;
+        result
+    }
+}
+
+/// The timestamps a text-only run asks for: segments instead of word or
+/// token timings, which only a timed caller reads.
+fn text_timestamps(timestamps: TimestampKind) -> TimestampKind {
+    match timestamps {
+        TimestampKind::Word | TimestampKind::Token => TimestampKind::Segment,
+        timestamps => timestamps,
     }
 }
 
@@ -1423,6 +1474,19 @@ mod tests {
     use super::*;
 
     use crate::dictation::resample_for_parakeet;
+
+    #[test]
+    fn text_only_runs_skip_word_alignment() {
+        for (asked, text_only) in [
+            (TimestampKind::Word, TimestampKind::Segment),
+            (TimestampKind::Token, TimestampKind::Segment),
+            (TimestampKind::Segment, TimestampKind::Segment),
+            (TimestampKind::Auto, TimestampKind::Auto),
+            (TimestampKind::None, TimestampKind::None),
+        ] {
+            assert!(text_timestamps(asked) == text_only);
+        }
+    }
 
     fn processing_job(target: TranscriptionTarget) -> ProcessorJob {
         ProcessorJob {
@@ -1444,7 +1508,58 @@ mod tests {
             },
             recording: None,
             cloud_fallback: None,
+            paste_audio: None,
+            ocr_prompt: None,
         }
+    }
+
+    #[test]
+    fn submitting_takes_hotkey_ocr_without_relocking_state_and_skips_service() {
+        let (engine, _commands) = TranscriptionEngine::for_test();
+        let (inference_jobs, _inference_rx) = mpsc::sync_channel(2);
+        let (output_jobs, _output_rx) = mpsc::sync_channel(2);
+        let (event_sender, events) = mpsc::channel();
+        let event_sender = WakingSender::new(event_sender, ListenerWake::default());
+        let worker = DictationWorker {
+            engine: Some(Arc::new(engine)),
+            inference_jobs: Some(inference_jobs),
+            output_jobs: Some(output_jobs),
+            events,
+            event_sender,
+            state: Arc::new(Mutex::new(WorkerState::default())),
+            inference_worker: None,
+            processor_workers: Vec::new(),
+            output_worker: None,
+        };
+
+        worker.begin_hotkey(crate::dictation::ocr_capture::OcrCapture::default());
+        assert!(worker.state.lock().unwrap().ocr.is_some());
+
+        worker
+            .transcribe(
+                DictationClip::for_test(vec![0.25; 1_600]),
+                TranscriptionTarget::Service,
+                ContextSnapshot::default(),
+                None,
+            )
+            .expect("service submit must not deadlock");
+        assert!(
+            worker.state.lock().unwrap().ocr.is_some(),
+            "service clip must leave the hotkey OCR pin alone"
+        );
+
+        worker
+            .transcribe(
+                DictationClip::for_test(vec![0.25; 1_600]),
+                TranscriptionTarget::Paste,
+                ContextSnapshot::default(),
+                None,
+            )
+            .expect("hotkey submit must not deadlock while taking OCR pin");
+        assert!(
+            worker.state.lock().unwrap().ocr.is_none(),
+            "hotkey clip takes its OCR pin"
+        );
     }
 
     #[test]
@@ -1455,7 +1570,7 @@ mod tests {
         for transformations in [vec![], vec!["fixture-transform".to_string()]] {
             let loaded = Cell::new(false);
             let stage_sent = Cell::new(false);
-            let processed = process_job_text(
+            let processed = process_text::process_job_text(
                 &processing_job(TranscriptionTarget::Paste),
                 || {
                     assert!(!stage_sent.get());
@@ -1526,7 +1641,7 @@ mod tests {
     #[test]
     fn yolo_sends_yep_only_after_a_successful_paste() {
         use crate::app_settings::LabsSettings;
-        use crate::dictation::yolo_mode::{ESCAPE_WINDOW, SendGate};
+        use crate::dictation::yolo_mode::{RETURN_DELAY, SendGate};
         use std::sync::atomic::AtomicU64;
         static ESCAPES: AtomicU64 = AtomicU64::new(0);
         let mut labs = LabsSettings {
@@ -1555,17 +1670,23 @@ mod tests {
                     raw: "yep".into(),
                     text: text.into(),
                     nothing: false,
+                    ocr_prompt: None,
                     application: Some(app.into()),
                     bundle_name: None,
                     return_to: None,
                     timings: JobTimings {
                         audio_ms: 1_000,
-                        send_gate: Some(SendGate::on(&ESCAPES, Instant::now() - ESCAPE_WINDOW)),
+                        send_gate: Some(SendGate::on(
+                            &ESCAPES,
+                            Instant::now() - RETURN_DELAY,
+                            Instant::now(),
+                        )),
                         ..processing_job(TranscriptionTarget::Paste).timings
                     },
                     processing: None,
                     recording: None,
                     read: None,
+                    paste_audio: None,
                 })
                 .map_err(str::to_owned);
             finish_output(
@@ -1576,13 +1697,17 @@ mod tests {
                     target: TranscriptionTarget::Paste,
                     result: Box::new(result),
                 },
-                &mut paste,
+                &mut |text, mode, _| paste(text, mode),
                 &mut Some(LastDictation::new("older dictation".to_owned(), false)),
                 None,
                 &mut pending,
             );
             // Return waits on the worker's loop, never inside the delivery.
-            pending.resolve(crate::dictation::context::frontmost_pid(), &mut paste, None);
+            // A test names the app the paste landed in, so Return's
+            // destination doesn't depend on this machine's front app (a
+            // headless runner reports none).
+            pending.landing_in(1);
+            pending.resolve(Some(1), &mut paste, None);
             calls
         };
         assert_eq!(
@@ -1620,6 +1745,7 @@ mod tests {
                     text: text.into(),
                     nothing: false,
                     raw: text.into(),
+                    ocr_prompt: None,
                     application: None,
                     bundle_name: None,
                     return_to: None,
@@ -1634,9 +1760,10 @@ mod tests {
                     processing: None,
                     recording: None,
                     read: None,
+                    paste_audio: None,
                 })),
             },
-            &mut |_, _| Err(eyre!("clipboard changed while Hex was preserving it")),
+            &mut |_, _, _| Err(eyre!("clipboard changed while Hex was preserving it")),
             &mut last_transcript,
             None,
             &mut PendingSend::default(),
@@ -1653,6 +1780,79 @@ mod tests {
     }
 
     #[test]
+    fn translation_answers_private_sink_once_for_raw_trimmed_silent_and_failed_text() {
+        let crate::dictation::modes::output::PreparedTranscript::Ready(text) =
+            crate::dictation::modes::output::prepare_transcript(
+                "  raw words  \n".into(),
+                None,
+                TranscriptionTarget::Translate,
+            )
+        else {
+            panic!("translation was not ready");
+        };
+        let completed = |text: &str| CompletedTranscript {
+            raw: text.into(),
+            text: text.into(),
+            nothing: false,
+            ocr_prompt: None,
+            application: None,
+            bundle_name: None,
+            return_to: None,
+            timings: processing_job(TranscriptionTarget::Translate).timings,
+            processing: None,
+            recording: None,
+            read: None,
+            paste_audio: None,
+        };
+        let cases = [
+            (
+                Ok(completed(&text)),
+                crate::control::PrintedTranscript::Text("raw words".into()),
+            ),
+            (
+                Ok(completed("")),
+                crate::control::PrintedTranscript::NoSpeech,
+            ),
+            (
+                Err("transcription failed".into()),
+                crate::control::PrintedTranscript::Failed("transcription failed".into()),
+            ),
+        ];
+        for (result, expected) in cases {
+            let (reply, printed) = crate::control::PrintReply::channel();
+            let control = Arc::new(JobControl {
+                print: Mutex::new(Some(reply)),
+                ..JobControl::default()
+            });
+            let mut last = Some(LastDictation::new("older".into(), false));
+            let event = finish_output(
+                OutputJob::Completed {
+                    ticket: OutputTicket::for_test(1),
+                    job_id: DictationJobId(1),
+                    control,
+                    target: TranscriptionTarget::Translate,
+                    result: Box::new(result),
+                },
+                &mut |text, _, _| panic!("translation pasted {text}"),
+                &mut last,
+                None,
+                &mut PendingSend::default(),
+            );
+            assert!(matches!(
+                event,
+                WorkerEvent::Completed {
+                    target: TranscriptionTarget::Translate,
+                    ..
+                }
+            ));
+            assert_eq!(printed.try_recv(), Ok(expected));
+            assert!(printed.try_recv().is_err());
+            assert_eq!(last.as_ref().map(LastDictation::text), Some("older"));
+        }
+        assert!(!TranscriptionTarget::Translate.may_retain_audio());
+    }
+
+    #[test]
     fn paste_last_reinserts_a_signed_dictation_standalone() {
         for (signed, expected) in [(true, "standalone"), (false, "continue")] {
             let mut last_transcript = Some(LastDictation::new(
@@ -1665,7 +1865,7 @@ mod tests {
                     ticket: OutputTicket::for_test(1),
                     kind: PasteKind::LastTranscript,
                 },
-                &mut |text, paste_mode| {
+                &mut |text, paste_mode, _| {
                     assert_eq!(text, "we ship friday\nSent from Hex");
                     mode = Some(match paste_mode {
                         PasteMode::Standalone => "standalone",
@@ -1716,6 +1916,7 @@ mod tests {
                         text: text.into(),
                         nothing: false,
                         raw: text.into(),
+                        ocr_prompt: None,
                         application: Some("Call".into()),
                         bundle_name: None,
                         return_to: None,
@@ -1730,9 +1931,10 @@ mod tests {
                         processing: None,
                         recording: None,
                         read: None,
+                        paste_audio: None,
                     })),
                 },
-                &mut |pasted_text, mode| {
+                &mut |pasted_text, mode, _| {
                     pasted = Some((pasted_text.to_string(), mode));
                     Ok(pasted_text.to_owned())
                 },
@@ -1788,6 +1990,7 @@ mod tests {
                 text: "a long message".into(),
                 nothing: false,
                 raw: "a long message".into(),
+                ocr_prompt: None,
                 application: None,
                 bundle_name: None,
                 return_to: None,
@@ -1797,11 +2000,12 @@ mod tests {
                     audio_ms: 3_000,
                     prepare_ms: 0,
                     inference_ms: 0,
-                    send_gate: Some(SendGate::open()),
+                    send_gate: Some(SendGate::open_at(Instant::now())),
                 },
                 processing: None,
                 recording: None,
                 read: None,
+                paste_audio: None,
             };
             record_history(&history, TranscriptionTarget::Paste, sent, &mut completed);
         }
@@ -1839,7 +2043,11 @@ mod tests {
             after: String::new(),
         });
         // A mode that doesn't clean up: read, and given to nothing.
-        let processed = process_job_text(&job, || Profiles::new(Profile::new("Global", "")), || {});
+        let processed = process_text::process_job_text(
+            &job,
+            || Profiles::new(Profile::new("Global", "")),
+            || {},
+        );
         for (target, context) in [
             (TranscriptionTarget::Service, &job.context),
             (TranscriptionTarget::Paste, &ContextSnapshot::default()),
@@ -1849,6 +2057,7 @@ mod tests {
                 text: processed.text.clone(),
                 nothing: false,
                 raw: job.text.clone(),
+                ocr_prompt: None,
                 application: None,
                 bundle_name: None,
                 return_to: None,
@@ -1856,6 +2065,7 @@ mod tests {
                 processing: None,
                 recording: None,
                 read: HistoryRead::of(context, &processed.read),
+                paste_audio: None,
             };
             record_history(&history, target, false, &mut completed);
         }
@@ -1901,6 +2111,7 @@ mod tests {
     fn ordered_waiting_outputs_remain_bounded_after_channel_drain() {
         let (output_sender, output_receiver) = mpsc::sync_channel(1);
         let (event_sender, events) = mpsc::channel();
+        let event_sender = WakingSender::new(event_sender, ListenerWake::default());
         let worker = DictationWorker {
             engine: None,
             inference_jobs: None,
@@ -1914,17 +2125,27 @@ mod tests {
                 skipped: BTreeSet::new(),
                 return_to: None,
                 started_by_shortcut: false,
+                ocr: None,
             })),
             inference_worker: None,
             processor_workers: Vec::new(),
             output_worker: None,
         };
         let mut ordered = OrderedOutputs::default();
+        // Paste Last itself now names a live front app to paste into (#3737),
+        // so this test of the output queue enqueues the paste as a build
+        // without capture does, as the `OutputJob::Paste` docs say.
+        let enqueue = || {
+            worker.enqueue_paste(PasteKind::LastTranscript, |ticket| OutputJob::Paste {
+                ticket,
+                kind: PasteKind::LastTranscript,
+            })
+        };
         for _ in 1..MAX_PENDING_OUTPUTS {
-            worker.paste_last().unwrap();
+            enqueue().unwrap();
             assert!(ordered.push(output_receiver.try_recv().unwrap()).is_empty());
         }
-        assert_eq!(worker.paste_last(), Err("dictation queue is full"));
+        assert_eq!(enqueue(), Err("dictation queue is full"));
         assert_eq!(ordered.waiting.len(), MAX_PENDING_OUTPUTS - 1);
         assert_eq!(
             worker.state.lock().unwrap().next_sequence,
@@ -1932,7 +2153,7 @@ mod tests {
         );
 
         worker.state.lock().unwrap().jobs.remove(&DictationJobId(0));
-        worker.paste_last().unwrap();
+        enqueue().unwrap();
         assert_eq!(
             output_receiver.try_recv().unwrap().sequence(),
             MAX_PENDING_OUTPUTS as u64
@@ -1975,7 +2196,7 @@ mod tests {
             Box::new(move |model, samples| {
                 model
                     .activate(&selection)
-                    .and_then(|model| model.transcribe(samples))
+                    .and_then(|model| model.transcribe_with_language(samples))
                     .map_err(|error| error.to_string())
             })
         };
@@ -2146,7 +2367,7 @@ mod tests {
             Box::new(move |model, samples| {
                 model
                     .activate(&selection)
-                    .and_then(|model| model.transcribe(samples))
+                    .and_then(|model| model.transcribe_with_language(samples))
                     .map_err(|error| error.to_string())
             })
         };
@@ -2428,8 +2649,10 @@ mod tests {
             "silence never reaches the model"
         );
 
-        // A busy dictation holds the chunk back until it is idle.
-        let busy = DictationInference::begin();
+        // A busy dictation holds the chunk back until it is idle: the engine
+        // it shares is dictating, as a live stream or a finish marks it.
+        engine.share();
+        engine.set_dictating_for_test(true);
         let request = {
             let weak = weak.clone();
             thread::spawn(move || {
@@ -2445,7 +2668,7 @@ mod tests {
                 .recv_timeout(std::time::Duration::from_millis(200))
                 .is_err()
         );
-        drop(busy);
+        engine.set_dictating_for_test(false);
         let command = commands
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap();

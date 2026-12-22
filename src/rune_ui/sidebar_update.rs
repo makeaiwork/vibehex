@@ -2,46 +2,113 @@
 //! switch, and under Restart to update what the staged dev build changed.
 //! It sits above Assistant; About has the same button (`about::update`).
 
-use super::sidebar::NAV_ROW_GAP;
+use super::controls::PushSize;
+use super::sidebar::{BOTTOM, SIDEBAR_PAD};
 use super::*;
 
 const SHOWN: usize = 3;
-/// What's new's line.
-const LINK_LINE: f32 = 20.0;
+const NOTES_TOP: f32 = 4.0;
+const NOTE_GAP: f32 = 2.0;
+/// Release notes' line.
+const LINK_LINE: f32 = 24.0;
 
-/// Above Assistant, one row's gap from it as between the items at the top:
-/// an update to take and, under it, what the staged dev build changed or
-/// why this Windows copy can't update itself.
-pub(super) fn group(ui: &Ui, p: Paint) -> Option<El> {
+/// VibeHex: above Assistant, an update to take and, under it, what the
+/// staged build changed or why this Windows copy can't update itself.
+pub(super) fn group(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> Option<El> {
     Some(
         col()
             .key("sidebar-update-group")
-            .mb(NAV_ROW_GAP / 2.0)
             .child(control(ui, p)?)
-            .children(notes(ui, p))
+            .children(notes(ui, p, cx))
             .children(blocked(ui, p)),
     )
 }
 
-/// An available update, as a secondary button with a dot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum MeetingHold {
+    Recording,
+    Finishing,
+}
+
+impl MeetingHold {
+    pub(super) fn reason(self) -> &'static str {
+        match self {
+            Self::Recording => tr("VibeHex is recording a meeting. You can restart once it ends."),
+            Self::Finishing => {
+                tr("VibeHex is finishing the recording. You can restart when it’s done.")
+            }
+        }
+    }
+}
+
+/// The updater's guard decides when it's safe; the recorder mirror only
+/// explains why. Neither change necessarily alters the service snapshot.
+pub(super) fn poll(ui: &mut Ui) -> bool {
+    ui.live() && sync_hold(ui, crate::meeting::recording())
+}
+
+fn sync_hold(ui: &mut Ui, busy: bool) -> bool {
+    let hold = ui.view.as_ref().and_then(|view| {
+        crate::updater::offer_hold(&view.update_status, busy)?;
+        Some(if crate::meeting::active::capturing() {
+            MeetingHold::Recording
+        } else {
+            MeetingHold::Finishing
+        })
+    });
+    if ui.restart_hold == hold {
+        return false;
+    }
+    ui.restart_hold = hold;
+    true
+}
+
+/// An available update, as a small secondary button led by its glyph.
 fn control(ui: &Ui, p: Paint) -> Option<El> {
-    let offer = crate::updater::offer(&ui.view.as_ref()?.update_status)?;
+    let status = &ui.view.as_ref()?.update_status;
+    let offer = crate::updater::offer(status)?;
+    let hold = ui.restart_hold;
     let action = offer.action;
+    let label = if hold.is_some() {
+        tr("Restart after meeting").to_owned()
+    } else {
+        offer.label
+    };
+    let glyph = match status {
+        DesktopUpdateStatus::ReadyToRestart => &sidebar_v2::UPDATE_RESTART,
+        DesktopUpdateStatus::SwitchAvailable { .. } => &sidebar_v2::UPDATE_SWITCH,
+        _ => &sidebar_v2::UPDATE_DOWNLOAD,
+    };
     // An available update is a state, not the screen's main action.
+    let button = rune_kit::Button::new(label)
+        .variant(rune_kit::ButtonVariant::Neutral)
+        .disabled(hold.is_some())
+        .on_press(move |ui: &mut Ui| ui.send(Request::Desktop(action.clone())))
+        .leading_with(move |color| icon(glyph, 16.0).color(color).a11y_hidden())
+        .build_small_push(p.k)
+        .key("sidebar-update")
+        .self_start()
+        .pl(sidebar_v2::INSET)
+        .ml(sidebar_v2::INSET)
+        .my(sidebar_v2::INSET);
+    let Some(hold) = hold else {
+        return Some(button);
+    };
+    let reason = hold.reason();
     Some(
-        row()
-            .key("sidebar-update-control")
-            .gap(8.0)
-            .pl(6.0)
-            .center_y()
-            .child(controls::status_dot(p.accent()))
-            .child(controls::button(
-                p,
-                "sidebar-update",
-                &offer.label,
-                controls::ButtonKind::Secondary,
-                move |ui: &mut Ui, _| ui.send(Request::Desktop(action.clone())),
-            )),
+        col()
+            .key("sidebar-update-held")
+            .gap(SIDEBAR_PAD)
+            .child(button.description(reason))
+            .child(
+                text(reason)
+                    .key("sidebar-update-reason")
+                    .font(p.description())
+                    .color(p.muted())
+                    .wrap()
+                    .px(sidebar_v2::INSET)
+                    .a11y_hidden(),
+            ),
     )
 }
 
@@ -64,31 +131,49 @@ fn blocked(ui: &Ui, p: Paint) -> Option<El> {
             .font(p.k.ty.small)
             .color(p.faint())
             .wrap()
-            .mt(6.0)
-            .px(6.0),
+            .mt(4.0)
+            .px(sidebar_v2::INSET),
     )
 }
 
 /// What the staged dev build changed, while Restart to update shows.
-fn notes(ui: &Ui, p: Paint) -> Option<El> {
-    ui.view
-        .as_ref()
-        .filter(|view| view.update_status == DesktopUpdateStatus::ReadyToRestart)
-        .and_then(|view| view.update_notes.as_ref())
-        .and_then(|notes| list(p, notes))
-}
-
-/// The first few changes and the release notes for this staged build.
-fn list(p: Paint, notes: &crate::desktop::host::UpdateNotes) -> Option<El> {
-    if notes.items.is_empty() {
+fn notes(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> Option<El> {
+    let view = ui.view.as_ref()?;
+    let notes = view.update_notes.as_ref()?;
+    if view.update_status != DesktopUpdateStatus::ReadyToRestart || notes.items.is_empty() {
         return None;
+    }
+    // Give navigation and the translated explanation their full height.
+    // Keep the link before any preview rows, and only show whole rows.
+    let mut shown = SHOWN;
+    if ui.restart_hold.is_some() && !find_popover::sidebar::active(ui) {
+        // VibeHex: About is the last item, and Assistant's row stands where
+        // Hex has its version and credit.
+        let nav_end = cx.layout_with("nav-about-slot", |r| r[1] + r[3])?;
+        let held = cx.layout_size("sidebar-update-held")?[1];
+        let bottom = cx.layout_size("bottom-row").map_or(0.0, |r| r[1]);
+        let quit = cx.layout_size("quit").map_or(0.0, |r| r[1]);
+        // The insets around the group and above Assistant's row.
+        let room = cx.window_size().1
+            - nav_end
+            - 3.0 * SIDEBAR_PAD
+            - held
+            - bottom
+            - quit
+            - BOTTOM
+            - NOTES_TOP
+            - LINK_LINE;
+        if room < 0.0 {
+            return None;
+        }
+        shown = SHOWN.min((room / (p.meta().line_height + NOTE_GAP)) as usize);
     }
     let c = &p.k.c;
     let url = notes.url.clone();
     let link = row()
         .key("whats-new")
         .h(LINK_LINE)
-        .px(6.0)
+        .px(sidebar_v2::INSET)
         .center_y()
         .self_start()
         .radius(p.k.radius.sm)
@@ -115,7 +200,7 @@ fn list(p: Paint, notes: &crate::desktop::host::UpdateNotes) -> Option<El> {
     let items = notes
         .items
         .iter()
-        .take(SHOWN)
+        .take(shown)
         .enumerate()
         .map(|(index, item)| {
             text(format!("· {item}"))
@@ -123,14 +208,184 @@ fn list(p: Paint, notes: &crate::desktop::host::UpdateNotes) -> Option<El> {
                 .font(p.k.ty.small)
                 .color(p.faint())
                 .truncate()
-                .px(6.0)
+                .px(sidebar_v2::INSET)
         });
     Some(
         col()
             .key("sidebar-update-notes")
-            .mt(6.0)
-            .gap(2.0)
+            .mt(NOTES_TOP)
+            .gap(NOTE_GAP)
             .child(link)
             .children(items),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::meeting::active::mirror_event;
+    use crate::meeting::watcher::ControllerEvent;
+    use crate::rune_ui::accessibility_tests::{node, runtime};
+    use rune::a11y::Action;
+
+    fn refresh(rt: &mut rune::Runtime<Ui>) {
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(0.0);
+    }
+
+    fn press_update(rt: &mut rune::Runtime<Ui>, expected: DesktopAction) {
+        assert!(rt.accessibility_action("sidebar-update", Action::Click, None));
+        rt.frame(0.0);
+        let Service::Fixture(sent) = &rt.state.service else {
+            unreachable!()
+        };
+        assert!(matches!(sent.as_slice(), [Request::Desktop(action)] if *action == expected));
+    }
+
+    #[test]
+    fn restart_waits_for_capture_and_finalization_then_needs_a_fresh_press() {
+        let mut rt = runtime("mac-update-ready");
+        assert!(!sync_hold(&mut rt.state, false));
+        mirror_event(&ControllerEvent::RecordingStarted {
+            id: "1".into(),
+            title: String::new(),
+            app: String::new(),
+            application: None,
+            automatic: false,
+        });
+        for expected in [MeetingHold::Recording, MeetingHold::Finishing] {
+            if expected == MeetingHold::Finishing {
+                mirror_event(&ControllerEvent::Stopping);
+            }
+            assert!(sync_hold(&mut rt.state, true));
+            assert!(
+                !sync_hold(&mut rt.state, true),
+                "a steady hold needs no redraw"
+            );
+            refresh(&mut rt);
+            let button = node(&rt, "sidebar-update");
+            assert_eq!(button["name"], "Restart after meeting");
+            assert_eq!(button["description"], expected.reason());
+            let states = button["states"].as_array().unwrap();
+            assert!(states.iter().any(|s| s == "disabled"));
+            assert!(rt.find("sidebar-update-reason").is_some());
+            assert!(rt.find("save-error").is_none());
+            assert!(!rt.accessibility_action("sidebar-update", Action::Click, None));
+            let (x, y) = rt.find("sidebar-update").unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+        }
+        mirror_event(&ControllerEvent::Transcribing);
+        assert!(!sync_hold(&mut rt.state, true));
+        mirror_event(&ControllerEvent::Discarded("1".into()));
+        assert!(
+            !sync_hold(&mut rt.state, true),
+            "recovery can outlast capture"
+        );
+        assert!(sync_hold(&mut rt.state, false));
+        refresh(&mut rt);
+        assert!(rt.find("sidebar-update-reason").is_none());
+        assert_eq!(node(&rt, "sidebar-update")["name"], "Restart to update");
+        assert!(matches!(&rt.state.service, Service::Fixture(sent) if sent.is_empty()));
+        press_update(&mut rt, DesktopAction::RestartIntoUpdate);
+    }
+
+    #[test]
+    fn a_meeting_does_not_block_downloads_or_hide_errors() {
+        let mut rt = runtime("mac-update-recording");
+        rt.state.error = Some("Settings could not be saved".into());
+        rt.state.view.as_mut().unwrap().update_status = DesktopUpdateStatus::Available;
+        assert!(sync_hold(&mut rt.state, true));
+        refresh(&mut rt);
+        assert!(rt.find("sidebar-update-reason").is_none());
+        assert!(rt.find("save-error").is_some());
+        press_update(&mut rt, DesktopAction::OpenUpdate);
+    }
+
+    #[test]
+    fn meeting_hold_preview_yields_to_navigation_and_returns_on_resize() {
+        for scene in ["mac-update-recording", "mac-update-finishing"] {
+            let mut rt = runtime(scene);
+            for language in crate::desktop::i18n::LANGUAGE_CHOICES
+                .iter()
+                .filter_map(|(code, _)| *code)
+            {
+                crate::desktop::i18n::apply(Some(language));
+                rt.set_viewport(MIN_WINDOW_SIZE, 2.0);
+                refresh(&mut rt);
+                let elements = rt.elements();
+                let rect = |key: &str| {
+                    elements
+                        .iter()
+                        .find(|e| e.key.as_deref() == Some(key))
+                        .unwrap()
+                        .rect
+                };
+                // VibeHex: About is last, and Assistant's row is at the bottom.
+                let nav = rect("nav-about-slot");
+                let footer = rect("sidebar-update-held");
+                let bottom = rect("bottom-row");
+                let reason = rect("sidebar-update-reason");
+                assert!(
+                    nav[1] + nav[3] <= footer[1],
+                    "{scene} {language}: {nav:?} {footer:?}"
+                );
+                assert!(reason[1] + reason[3] <= bottom[1]);
+                assert!(
+                    bottom[1] + bottom[3] <= MIN_WINDOW_SIZE.1 - SIDEBAR_PAD,
+                    "{scene} {language}: {bottom:?}"
+                );
+                rt.set_viewport(WINDOW_SIZE, 2.0);
+                refresh(&mut rt);
+                assert!(rt.find("sidebar-update-notes/item2").is_some());
+            }
+        }
+    }
+
+    /// Only the shared update control, at its actual sidebar width. Pin the
+    /// text rasterizer so the same bundled font renders on every host.
+    #[test]
+    fn meeting_hold_goldens() {
+        use rune::render::Gpu;
+        let Ok(gpu) = Gpu::try_new(Gpu::instance(), None) else {
+            assert!(
+                std::env::var_os("HEX_REQUIRE_GPU").is_none(),
+                "no GPU adapter"
+            );
+            return;
+        };
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        for dark in [false, true] {
+            let theme = if dark { "dark" } else { "light" };
+            let name = format!("rune-update-meeting-{theme}");
+            let env = rune::Env {
+                system_dark: dark,
+                scale: 2.0,
+            };
+            let size = (METRICS.sidebar_w, 84.0);
+            let mut rt = offscreen::runtime(
+                scenes::staged_update(Some(MeetingHold::Recording)),
+                |ui, cx| {
+                    let p = Paint::window(cx.system_dark(), cx.env().scale);
+                    col()
+                        .fill(p.k.c.bg_deep)
+                        .padding(SIDEBAR_PAD)
+                        .children(control(ui, p))
+                },
+                size,
+                env,
+                rune::text::TextSystem::new(
+                    rune_theme_opencode::FONTS,
+                    rune_theme_opencode::FAMILIES,
+                ),
+            );
+            rt.set_font_smoothing(rune::FontSmoothing::Windfoil);
+            let (w, h) = ((size.0 * 2.0) as u32, (size.1 * 2.0) as u32);
+            let pixels = offscreen::draw(&gpu, &mut rt, w, h);
+            offscreen::compare_golden(&name, &folder.join(format!("{name}.png")), w, h, &pixels)
+                .unwrap();
+        }
+    }
 }

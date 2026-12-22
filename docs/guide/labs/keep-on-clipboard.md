@@ -29,7 +29,7 @@ copied thing afterwards.
 **Good to know.** The dictation is saved as an ordinary clipboard entry, so
 clipboard managers may record it; on Windows that includes Win+V history and
 cloud clipboard sync, which a normal dictation is kept out of. It still gets
-pasted; to only copy, use Labs › Copy dictation only.
+pasted.
 
 **Where.** Labs › Keep dictation on clipboard (`labs.keep_on_clipboard`).
 

@@ -1,7 +1,7 @@
 ---
 topic: speech-models
 title: Speech models
-keys: [transcription.model, transcription.language, labs.live_text, vocabulary_boost, labs.parakeet_ultra, labs.model_in_place, labs.app_model_switching, labs.k_quant_models, keyboard_model_switching.enabled]
+keys: [transcription.model, transcription.language, labs.live_text, vocabulary_boost, labs.parakeet_ultra, labs.app_model_switching, keyboard_model_switching.enabled]
 os: every OS
 ---
 
@@ -108,8 +108,7 @@ Parakeet Ultra, and Granite always hear the language from the audio, whatever th
 
 In the picker, open the full list ("N more models") and press **Add model file…**, then choose a GGUF file (Whisper,
 Parakeet, Qwen3-ASR, Cohere, SenseVoice, or GigaAM type; Q8_0, F16, or F32). VibeHex
-checks and copies it. It has no live text and shows as Imported, not benchmarked. **Labs › Use model files where they are** adds **Use model file where it is…**,
-which copies nothing. On a Mac, **Labs › Smaller model files** also takes Q6_K, Q5_K and Q4_K files. Files other apps saved are listed under **Found on this computer**.
+checks and copies it. It has no live text and shows as Imported, not benchmarked. Files other apps saved are listed under **Found on this computer**.
 
 **Asked as.** "Which speech model should I use?"; "Can it work offline?"; «Какую модель выбрать для русского?»; «Какая модель лучше для русского с английскими терминами?»; «Как сменить модель распознавания»; «Где скачать другую модель»; "Where is my current speech model in the list?"; «Своя модель распознавания для каждого приложения».
 

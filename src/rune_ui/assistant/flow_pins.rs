@@ -284,87 +284,87 @@ const FIRST: [&[&str]; 10] = [
     // Continue
     &[
         "now asks(use=dictation_any+dictation_code*! language=en! cleanup=none! notes=!)",
-        "asks(labs.caps_lock_dictation= labs.clipboard_phrase= labs.failure_notices= labs.filler_words=) more(8)",
+        "asks(labs.caps_lock_dictation= labs.live_text= labs.spoken_symbols= labs.stop_shortcut=) more(8)",
         "kept: answers(use language cleanup) asked(0) applied(0) declined(0)",
     ],
     // yes, no, yes, Continue
     &[
         "now asks(use=dictation_any+dictation_code*! language=en! cleanup=none! notes=!)",
-        "asks(labs.caps_lock_dictation=yes*! labs.clipboard_phrase=no*! labs.failure_notices=yes*! labs.filler_words=!) more(8)",
-        "asks(labs.live_text= labs.recent_dictations= labs.spoken_symbols= labs.stop_shortcut=) more(4)",
-        "kept: answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) asked(3) applied(0) declined(1)",
+        "asks(labs.caps_lock_dictation=yes*! labs.live_text=no*! labs.spoken_symbols=yes*! labs.stop_shortcut=!) more(8)",
+        "asks(labs.yolo_mode= labs.screenshots= labs.double_tap_modifiers= labs.keep_on_clipboard=) more(4)",
+        "kept: answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) asked(3) applied(0) declined(1)",
     ],
     // Skip to the plan
     &[
         "now asks(use=dictation_any+dictation_code*! language=en! cleanup=none! notes=!)",
-        "asks(labs.caps_lock_dictation=yes*! labs.clipboard_phrase=no*! labs.failure_notices=yes*! labs.filler_words=!) more(8)",
-        "asks(labs.live_text=! labs.recent_dictations=! labs.spoken_symbols=! labs.stop_shortcut=!) more(4)",
-        "answer answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) plan(2/2 open)",
-        "kept: answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) asked(3) applied(0) declined(1)",
+        "asks(labs.caps_lock_dictation=yes*! labs.live_text=no*! labs.spoken_symbols=yes*! labs.stop_shortcut=!) more(8)",
+        "asks(labs.yolo_mode=! labs.screenshots=! labs.double_tap_modifiers=! labs.keep_on_clipboard=!) more(4)",
+        "answer answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) plan(2/2 open)",
+        "kept: answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) asked(3) applied(0) declined(1)",
     ],
     // a row unticked, Apply
     &[
         "now asks(use=dictation_any+dictation_code*! language=en! cleanup=none! notes=!)",
-        "asks(labs.caps_lock_dictation=yes*! labs.clipboard_phrase=no*! labs.failure_notices=yes*! labs.filler_words=!) more(8)",
-        "asks(labs.live_text=! labs.recent_dictations=! labs.spoken_symbols=! labs.stop_shortcut=!) more(4)",
-        "answer answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) plan(1/2 applied)",
-        "kept: answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) asked(3) applied(1) declined(2) decided",
+        "asks(labs.caps_lock_dictation=yes*! labs.live_text=no*! labs.spoken_symbols=yes*! labs.stop_shortcut=!) more(8)",
+        "asks(labs.yolo_mode=! labs.screenshots=! labs.double_tap_modifiers=! labs.keep_on_clipboard=!) more(4)",
+        "answer answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) plan(1/2 applied)",
+        "kept: answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) asked(3) applied(1) declined(2) decided",
     ],
     // Set VibeHex up for me, again
     &[
         "now since facts folded asks(use=dictation_any+dictation_code* language=en* cleanup=none* notes=apple)",
-        "kept: answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) asked(3) applied(1) declined(2) decided",
+        "kept: answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) asked(3) applied(1) declined(2) decided",
     ],
     // Change answers, files too, Continue
     &[
         "now since facts asks(use=dictation_any+dictation_code+files*! language=en*! cleanup=none*! notes=apple!)",
-        "asks(labs.cleanup_progress= labs.filler_words= labs.live_text= labs.recent_dictations= labs.clipboard_phrase=no~) more(8)",
-        "kept: answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) asked(3) applied(1) declined(2) decided",
+        "asks(labs.stop_shortcut= labs.yolo_mode= labs.screenshots= labs.double_tap_modifiers= labs.live_text=no~) more(8)",
+        "kept: answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) asked(3) applied(1) declined(2) decided",
         "kept: answers(use language cleanup notes) asked(0) applied(0) declined(0)",
     ],
     // Continue to the plan
     &[
         "now since facts asks(use=dictation_any+dictation_code+files*! language=en*! cleanup=none*! notes=apple!)",
-        "asks(labs.cleanup_progress=! labs.filler_words=! labs.live_text=! labs.recent_dictations=! labs.clipboard_phrase=no~!) more(8)",
-        "asks(labs.spoken_symbols=! labs.stop_shortcut=! labs.vocabulary_quick_add=! labs.yolo_mode=!) more(4)",
-        "asks(labs.screen_vocabulary=! labs.screenshots=! paste_with_shift=! labs.playback=!)",
-        "answer answers(use language cleanup notes labs.clipboard_phrase) plan(1/1 open)",
-        "kept: answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) asked(3) applied(1) declined(2) decided",
-        "kept: answers(use language cleanup notes labs.clipboard_phrase) asked(1) applied(0) declined(1)",
+        "asks(labs.stop_shortcut=! labs.yolo_mode=! labs.screenshots=! labs.double_tap_modifiers=! labs.live_text=no~!) more(8)",
+        "asks(labs.keep_on_clipboard=! labs.keep_recordings=! labs.microphone_key=! labs.more_dictation_shortcuts=!) more(4)",
+        "asks(labs.mouse_shortcuts=! labs.notch_indicator=! labs.return_to_app=! labs.spoken_formatting=!)",
+        "answer answers(use language cleanup notes labs.live_text) plan(1/1 open)",
+        "kept: answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) asked(3) applied(1) declined(2) decided",
+        "kept: answers(use language cleanup notes labs.live_text) asked(1) applied(0) declined(1)",
     ],
     // Not now
     &[
         "now since facts asks(use=dictation_any+dictation_code+files*! language=en*! cleanup=none*! notes=apple!)",
-        "asks(labs.cleanup_progress=! labs.filler_words=! labs.live_text=! labs.recent_dictations=! labs.clipboard_phrase=no~!) more(8)",
-        "asks(labs.spoken_symbols=! labs.stop_shortcut=! labs.vocabulary_quick_add=! labs.yolo_mode=!) more(4)",
-        "asks(labs.screen_vocabulary=! labs.screenshots=! paste_with_shift=! labs.playback=!)",
-        "answer answers(use language cleanup notes labs.clipboard_phrase) plan(1/1 declined)",
-        "kept: answers(use language cleanup labs.caps_lock_dictation labs.clipboard_phrase labs.failure_notices) asked(3) applied(1) declined(2) decided",
-        "kept: answers(use language cleanup notes labs.clipboard_phrase) asked(1) applied(0) declined(1) decided",
+        "asks(labs.stop_shortcut=! labs.yolo_mode=! labs.screenshots=! labs.double_tap_modifiers=! labs.live_text=no~!) more(8)",
+        "asks(labs.keep_on_clipboard=! labs.keep_recordings=! labs.microphone_key=! labs.more_dictation_shortcuts=!) more(4)",
+        "asks(labs.mouse_shortcuts=! labs.notch_indicator=! labs.return_to_app=! labs.spoken_formatting=!)",
+        "answer answers(use language cleanup notes labs.live_text) plan(1/1 declined)",
+        "kept: answers(use language cleanup labs.caps_lock_dictation labs.live_text labs.spoken_symbols) asked(3) applied(1) declined(2) decided",
+        "kept: answers(use language cleanup notes labs.live_text) asked(1) applied(0) declined(1) decided",
     ],
 ];
 
 const PRESET: [&[&str]; 5] = [
     // Or set it up like Denis
-    &["answer preset=settings plan(131/132 open)"],
+    &["answer preset=settings plan(128/129 open)"],
     // Not now
     &[
-        "answer preset=settings plan(131/132 declined)",
-        "answer preset=shortcuts shortcuts(3/8 open)",
+        "answer preset=settings plan(128/129 declined)",
+        "answer preset=shortcuts shortcuts(3/7 open)",
     ],
     // Use these
     &[
-        "answer preset=settings plan(131/132 declined)",
-        "answer preset=shortcuts shortcuts(3/8 applied)",
+        "answer preset=settings plan(128/129 declined)",
+        "answer preset=shortcuts shortcuts(3/7 applied)",
     ],
     // Undo
     &[
-        "answer preset=settings plan(131/132 declined)",
-        "answer preset=shortcuts shortcuts(3/8 undone)",
+        "answer preset=settings plan(128/129 declined)",
+        "answer preset=shortcuts shortcuts(3/7 undone)",
     ],
     // again: Apply, Keep mine
     &[
-        "answer preset=settings plan(131/132 applied)",
-        "answer preset=shortcuts shortcuts(3/8 declined)",
+        "answer preset=settings plan(128/129 applied)",
+        "answer preset=shortcuts shortcuts(3/7 declined)",
     ],
 ];

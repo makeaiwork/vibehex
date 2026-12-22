@@ -41,9 +41,6 @@ fn mailto_encode(text: &str) -> String {
     out
 }
 
-/// Files (macOS only) handles files dropped on the window.
-const FILES_TAKES_DROPS: bool = cfg!(target_os = "macos");
-
 impl Feature {
     /// Whether VibeHex added this feature: Hex itself (anomalyco/hex) has
     /// no such lab. Settings › Labs marks these rows with a star.
@@ -67,15 +64,14 @@ impl Feature {
     /// changed how it works. Settings › Labs gives these rows the same star,
     /// said "Reworked in VibeHex" (the owner's request of 2026-11-17).
     ///
-    /// - Words on screen (Hex's name, once Screen vocabulary): reads from the field being
-    ///   dictated into outward, skips interface labels, and can give the
-    ///   names to AI cleanup (`dictation::screen_vocabulary::{labels,
-    ///   cleanup}`).
     /// - Rewrite reads nearby text (Hex's name): works on every cleanup
     ///   engine, not only OpenCode, and cuts keys and tokens out
     ///   (`dictation::caret_prompt`).
+    ///
+    /// Enhanced screen vocabulary, the other one, is no lab any more: Hex
+    /// graduated it into Output (`screen_vocabulary`).
     pub const fn vibehex_reworked(self) -> bool {
-        matches!(self, Self::ScreenVocabulary | Self::CursorContext)
+        matches!(self, Self::CursorContext)
     }
 
     /// The fork's card title for a Hex lab it reworked, in place of Hex's
@@ -84,50 +80,146 @@ impl Feature {
     /// keys and Hex's website stay Hex's.
     pub(super) const fn vibehex_renamed(self) -> Option<&'static str> {
         match self {
-            Self::ScreenVocabulary => Some("Enhanced screen vocabulary"),
             Self::CursorContext => Some("Enhanced cursor context"),
             _ => None,
         }
     }
 
-    /// The fork's one line for the card of a Hex lab it reworked, where
-    /// Hex's no longer says what happens: Hex's rewrite was OpenCode's, and
-    /// here every cleanup engine reads the nearby text.
+    /// The fork's one line for a Hex lab's card where Hex's no longer says
+    /// what happens: Hex's rewrite was OpenCode's, and here every cleanup
+    /// engine reads the nearby text; Hex's limit for short dictations sat in
+    /// the Modes editor, which VibeHex hides.
     pub(super) const fn vibehex_reworded(self) -> Option<&'static str> {
         match self {
             Self::CursorContext => Some(
                 "AI cleanup uses the text around the cursor to spell names and terms right and fit where it pastes.",
             ),
+            // The limit is on the card, and any engine may clean up.
+            Self::SkipShortRewrites => {
+                Some("Dictations under a few words paste right away, without AI cleanup")
+            }
             _ => None,
         }
     }
 
+    /// The labs that are part of VibeHex itself: on for everyone and left
+    /// out of Settings › Labs (the owner's answers of 2026-12-22,
+    /// `docs/upstream-sync.md`). `LabsSettings::default()` still has them
+    /// off, as Hex's tests expect; `app_settings::vibehex_base` switches
+    /// them on once. Those with a switch have a row in ordinary settings.
+    pub const fn vibehex_base(self) -> bool {
+        matches!(
+            self,
+            Self::AiCleanupServer
+                | Self::CancelAnyMode
+                | Self::CleanupProgress
+                | Self::CollapsibleSidebar
+                | Self::CursorContext
+                | Self::Files
+                | Self::FillerWords
+                | Self::HistoryStats
+                | Self::LowerEveryApp
+                | Self::MeetingExcludeDictation
+                | Self::MeetingPause
+                | Self::MeetingRetranscribe
+                | Self::OutputFixes
+                | Self::PauseBrowser
+                | Self::Playback
+                | Self::RecentDictations
+                | Self::SmartSpacing
+                | Self::VocabularyPasteList
+                | Self::VocabularyQuickAdd
+                | Self::VocabularySpellings
+        )
+    }
+
     /// Hex labs VibeHex leaves out of a stable build, as Hex does its
-    /// developer tools (the owner's answers of 2026-11-09, 2026-11-16 and
-    /// 2026-11-30): the owner chose not to ship them (Import audio, Annotate
-    /// last 15 seconds); they run only on OpenCode or Apple Intelligence
-    /// while VibeHex cleans up on its own engines (Apple Intelligence
-    /// cleanup, Voice prompt, Neutral voice, Rewrite as a prompt, the Modes
-    /// editor's rewrite), until they run there too; they clean up beside AI
-    /// cleanup, which stays the one cleanup (Clean up what I say and its
-    /// v2); or Files already does their job (Transcribe dropped audio).
-    /// Rewrite reads nearby text runs on every engine
-    /// (`dictation::caret_prompt::cleanup`).
-    /// Transcribe dropped audio is hidden only where Files takes the same
-    /// drops (macOS); on Windows and Linux it stays, since Files isn't there.
+    /// developer tools (the owner's answers of 2026-11-09, 2026-11-16,
+    /// 2026-11-30 and the whole "Removed" list of 2026-12-22,
+    /// `docs/upstream-sync.md`): not listed, refused by `hex settings`, and
+    /// off in memory even where the saved file says on; the file keeps its
+    /// value (`app_settings::vibehex_base::hold_hidden_off`). A dev build
+    /// keeps them, as it keeps Hex's developer labs.
     pub const fn vibehex_hides(self) -> bool {
         matches!(
             self,
-            Self::MeetingImport
+            Self::AnnotateAgentInstall
+                | Self::AnnotateAgentTools
+                | Self::AnnotateArrowSuggestions
+                | Self::AnnotateLastSession
+                | Self::AnnotateRepeatSend
                 | Self::AnnotateReplay
+                | Self::AnnotateShortcutPastes
+                | Self::ClassicIndicator
                 | Self::CleanUpWithAppleIntelligence
-                | Self::VoicePrompt
-                | Self::NeutralVoice
-                | Self::PromptRewrite
+                | Self::ClipboardPhrase
+                | Self::CopyCaptureZip
+                | Self::CopyDictationAudio
+                | Self::CopyOnly
+                | Self::DictationMic
+                | Self::DictationStyle
+                | Self::DropTranscribe
+                | Self::HistoryStatsStrip
+                | Self::HorizonTyping
+                | Self::HudHeight
+                | Self::IndicatorFollowsMouse
+                | Self::ItalianCleanup
+                | Self::KQuantModels
+                | Self::MeetingImportCli
+                | Self::MiddleMouseDictation
+                | Self::ModelInPlace
                 | Self::ModesEditor
-                | Self::CleanupTagger
-                | Self::CleanupTaggerV2
-        ) || (matches!(self, Self::DropTranscribe) && FILES_TAKES_DROPS)
+                | Self::NeutralVoice
+                | Self::PasteDictationAudio
+                | Self::PauseMenu
+                | Self::PickerDownloaded
+                | Self::PromptRewrite
+                | Self::SecondDictationShortcut
+                | Self::SectionKeyAlone
+                | Self::ShortcutPicksMode
+                | Self::Signature
+                | Self::StopPhrase
+                | Self::Translate
+                | Self::VocabularyMenu
+                | Self::VoicePrompt
+        )
+    }
+
+    /// A hidden lab whose saved "on" still counts: a K-quant speech model
+    /// can only have been imported with K-quant models on, and turning that
+    /// off would take the model away from someone dictating with it.
+    pub const fn vibehex_keeps_saved(self) -> bool {
+        matches!(self, Self::KQuantModels)
+    }
+
+    /// Whether a switch saved on takes effect in this build: it ships the
+    /// lab ([`Feature::shipped`]), or VibeHex hides one it keeps running.
+    pub fn runs(self) -> bool {
+        self.shipped()
+            || (self.vibehex_keeps_saved()
+                && self.audience().reaches(crate::dev_build::is_dev_build()))
+    }
+
+    /// Whether Settings › Labs lists it: this build ships it and it isn't
+    /// part of VibeHex itself.
+    pub fn listed(self) -> bool {
+        self.shipped() && !self.vibehex_base()
+    }
+
+    /// A base lab with no row of its own in ordinary settings. Turned off
+    /// (Assistant and `hex settings` can), it gets its Labs card back, or
+    /// nothing in the window could turn it on again.
+    pub const fn vibehex_base_without_row(self) -> bool {
+        matches!(
+            self,
+            Self::AiCleanupServer
+                | Self::CollapsibleSidebar
+                | Self::Files
+                | Self::MeetingPause
+                | Self::MeetingRetranscribe
+                | Self::Playback
+                | Self::VocabularyPasteList
+        )
     }
 
     /// A VibeHex lab's card title ([`Feature::title`]).
@@ -157,7 +249,7 @@ impl Feature {
                 "Edit the whole Vocabulary as text, one term per line as Term | sounds like, to paste, fix, or delete many terms at once"
             }
             Self::RussianVibeCoding => {
-                "Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI and the other starred Labs features except Stop shortcut. Off takes back the terms, fixes, and instructions"
+                "Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI. Off takes back the terms, fixes, and instructions"
             }
             Self::VocabularyQuickAdd => {
                 "Select a misheard word in any app and press a shortcut to add it to Vocabulary with its right spelling, which also replaces the selection where the text can be edited"
@@ -195,7 +287,7 @@ impl Feature {
                 "The Vocabulary sheet's Text view shows the whole list as text, one term per line as Term | sounds like, sounds like, to paste, fix, or delete many at once"
             }
             Self::RussianVibeCoding => {
-                "Adds the Russian vibe-coding vocabulary, word fixes, and AI cleanup instructions to your settings and turns on Clean up with AI and every other VibeHex feature but Stop shortcut; off takes back what it added and you haven't changed"
+                "Adds the Russian vibe-coding vocabulary, word fixes, and AI cleanup instructions to your settings and turns on Clean up with AI; off takes back what it added and you haven't changed"
             }
             Self::VocabularyQuickAdd => {
                 "Select a misheard word in any app and press a shortcut to add it to Vocabulary with its right spelling, which also replaces the selection where the text can be edited"
@@ -239,16 +331,9 @@ const SWITCHED: [Feature; 5] = [
 /// beside Hex's state word.
 static SWITCHES: [AtomicBool; SWITCHED.len()] = [const { AtomicBool::new(false) }; SWITCHED.len()];
 
-/// Labs › Screen vocabulary's terms go to AI cleanup too: VibeHex's switch
-/// on Hex's lab, written by [`store`] beside [`SWITCHES`].
+/// Enhanced screen vocabulary's terms go to AI cleanup too: VibeHex's switch
+/// under Hex's setting, written by [`store`] beside [`SWITCHES`].
 static SCREEN_VOCABULARY_CLEANUP: AtomicBool = AtomicBool::new(false);
-
-/// Whether `settings` give Screen vocabulary's terms to AI cleanup: the
-/// switch is on and so is the lab. The build, OS and lock are checked where
-/// it is stored ([`store`]) and read ([`screen_vocabulary_cleanup`]).
-fn screen_vocabulary_cleanup_enabled(settings: &LabsSettings) -> bool {
-    settings.screen_vocabulary_cleanup && settings.screen_vocabulary
-}
 
 /// Whether `settings` hold `feature`'s switch on.
 fn saved(settings: &LabsSettings, feature: Feature) -> bool {
@@ -282,10 +367,7 @@ pub(super) fn store(settings: &LabsSettings) {
     for (switch, on) in SWITCHES.iter().zip(on) {
         switch.store(on, Ordering::Release);
     }
-    SCREEN_VOCABULARY_CLEANUP.store(
-        screen_vocabulary_cleanup_enabled(settings),
-        Ordering::Release,
-    );
+    SCREEN_VOCABULARY_CLEANUP.store(settings.screen_vocabulary_cleanup, Ordering::Release);
 }
 
 /// `feature`'s switch in this process, loading the saved settings first in
@@ -323,12 +405,13 @@ pub fn lower_every_app() -> bool {
     switch(Feature::LowerEveryApp)
 }
 
-/// Labs › Screen vocabulary › Also give them to AI cleanup: a dictation's
+/// Enhanced screen vocabulary › Also give them to AI cleanup: a dictation's
 /// screen terms reach its cleanup too, and the window is read for them
 /// whatever the speech model (macOS; read as the capture becomes real and as
-/// its cleanup starts). Only while the lab itself is on.
+/// its cleanup starts). Only while `screen_vocabulary` itself is on.
 pub fn screen_vocabulary_cleanup() -> bool {
-    super::screen_vocabulary() && SCREEN_VOCABULARY_CLEANUP.load(Ordering::Acquire)
+    super::ensure_loaded();
+    crate::app_settings::screen_vocabulary() && SCREEN_VOCABULARY_CLEANUP.load(Ordering::Acquire)
 }
 
 /// Dictation cleanup may run on OpenRouter or the person's own
@@ -343,56 +426,59 @@ mod tests {
     use super::*;
     use crate::app_settings::AppSettings;
 
-    /// VibeHex hides only Hex's labs, never its own, and a stable build
-    /// leaves the hidden ones out (a dev build keeps them, as tests do).
+    /// VibeHex hides only Hex's labs, never its own or one it made part of
+    /// itself, and a stable build leaves the hidden ones out (a dev build
+    /// keeps them, as tests do).
     #[test]
     fn vibehex_hides_only_hex_labs_and_only_from_a_stable_build() {
         for feature in Feature::ALL {
             assert!(
-                !(feature.vibehex() && feature.vibehex_hides()),
+                !((feature.vibehex() || feature.vibehex_base()) && feature.vibehex_hides()),
                 "{feature:?}"
             );
         }
         assert!(Feature::YoloMode.shipped());
-        #[cfg(target_os = "linux")]
-        {
-            let _stable = crate::dev_build::pretend_stable();
-            for feature in Feature::ALL.into_iter().filter(|f| f.vibehex_hides()) {
-                assert!(!feature.shipped(), "{feature:?}");
-            }
-            assert!(Feature::Files.shipped());
+        let _stable = crate::dev_build::pretend_stable();
+        for feature in Feature::ALL.into_iter().filter(|f| f.vibehex_hides()) {
+            assert!(!feature.shipped() && !feature.listed(), "{feature:?}");
+            assert_eq!(feature.runs(), feature == Feature::KQuantModels);
         }
+        assert!(Feature::Files.shipped());
+    }
+
+    /// The base is VibeHex itself, so Labs doesn't list it, and every lab in
+    /// it ships in a stable build on a Mac.
+    #[test]
+    fn the_base_runs_everywhere_and_labs_never_lists_it() {
+        let base: Vec<Feature> = Feature::ALL
+            .into_iter()
+            .filter(|feature| feature.vibehex_base())
+            .collect();
+        assert_eq!(base.len(), 20);
+        let _stable = crate::dev_build::pretend_stable();
+        for feature in base {
+            assert!(feature.shipped() && !feature.listed(), "{feature:?}");
+            assert!(feature.oses().contains(&super::super::Os::Macos));
+        }
+        assert!(Feature::StopShortcut.listed());
     }
 
     /// Giving the screen's terms to AI cleanup is off by default and does
-    /// nothing without Screen vocabulary itself.
+    /// nothing without Enhanced screen vocabulary itself.
     #[test]
-    fn screen_terms_reach_cleanup_only_with_the_lab_on() {
-        let mut labs = LabsSettings::default();
-        assert!(!labs.screen_vocabulary_cleanup);
-        assert!(!screen_vocabulary_cleanup_enabled(&labs));
-        labs.screen_vocabulary_cleanup = true;
-        assert!(!screen_vocabulary_cleanup_enabled(&labs), "the lab is off");
-        labs.screen_vocabulary = true;
-        assert!(screen_vocabulary_cleanup_enabled(&labs));
-        labs.screen_vocabulary_cleanup = false;
-        assert!(!screen_vocabulary_cleanup_enabled(&labs));
-
-        labs.screen_vocabulary_cleanup = true;
-        super::super::apply(&labs);
-        assert_eq!(
-            screen_vocabulary_cleanup(),
-            Feature::ScreenVocabulary.on_this_os()
-        );
-        labs.screen_vocabulary = false;
-        super::super::apply(&labs);
-        assert!(!screen_vocabulary_cleanup());
+    fn screen_terms_reach_cleanup_only_with_screen_vocabulary_on() {
+        assert!(!LabsSettings::default().screen_vocabulary_cleanup);
+        let mut settings = AppSettings::default();
+        for (vocabulary, cleanup) in [(true, false), (false, true), (true, true), (false, false)] {
+            settings.screen_vocabulary = vocabulary;
+            settings.labs.screen_vocabulary_cleanup = cleanup;
+            super::super::apply(&settings.labs);
+            crate::app_settings::apply_dictation_defaults(&settings);
+            assert_eq!(screen_vocabulary_cleanup(), vocabulary && cleanup);
+        }
         super::super::apply(&LabsSettings::default());
+        crate::app_settings::apply_dictation_defaults(&AppSettings::default());
         assert!(!screen_vocabulary_cleanup());
-        assert_eq!(
-            Feature::for_settings_key("labs.screen_vocabulary_cleanup"),
-            Some(Feature::ScreenVocabulary)
-        );
     }
 
     /// A lab is VibeHex's own or one of Hex's it reworked, never both, and
@@ -413,7 +499,7 @@ mod tests {
             .filter(|feature| feature.vibehex_reworked())
             .map(Feature::name)
             .collect();
-        assert_eq!(reworked, ["screen-vocabulary", "cursor-context"]);
+        assert_eq!(reworked, ["cursor-context"]);
     }
 
     /// Only a reworked lab takes the fork's name, and it says so; Hex's
@@ -430,7 +516,6 @@ mod tests {
                 None => assert_eq!(feature.title(), feature.hex_title()),
             }
         }
-        assert_eq!(Feature::ScreenVocabulary.hex_title(), "Words on screen");
         assert_eq!(
             Feature::CursorContext.hex_title(),
             "Rewrite reads nearby text"
@@ -478,8 +563,8 @@ mod tests {
         let mut seen: Vec<(Feature, [bool; SWITCHED.len()])> = Vec::new();
         for feature in Feature::ALL {
             let mut settings = AppSettings::default();
-            // Russian vibe coding turns other labs on through its preset;
-            // its own switch is the one under test.
+            // Russian vibe coding writes its preset too; its own switch is
+            // the one under test.
             if feature == Feature::RussianVibeCoding {
                 settings.labs.russian_vibe_coding = true;
             } else {

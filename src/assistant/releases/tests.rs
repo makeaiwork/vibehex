@@ -210,6 +210,14 @@ const RETIRED_LABS: &[&str] = &[
     "dictate-while-annotating",
     "playground",
     "settings-search",
+    "failure-notices",
+    "screen-vocabulary",
+    "confirm-long-cancels",
+    "learn-from-corrections",
+    "speaker-names",
+    "meeting-indicator-display",
+    "transcript-edits",
+    "calendar-select-all",
 ];
 
 /// Settings keys a released note may still name although they are gone:
@@ -252,7 +260,7 @@ fn every_release_note_is_well_formed() {
                 problem(format!("{lab} is no Labs feature"));
             }
         }
-        for key in &note.keys {
+        for key in note.keys.iter().chain(&note.on) {
             let retired = released && RETIRED_KEYS.contains(&key.as_str());
             if !known.contains(&key.as_str()) && !retired {
                 problem(format!("{key} isn't a `hex settings` key"));
@@ -364,6 +372,7 @@ fn place_is_named(place: &str) -> bool {
         "Meetings",
         "Files",
         "Annotate",
+        "Capture",
         "About",
         "Assistant",
         "Labs",

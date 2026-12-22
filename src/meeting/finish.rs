@@ -27,7 +27,10 @@ pub(super) fn discard_if_empty_in(
     manifest: &MeetingManifest,
     move_to_trash: impl FnMut(&Path) -> Result<()>,
 ) -> Result<bool> {
-    if manifest.status != MeetingStatus::Complete || manifest.error.is_some() {
+    if manifest.status != MeetingStatus::Complete
+        || manifest.error.is_some()
+        || !manifest.warnings.is_empty()
+    {
         return Ok(false);
     }
     // Echo suppression removed utterances from this meeting: its silence is
@@ -83,7 +86,9 @@ pub(crate) fn finish_transcription(
     mut manifest: MeetingManifest,
     selection: &crate::transcription::models::TranscriptionSelection,
 ) -> Result<MeetingManifest> {
-    match transcribe(directory, &mut manifest, selection, None) {
+    let result = transcribe(directory, &mut manifest, selection, None);
+    super::keep_rename(directory, &mut manifest);
+    match result {
         Ok(()) => {
             manifest.status = MeetingStatus::Complete;
             manifest.error = None;
@@ -106,7 +111,7 @@ pub(crate) fn finish_transcription(
         }
         Err(error) => {
             manifest.status = MeetingStatus::Interrupted;
-            manifest.error = Some(error.to_string());
+            manifest.error = Some(format!("{error:#}"));
             write_manifest(directory, &manifest)?;
             let _ = fs::remove_file(directory.join(FINAL_PENDING_FILE));
             Err(error)

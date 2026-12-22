@@ -10,7 +10,7 @@ no answer (mockups: `docs/design/assistant/`, canvas
 The Guide is built into the app, so a question never needs the network to
 find VibeHex's own answer. Large models get the whole Guide in their prompt;
 small built-in models get the articles a search picks. Both work only while
-the Guide stays small: under 50,000 tokens for everything, under 3,000 for the
+the Guide stays small: under 55,000 tokens for everything, under 3,000 for the
 table of contents every prompt carries, and under 2,000 for any one article.
 Tests hold all three. Keep articles short.
 
@@ -19,13 +19,20 @@ Tests hold all three. Keep articles short.
 ```text
 docs/guide/
 ├── README.md            this file: rules and the article template
-├── labs/<name>.md       one article per Labs feature; <name> is its `hex labs` name
+├── labs/<name>.md       one article per Labs card; <name> is its `hex labs` name
 └── topics/<slug>.md     one article per area of the app (models, meetings, …)
 ```
 
-Every `labs::Feature` must have `labs/<name>.md` whose `key` is the feature's
-`hex settings` key. A test enforces this, so a new Labs feature cannot ship
-without its article.
+Every `labs::Feature` with a card on a Mac must have `labs/<name>.md` whose
+`key` is the feature's `hex settings` key. A test enforces this, so a new Labs
+feature cannot ship without its article.
+
+- A feature that is part of VibeHex from the start (`Feature::vibehex_base`,
+  and former labs) is no lab: its article is a topic, `topics/<slug>.md`, and
+  says where its row is now.
+- A lab VibeHex hides (`Feature::vibehex_hides`), or one no Mac has, needs no
+  article. A hidden lab's file stays unlisted: Assistant never sees it
+  (`assistant::guide::article_applies`).
 
 ## Who reads it
 
@@ -55,7 +62,7 @@ Assistant answers in whatever language it is asked.
   code wins; mention the disagreement in your report, not in the article.
   If you cannot confirm something, leave it out.
 - **User words, not code words.** Name things as the window names them:
-  pane › section › row, the row's exact title ("Labs › Smart spacing",
+  pane › section › row, the row's exact title ("Labs › Tap or hold",
   "Output › AI cleanup › Runs on"). No module names, file paths, function or
   test names, issue numbers, or JSON. Settings keys appear only in the
   front matter and in the **Where** line.
@@ -73,22 +80,22 @@ Assistant answers in whatever language it is asked.
 
 ```markdown
 ---
-feature: smart-spacing            # `hex labs` name, same as the file name
-key: labs.smart_spacing           # its `hex settings` key
-title: Smart spacing              # the Labs row title, exactly
+feature: tap-or-hold              # `hex labs` name, same as the file name
+key: labs.tap_or_hold             # its `hex settings` key
+title: Tap or hold                # the Labs row title, exactly
 for: [dictation]                  # whom guided setup asks: dictation, code, meetings, files, ru, cleanup; [] never
-ask: Add a space automatically when you dictate right after a word?  # setup's yes/no, 12 words or fewer
+ask: Let one shortcut work both held and tapped?  # setup's yes/no, 12 words or fewer; may be left out with an empty for
 then: …                           # optional: what follows a Yes, 12 words or fewer
 needs: [notch]                    # optional hardware: notch, mouse_buttons; known unmet, never suggested
 ask_if: If your screen has a notch, …?  # with needs: the ask while the hardware is unknown
 now: …                            # with a non-empty for: one sentence, 4 to 22 words: how things go today without it, true for anyone who has it off
 with: …                           # with a non-empty for: one sentence, 4 to 22 words: what changes for the person once it is on, and the one detail that matters for trust
-group: Pasting                    # the Labs section it sits in
+group: Shortcuts                  # the Labs section it sits in
 os: macOS                         # macOS | Windows | Linux | every OS, or a list
 vibehex: false                    # true when VibeHex added it, reworked when VibeHex reworked Hex's lab (both a star in Labs), else false
 ---
 
-# Smart spacing
+# Tap or hold
 
 **What it does.** One or two sentences: the problem, then the behaviour.
 
@@ -101,13 +108,13 @@ vibehex: false                    # true when VibeHex added it, reworked when Vi
 **Good to know.** Side effects, interactions with other features, what off does.
 Omit the line when there is nothing worth saying.
 
-**Where.** Labs › Smart spacing (`labs.smart_spacing`). Related: Output › …
+**Where.** Labs › Tap or hold (`labs.tap_or_hold`). Related: Output › …
 (`other.key`) when another setting matters.
 
-**Asked as.** "Words stick together when I dictate after typing"; «Слова слипаются с предыдущим словом»;
+**Asked as.** "Hold sometimes, tap other times"; «И удерживать, и нажимать одной клавишей»;
 two to four phrasings a person might use, at least one in Russian.
 
-<!-- sources: docs/features/labs.md:373-390; src/paste.rs (needs_leading_space) -->
+<!-- sources: docs/features/labs.md (Tap or hold) -->
 ```
 
 `now:` and `with:` are the two cells of the "New for you" list. Every Labs article whose `for:` is not

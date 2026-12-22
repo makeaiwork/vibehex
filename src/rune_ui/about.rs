@@ -9,7 +9,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::Ui;
 use super::brand;
-use super::controls::{self, DESCRIPTION, Paint, icon_row, raised};
+use super::controls::{self, DESCRIPTION, Paint, card_surface, icon_row};
 use super::icons::{MAIL, SEND, SOURCE, STAR};
 use crate::desktop::i18n::tr;
 
@@ -31,17 +31,17 @@ fn open(ui: &mut Ui, url: &str) {
 }
 
 pub(super) fn pane(ui: &Ui, p: Paint) -> El {
-    let content = controls::page("content")
+    let content = controls::page(p, "content")
         .child(app_card(ui, p))
         .child(fork_card(p))
         .child(developer(p));
-    super::scroll_body(p.k, "scroll", content)
+    super::settings_body(p, "scroll", content)
 }
 
 /// The logo, the name, the version, and under it the update check and the
 /// release notes (`update`).
 fn app_card(ui: &Ui, p: Paint) -> El {
-    raised(p, "app").child(
+    card_surface(p, "app").child(
         row()
             .key("app-row")
             .padding(16.0)

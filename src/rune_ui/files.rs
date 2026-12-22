@@ -640,6 +640,7 @@ pub(super) fn view_switch(ui: &Ui, p: Paint) -> Option<El> {
     Some(segmented_tx(
         p,
         "files-view",
+        tr("View"),
         &views,
         selected,
         |ui: &mut Ui, index: usize, tx: &mut Tx| {
@@ -661,10 +662,10 @@ pub(super) fn view_switch(ui: &Ui, p: Paint) -> Option<El> {
 
 pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
     if ui.files.view == View::Settings {
-        let content = super::controls::page("content").children(settings::view(ui, p, layer));
+        let content = super::controls::page(p, "content").children(settings::view(ui, p, layer));
         return (
             Vec::new(),
-            super::scroll_body(p.k, "files-settings-scroll", content),
+            super::settings_body(p, "files-settings-scroll", content),
         );
     }
     let pane = &ui.files;
@@ -819,7 +820,7 @@ fn drop_zone(ui: &Ui, p: Paint) -> El {
             rune_kit::Button::new(tr("Choose file…"))
                 .variant(rune_kit::ButtonVariant::Neutral)
                 .control_size(rune_kit::ControlSize::Small)
-                .on_press_tx(choose)
+                .on_press(choose)
                 .build(p.k)
                 .key("files-choose"),
         )
@@ -932,7 +933,6 @@ fn list_row(pane: &FilesPane, p: Paint, listed: &Listed) -> El {
             title: record.name.clone(),
             meta,
             meta_ink: ink,
-            note: None,
             time,
             hover: Vec::new(),
             selected: pane.selected.as_deref() == Some(record.id.as_str()),
