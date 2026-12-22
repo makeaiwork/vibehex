@@ -37,16 +37,16 @@ standing decisions are answers the owner has already given, and each sync gets o
 
 | Area | Decision | Since |
 |---|---|---|
-| Not taking a feature | It is hidden, not deleted: upstream's code stays in the tree and the fork leaves the row out or off. Deleted code conflicts at every later sync | 2026-11-09 |
+| ~~Not taking a feature~~ | ~~It is hidden, not deleted: upstream's code stays in the tree and the fork leaves the row out or off. Deleted code conflicts at every later sync~~ (replaced 2026-12-22) | 2026-11-09 |
 | ~~Labs hidden from a stable build~~ | ~~Import audio, Release notes link, Quit closes window, Annotate replay~~ (replaced 2026-11-30) | 2026-11-09 |
-| Labs hidden from a stable build | Import audio, Annotate replay (now "Annotate last 15 seconds"), Apple Intelligence cleanup and Voice prompt until they run on the fork's engines, Neutral voice, Rewrite as a prompt, Modes editor, Clean up what I say (and v2), Transcribe dropped audio, Annotate's Auto-send with Jev. Release notes link and Quit closes window left Labs upstream: About always shows Release notes, and ⌘Q quits | 2026-11-30 |
+| ~~Labs hidden from a stable build~~ | ~~Import audio, Annotate replay (now "Annotate last 15 seconds"), Apple Intelligence cleanup and Voice prompt until they run on the fork's engines, Neutral voice, Rewrite as a prompt, Modes editor, Clean up what I say (and v2), Transcribe dropped audio, Annotate's Auto-send with Jev. Release notes link and Quit closes window left Labs upstream: About always shows Release notes, and ⌘Q quits~~ (replaced 2026-12-22) | 2026-11-30 |
 | Fork Labs | A star on the card and a VibeHex chip after the groups. Each fork lab keeps its own on/off switch, apart from upstream's shared bit word, so a new upstream lab can never land on it | 2026-11-09, switches 2026-11-16 |
 | App name | Every string a user sees says VibeHex. An upstream string that names Hex gets a VibeHex row in every language (`src/desktop/i18n/vibehex/`) | 2026-11-09 |
 | Middle dots | No "·" between words. Upstream strings that use one are reworded with spacing, a colon or brackets | 2026-11-09 |
 | Translations | Fork strings stay apart in `src/desktop/i18n/vibehex/`; upstream's tables are taken as they are | 2026-11-09 |
 | README | `README.md` is the fork's. Upstream's edits are read for facts and paths are corrected to VibeHex | 2026-11-16 |
 | ~~Sidebar~~ | ~~The fork's order, ending with About and Assistant. Version and updates live in About. Upstream's What's new pane is hidden: Assistant tells what is new~~ (replaced 2026-12-01) | 2026-11-16 |
-| Sidebar | The fork's order: the panes, Labs, About at the top; at the bottom Assistant, then What's new. Version and updates live in About | 2026-12-01 |
+| ~~Sidebar~~ | ~~The fork's order: the panes, Labs, About at the top; at the bottom Assistant, then What's new. Version and updates live in About~~ (replaced 2026-12-22) | 2026-12-01 |
 | What's new | VibeHex's own page under Assistant, fed by VibeHex release notes' bilingual highlights and new labs; a dot after an update until opened. Upstream's `rune_ui/whats_new.rs` keeps its lab rows and date headings and its `feed` calls the fork's `whats_new_releases.rs`; its newest-eight feed and Sounds note are gone. Upstream's `LISTS_WHATS_NEW` row after About stays off. The dot moved off Assistant's row | 2026-12-01 |
 | First run | The fork's language and model step comes first and nothing downloads before Download is pressed. Upstream's first-run story follows it | 2026-11-16 |
 | Meeting recording pill | Upstream's design as it is, with the fork's wording (VibeHex, any notes writer, no middle dots). No Open button is added back | 2026-11-16 |
@@ -68,15 +68,47 @@ standing decisions are answers the owner has already given, and each sync gets o
 | Version | `Cargo.toml` follows upstream's `X.Y.Z`. The release counter continues across upstream versions: after 3.3.0-vibe.7 comes 3.4.0-vibe.8 | 2026-11-16 |
 | Updater | VibeHex stages updates in its own folder name, so Hex and VibeHex side by side never delete each other's waiting update | 2026-11-16 |
 | Rune | The pin follows upstream's at each sync; `rune-kit` keeps the `markdown` feature | 2026-11-16 |
-| CI, site, SDK, iOS, packaging | Taken as they are. Actions are off on the fork, so no workflow runs | 2026-11-16 |
-| Windows and Linux | macOS is the shipped platform. Where a fork feature cannot follow an upstream change there (Telemost on Windows), upstream's fallback is accepted | 2026-11-16 |
+| ~~CI, site, SDK, iOS, packaging~~ | ~~Taken as they are. Actions are off on the fork, so no workflow runs~~ (replaced 2026-12-22) | 2026-11-16 |
+| ~~Windows and Linux~~ | ~~macOS is the shipped platform. Where a fork feature cannot follow an upstream change there (Telemost on Windows), upstream's fallback is accepted~~ (replaced 2026-12-22) | 2026-11-16 |
 | Dropped files | Files handles files dropped on the window. A Hex feature that takes the same drops (Transcribe dropped audio) is hidden from a stable build while Files does that job | 2026-11-30 |
 | Clock | Every time the app shows follows the Mac's 12/24-hour choice (System Settings › Region), not the interface language. The fork's rule lives inside upstream's `i18n::clock_time`, so every caller follows it | 2026-11-30 |
 | Mode rewrites | A feature that replaces the chosen cleanup engine with Apple Intelligence or OpenCode for some dictations (Neutral voice, Rewrite as a prompt, Modes editor's rewrite) is hidden from a stable build until it runs on the fork's engines | 2026-11-30 |
 | Cloud speech model | The owner's decision of 2026-12-01: OpenAI gpt-transcribe is a regular choice (not Labs) in the picker's Cloud section, macOS only, for dictation, Files, meetings and the local API; the audio, the vocabulary terms (as keywords), the window's names and an optional recognition prompt go with it, keys and tokens cut; its key is AI cleanup's OpenAI key in the keychain, never in settings, logs, the local API or Assistant; a failure falls back on a downloaded local model and says why; no live text. AI cleanup gained OpenAI as an engine with the same key. The fork's code is in `transcription/cloud.rs` and `cloud/`, `rune_ui/picker/cloud.rs`, `control/settings/cloud_keys.rs`, `desktop/i18n/vibehex/cloud.rs`; upstream files carry short `// VibeHex:` lines: `transcription.rs` (`Transcriber::Cloud`), `transcription/definitions.rs` (`ModelRuntime::Cloud`, the catalog entry), `transcription/models.rs` (the id, `picker_models`, `is_installed`), `custom_models.rs` and `found_models.rs` (match arms), `parakeet.rs` (the fallback note), `dictation/modes/output.rs` (History's model line), `app_settings.rs` (`cloud_speech`), `rune_ui/picker.rs`, `picker/list.rs`, `picker/facts.rs`, `rune_ui/general.rs`, `rune_ui/platform.rs` (`cloud_speech`), `rune_ui/live_text.rs` (the notice), `rune_ui/scenes/mod.rs`, `local_api.rs`, `desktop/i18n.rs` | 2026-12-01 |
 | One cleanup | AI cleanup is the only cleanup the person turns on. Hex labs that clean up text beside it (Clean up what I say, its v2 tagger) are hidden from a stable build; their code stays | 2026-11-30 |
+| Platforms | The fork is macOS only. The Linux, Windows, iOS and Android folders, Hex's website (`site/`) and the TypeScript SDK (`sdk/`) are deleted, and `scripts/drop-platforms.py` deletes them again after each merge. Small `cfg` branches inside shared files stay | 2026-12-22 |
+| Not taking a feature | It is hidden, not deleted: upstream's code stays in the tree, because deleted code conflicts at every later sync. The one exception is the platform folders above | 2026-12-22 |
+| Labs | The owner sorted every lab into base (on after install, with a switch in ordinary settings where one is needed), option (off, in Labs) and removed (hidden, and off even where a saved value says on). The three lists are in the 2026-12-22 entry. A new upstream lab stays out of the base until the owner picks | 2026-12-22 |
+| Turning the base on | Once, for everyone, at the first start after the update, saved choices included; What's new lists it and says where to turn each off. After that nobody's choice is touched | 2026-12-22 |
+| Screenshots, recording, Annotate | Kept, off by default, and not in the sidebar while off; turned on from Labs. A saved choice stays | 2026-12-22 |
+| Settings window | Upstream's new window with the fork's panes. Top: VibeHex's logo and the fold button, the search field under them (⌘K; a magnifier in the folded rail; results take the panes' place while searching). Coloured tiles: Output blue, History orange, Meetings green, Files teal, Labs violet, General and About grey. Labs stays as two-column cards. "Use VibeHex from your coding agent" stays in General, with VibeHex's own instructions | 2026-12-22 |
+| Sidebar | The panes, Labs and About; at the bottom Assistant, a white face with blue eyes (a thin grey outline in light), with What's new as a newspaper icon at the right of its row, above the face when folded. Upstream's version and credit footer stays off: updates live in About | 2026-12-22 |
+| Speech with no transcript | A recording a cloud model failed to transcribe may be the only copy: it is written at once and no size or count limit drops it | 2026-12-22 |
 
 ## Syncs
+
+### 2026-12-22: upstream be96f54e (Hex 3.6 to 3.9.1 and later)
+
+- Base: 14aa26be (sync of 2026-11-30). Fork at 5a5b562a (3.5.2-vibe.9). Branch `sync/upstream-2026-12-22`.
+- Size: 549 upstream commits; surveyed at d4e94437 with 313 conflict hunks in 117 text files, 14 modify/delete,
+  169 binary files. One merge.
+
+**Order**: window tests move from Linux to macOS, the merge, the platform folders go, the window and the
+lab choice, checks, a test build for the owner. The PR waits for the owner's look.
+
+**Lab choice** (the owner's answer of 2026-12-22)
+
+- Base: Files, AiCleanupServer, CleanupProgress, Playback, VocabularyPasteList, CollapsibleSidebar, ScreenVocabulary, CursorContext, VocabularyQuickAdd, LowerEveryApp, FailureNotices, LearnFromCorrections, PauseBrowser, ConfirmLongCancels, FillerWords, OutputFixes, SmartSpacing, RecentDictations, HistoryStats, PasteLastPicker, LiveChapters, TranscriptEdits, MeetingSpeakerNames, CalendarSelectAll, MeetingIndicatorDisplay, MeetingPause, MeetingExcludeDictation, MeetingRetranscribe, CancelAnyMode, VocabularySpellings.
+- Option: RussianVibeCoding, StopShortcut, LiveText, NotchIndicator, Appearance, VoiceIsolation, SpeakersOnly, FasterLiveText, KeepMicrophoneOpen, HideMenuBarIcon, VocabularyFiles, SpokenSymbols, SpokenFormatting, YoloMode, ReturnToApp, KeepOnClipboard, ApiProcessing, ApiTimestamps, KeepRecordings, CalendarMenu, MeetingAudioSource, MeetingMicrophoneMute, StopAnyCallRecording, HideMeetingMenuBarTimer, MouseShortcuts, CapsLockDictation, MicrophoneKeyAlone, TapOrHold, DoubleTapModifiers, MoreDictationShortcuts, SidedChords, HoldThroughKeys, DictationMenu, KeyboardModelSwitching, ModelSwitchShortcut, UnloadIdle, BenchmarkDetails, PickerSortFilter, ParakeetUltra, Screenshots, UnifiedCapture, ScreenRecording, ScreenshotAutoClose, SpeakerDiarization, MeetingShortcut, MeetingTags, HideUnansweredInvites, MeetingApiStatus, MeetingLifecycleEvents, OnlyMyLanguages, AirpodsStereo, BackupMicrophone, LocalOcr, SoundAlikeVocabulary, SkipShortRewrites, ToggleStopImmediately, KeepCancelledWords, StartInMenuBar, LiquidGlassHud, HistoryActions, Cohere2 (a model, not a lab), RiseAndFallSounds, KeepBluetoothMicWarm, TechWords.
+- Removed: StopPhrase, VocabularyMenu, HudHeight, IndicatorFollowsMouse, CopyOnly, DictationStyle, Signature, ClipboardPhrase, HistoryStatsStrip, CopyDictationAudio, SecondDictationShortcut, MiddleMouseDictation, SectionKeyAlone, PauseMenu, PickerDownloaded, ModelInPlace, KQuantModels, CopyCaptureZip, AnnotateAgentTools, AnnotateAgentInstall, AnnotateShortcutPastes, AnnotateLastSession, AnnotateRepeatSend, AnnotateArrowSuggestions, MeetingImportCli, ClassicIndicator, ShortcutPicksMode, PasteDictationAudio, ItalianCleanup, DictationMic, HorizonTyping, Translate, CleanupTagger, MeetingImport, DropTranscribe, ModesEditor, VoicePrompt, PromptRewrite, NeutralVoice, CleanUpWithAppleIntelligence, AnnotateReplay.
+
+**Decisions**
+
+- Meetings: Transcribe again keeps old answers in Requests; a citation of a replaced transcript lights
+  the passage at its time instead of exact words.
+- Chunking: upstream's chunker with the fork's sizes, so the cloud model keeps its long pieces.
+- Enhanced screen vocabulary keeps the fork's reading; upstream's document names and short terms are ported in.
+- Skip short rewrites gets its word limit outside the hidden Modes editor.
+- Retention also trashes `microphone.echo-cancelled.wav`, copies already left behind included.
 
 ### 2026-11-30: upstream 14aa26be (767 commits, Hex 3.5.0 to 3.5.2)
 
