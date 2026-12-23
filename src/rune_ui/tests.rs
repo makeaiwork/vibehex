@@ -4928,6 +4928,19 @@ fn render_runtime(mut rt: Runtime<Ui>, size: (f32, f32)) -> Option<(u32, u32, Ve
         (size.1 * GOLDEN_SCALE) as u32,
     );
     let target = crate::rune_ui::offscreen::target(&gpu.device, width, height);
+    let pixels = draw_window(&gpu, &mut renderer, &target, &mut rt);
+    Some((width, height, pixels))
+}
+
+/// `rt`'s last frame as the window draws it, into `target`: its RGBA. A
+/// clip keeps `renderer` across its frames (`readme_media`).
+fn draw_window(
+    gpu: &Gpu,
+    renderer: &mut rune::render::Renderer,
+    target: &rune::render::Offscreen,
+    rt: &mut Runtime<Ui>,
+) -> Vec<u8> {
+    let (width, height) = (target.width, target.height);
     renderer.prepare(
         &gpu.device,
         &gpu.queue,
@@ -4950,13 +4963,13 @@ fn render_runtime(mut rt: Runtime<Ui>, size: (f32, f32)) -> Option<(u32, u32, Ve
             size: (width, height),
             dt: 0.0,
             update_ms: 0.0,
-            rt: &mut rt,
-            ui: &mut renderer,
+            rt,
+            ui: renderer,
         },
     );
     target.copy(&mut encoder);
     renderer.submit(&gpu.queue, encoder);
-    Some((width, height, target.read(&gpu.device)))
+    target.read(&gpu.device)
 }
 
 fn golden_path(name: &str) -> std::path::PathBuf {
@@ -5256,6 +5269,7 @@ mod meeting_again;
 mod my_languages;
 mod onboarding_check;
 mod panes;
+mod readme_media;
 mod settings_window;
 
 /// Rune hands focus back to a menu's trigger when it closes. A key the

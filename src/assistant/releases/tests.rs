@@ -537,3 +537,25 @@ fn a_development_build_is_told_so() {
     let latest = notes().iter().rev().find(|note| !note.is_next()).unwrap();
     assert!(block.contains(&format!("<release version=\"{}\"", latest.version)));
 }
+
+/// The update sheet pairs `docs/releases/ru/<name>.md`'s lines with the
+/// English file's by their order (`scripts/publish-vibehex.sh`).
+#[test]
+fn russian_notes_have_a_line_for_each_english_one() {
+    let lines = |text: &str| text.lines().filter(|line| line.starts_with("- ")).count();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/releases/ru");
+    let english = on_disk();
+    for path in std::fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+    {
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        let (_, notes) = english
+            .iter()
+            .find(|(english, _)| english == name)
+            .unwrap_or_else(|| panic!("no English notes for {name}"));
+        let russian = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(lines(&russian), lines(notes), "{name}");
+        assert!(!russian.contains('·'), "{name}: no middle dots");
+    }
+}
