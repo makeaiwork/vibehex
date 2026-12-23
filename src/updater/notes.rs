@@ -60,6 +60,14 @@ pub fn bare(offered: &str) -> UpdateNotes {
     }
 }
 
+/// An update to download by hand: its version, and that release's page.
+pub fn page(offered: &str) -> UpdateNotes {
+    UpdateNotes {
+        url: release_notes_url(offered).unwrap_or_else(download_page),
+        ..bare(offered)
+    }
+}
+
 /// Where Download update goes when the release names neither a file for
 /// this install nor a page of its own: the fork's releases, not Hex's site.
 pub fn download_page() -> String {

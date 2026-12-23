@@ -79,10 +79,13 @@ done
 # The helper's embedded Info.plist names Hex, not Scrawl.
 SCRAWL_HELPER_PLIST="$root/packaging/macos/scrawl-helper-Info.plist" \
   cargo build --locked --release ${env_args[@]+"${env_args[@]}"} --manifest-path "$root/Cargo.toml" >&2
+# Where cargo wrote them: with CARGO_TARGET_DIR set, $root/target may hold an
+# older build, which must never be bundled in this one's place.
+built="${CARGO_TARGET_DIR:-$root/target}/release"
 rm -rf "$bundle"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$bundle/Contents/Library" "$bundle/Contents/Frameworks"
-cp "$root/target/release/hex" "$executable"
-cp "$root/target/release/scrawl-helper" "$bundle/Contents/MacOS/scrawl-helper"
+cp "$built/hex" "$executable"
+cp "$built/scrawl-helper" "$bundle/Contents/MacOS/scrawl-helper"
 cp "$root/app/Info.plist" "$bundle/Contents/Info.plist"
 cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$bundle/Contents/Resources/"
 

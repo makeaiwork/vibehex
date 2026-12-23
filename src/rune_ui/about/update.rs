@@ -35,7 +35,7 @@ fn build_kind() -> BuildKind {
             version: crate::VERSION,
             commit: option_env!("HEX_COMMIT"),
         }
-    } else if option_env!("HEX_TEST_BUILD") == Some("1") {
+    } else if option_env!("HEX_TEST_BUILD") == Some("1") || crate::updater::side_by_side() {
         BuildKind::Test
     } else {
         BuildKind::Release

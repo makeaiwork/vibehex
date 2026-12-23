@@ -34,7 +34,7 @@ that choosing it switches the language to one it does speak (English, or its
 own, such as Russian for GigaAM v3 and Norwegian for NB-Whisper Medium).
 A new install asks first: setup's first page lists the models for your
 language, the recommended one selected (Parakeet Unified English for English,
-GigaAM v3 for Russian), and downloads nothing until you press Download.
+GigaAM v4 for Russian), and downloads nothing until you press Download.
 
 ## Models you can pick
 
@@ -50,6 +50,8 @@ GigaAM v3 for Russian), and downloads nothing until you press Download.
 | Qwen3-ASR 0.6B | 30 | 850 MB | no | hint |
 | Cohere Transcribe | 14 | 2.4 GB | no | no |
 | GigaAM v3 | Russian | 273 MB | no | no |
+| GigaAM v4 | Russian, English | 255 MB | no | no |
+| GigaAM Multilingual v2 | 21: Russian, English, Kazakh, Kyrgyz, Uzbek, Belarusian, French, Spanish, Bashkir, Georgian, Armenian, Romanian, Turkmen, Azerbaijani, Tajik, German, Italian, Dutch, Polish, Portuguese, Tatar | 828 MB | no | no |
 | Granite Speech 5.0 | 7: English, French, German, Spanish, Portuguese, Italian, Japanese | 505 MB | no | no |
 | SenseVoice Small | Chinese, Cantonese, English, Japanese, Korean | 252 MB | no | no |
 | ivrit.ai Whisper large-v3-turbo | Hebrew | 886 MB | no | hint |
@@ -81,20 +83,23 @@ OpenAI, the text arrives after you let go. See the Cloud speech model article.
 
 Set **Language** to Auto and the model detects what you speak. Only models that
 can do this list Auto: Whisper large-v3-turbo, Qwen3-ASR 0.6B, Parakeet v3,
-Orukeet, Nemotron 3.5 ASR, SenseVoice Small, Granite Speech 5.0, and Parakeet
-Ultra when its lab is on. For Auto, Compare shows Whisper large-v3-turbo
+Orukeet, Nemotron 3.5 ASR, SenseVoice Small, Granite Speech 5.0, GigaAM v4,
+GigaAM Multilingual v2, and Parakeet Ultra when its lab is on. For Auto, Compare shows Whisper large-v3-turbo
 (Recommended), Qwen3-ASR 0.6B (Fastest), and Parakeet v3. Parakeet v3, Orukeet,
-Parakeet Ultra, and Granite always hear the language from the audio, whatever the row says.
+Parakeet Ultra, Granite, and GigaAM v4 always hear the language from the audio, whatever the row says.
 
 ## Which to pick
 
-- **Russian:** GigaAM v3, small and with punctuation, for plain Russian speech.
-  It speaks only Russian and ignores your Vocabulary. If names must come out
-  right, use Whisper large-v3-turbo.
+- **Russian:** GigaAM v4 (Recommended for Russian), small and with punctuation,
+  for plain Russian speech; it knows English too. On a public Russian test it
+  got 3.5% of words wrong, GigaAM v3 (Russian only) 4.5%. GigaAM Multilingual
+  v2 is a little better still (3.2%), bigger and slower. All three ignore your
+  Vocabulary. If names must come out right, use Whisper large-v3-turbo.
+- **Kazakh, Kyrgyz, Uzbek, Tatar, Bashkir and their neighbours:** GigaAM Multilingual v2.
 - **Russian with English tech terms (coding, vibe coding):** Orukeet or
   Parakeet v3 (Orukeet is its fine-tune; in Russian they score about the
   same). Both know Russian and English, hear which from the audio, and take
-  your Vocabulary as they transcribe. GigaAM v3 only for
+  your Vocabulary as they transcribe. GigaAM only for
   plain Russian speech.
 - **English:** Parakeet Unified English. Cohere Transcribe makes the fewest wrong words but is a big download.
 - **Norwegian:** NB-Whisper Medium (Recommended for Norwegian), with Whisper large-v3-turbo as the second choice.

@@ -48,6 +48,8 @@ pub enum TranscriptionModelId {
     ParakeetUltra,
     Nemotron35Asr,
     GigaAmV3,
+    GigaAmV4,
+    GigaAmMultilingualV2,
     NbWhisperMedium,
     KbWhisperMedium,
     GraniteSpeech5,
@@ -90,6 +92,8 @@ impl TranscriptionModelId {
             Self::ParakeetUltra => "parakeet_ultra",
             Self::Nemotron35Asr => "nemotron_3_5_asr",
             Self::GigaAmV3 => "gigaam_v3",
+            Self::GigaAmV4 => "gigaam_v4",
+            Self::GigaAmMultilingualV2 => "gigaam_multilingual_v2",
             Self::NbWhisperMedium => "nb_whisper_medium",
             Self::KbWhisperMedium => "kb_whisper_medium",
             Self::GraniteSpeech5 => "granite_speech_5",
@@ -134,6 +138,8 @@ impl FromStr for TranscriptionModelId {
             "parakeet_ultra" => Ok(Self::ParakeetUltra),
             "nemotron_3_5_asr" => Ok(Self::Nemotron35Asr),
             "gigaam_v3" => Ok(Self::GigaAmV3),
+            "gigaam_v4" => Ok(Self::GigaAmV4),
+            "gigaam_multilingual_v2" => Ok(Self::GigaAmMultilingualV2),
             "nb_whisper_medium" => Ok(Self::NbWhisperMedium),
             "kb_whisper_medium" => Ok(Self::KbWhisperMedium),
             "granite_speech_5" => Ok(Self::GraniteSpeech5),
@@ -258,7 +264,7 @@ pub fn all_models() -> Vec<ModelRef> {
 pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
     use Recommendation::{Fastest, MostAccurate, Recommended, Vocabulary};
     use TranscriptionModelId::{
-        CohereTranscribe2, GigaAmV3, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
+        CohereTranscribe2, GigaAmV4, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
         ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, WhisperLargeV3Turbo,
     };
     let choices: &[(TranscriptionModelId, Recommendation)] = match language {
@@ -293,9 +299,10 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
             (IvritWhisperLargeV3Turbo, Recommended),
             (WhisperLargeV3Turbo, Vocabulary),
         ],
-        // FLEURS Russian test: 5.37% WER against Parakeet v3's 6.52%, and
-        // Whisper turbo's 5.36% at a fifth of its speed (Hex's run).
-        "ru" => &[(GigaAmV3, Recommended), (WhisperLargeV3Turbo, Vocabulary)],
+        // VibeHex: FLEURS Russian test through this app (`model_benchmarks`):
+        // 3.52% wrong words against GigaAM v3's 4.49% (Hex's pick until
+        // 2026-12-23) and Parakeet v3's 5.43%, in the smallest download.
+        "ru" => &[(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)],
         // FLEURS Norwegian test: 6.68% WER against Whisper turbo's 8.94%, at
         // 0.89 times its speed and 60% of its download (Hex's run).
         "no" => &[
@@ -1267,21 +1274,41 @@ mod tests {
     }
 
     #[test]
-    fn russian_recommends_gigaam_without_a_hint() {
+    fn russian_recommends_gigaam_v4_without_a_hint() {
         use Recommendation::{Recommended, Vocabulary};
-        use TranscriptionModelId::{GigaAmV3, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV4, WhisperLargeV3Turbo};
         let russian: Vec<_> = choices_for_runtime("ru")
             .into_iter()
             .map(|choice| (choice.model.id, choice.recommendation))
             .collect();
         assert_eq!(
             russian,
-            [(GigaAmV3, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
+            [(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
         );
-        let gigaam = definition(GigaAmV3);
-        assert_eq!(gigaam.language_choices(), ["ru"]);
+        let gigaam = definition(GigaAmV4);
+        assert_eq!(gigaam.language_choices(), [AUTO_LANGUAGE, "en", "ru"]);
         assert_eq!(gigaam.runtime_language_hint("ru"), None);
         assert_eq!(gigaam.vocabulary_use(), VocabularyUse::None);
+    }
+
+    /// v4's file has no language input, so it always hears which of its two
+    /// it is; Multilingual v2 conditions on the language, or on its own
+    /// `auto` row when none is chosen.
+    #[test]
+    fn the_newer_gigaam_models_take_their_language_as_their_files_do() {
+        use TranscriptionModelId::{GigaAmMultilingualV2, GigaAmV4};
+        let v4 = definition(GigaAmV4);
+        assert_eq!(v4.language_choices(), [AUTO_LANGUAGE, "en", "ru"]);
+        for language in [AUTO_LANGUAGE, "en", "ru"] {
+            assert_eq!(v4.runtime_language_hint(language), None, "{language}");
+        }
+        let multilingual = definition(GigaAmMultilingualV2);
+        assert_eq!(multilingual.languages.len(), 21);
+        assert_eq!(multilingual.runtime_language_hint(AUTO_LANGUAGE), None);
+        for &language in multilingual.languages.iter() {
+            assert_eq!(multilingual.runtime_language_hint(language), Some(language));
+            assert_ne!(language_name(language), language, "a name in Settings");
+        }
     }
 
     #[test]
@@ -1549,6 +1576,11 @@ mod tests {
             (TranscriptionModelId::ParakeetUltra, "parakeet_ultra"),
             (TranscriptionModelId::Nemotron35Asr, "nemotron_3_5_asr"),
             (TranscriptionModelId::GigaAmV3, "gigaam_v3"),
+            (TranscriptionModelId::GigaAmV4, "gigaam_v4"),
+            (
+                TranscriptionModelId::GigaAmMultilingualV2,
+                "gigaam_multilingual_v2",
+            ),
             (TranscriptionModelId::NbWhisperMedium, "nb_whisper_medium"),
             (TranscriptionModelId::KbWhisperMedium, "kb_whisper_medium"),
             (TranscriptionModelId::AppleSpeech, "apple_speech"),

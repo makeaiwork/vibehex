@@ -27,8 +27,10 @@ pub(super) mod read;
 pub(super) mod russian;
 pub(super) mod screen;
 pub(super) mod setup;
+pub(super) mod speech_models;
 mod turkish;
 mod undotted;
+pub(super) mod update_card;
 pub(super) mod web;
 pub(super) mod whats_new;
 
@@ -57,9 +59,11 @@ pub(super) fn rows() -> impl Iterator<Item = &'static (&'static str, [&'static s
         .chain(nearby::TRANSLATIONS)
         .chain(read::TRANSLATIONS)
         .chain(cloud::TRANSLATIONS)
+        .chain(speech_models::TRANSLATIONS)
         .chain(naming::TRANSLATIONS)
         .chain(undotted::TRANSLATIONS)
         .chain(whats_new::TRANSLATIONS)
+        .chain(update_card::TRANSLATIONS)
 }
 
 /// VibeHex's French strings: its own, Assistant's, then Hex's renamed.
@@ -80,7 +84,9 @@ fn french() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         .chain(nearby::FRENCH)
         .chain(read::FRENCH)
         .chain(whats_new::FRENCH)
+        .chain(update_card::FRENCH)
         .chain(cloud::FRENCH)
+        .chain(speech_models::FRENCH)
 }
 
 /// VibeHex's Brazilian Portuguese strings, in the same order.
@@ -101,7 +107,9 @@ fn portuguese() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         .chain(nearby::PORTUGUESE)
         .chain(read::PORTUGUESE)
         .chain(whats_new::PORTUGUESE)
+        .chain(update_card::PORTUGUESE)
         .chain(cloud::PORTUGUESE)
+        .chain(speech_models::PORTUGUESE)
 }
 
 /// VibeHex's Russian strings, in the same order.
@@ -122,7 +130,9 @@ fn russian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         .chain(nearby::RUSSIAN)
         .chain(read::RUSSIAN)
         .chain(whats_new::RUSSIAN)
+        .chain(update_card::RUSSIAN)
         .chain(cloud::RUSSIAN)
+        .chain(speech_models::RUSSIAN)
 }
 
 /// VibeHex's Hungarian strings: its lab cards and the Labs page's words,
@@ -134,6 +144,7 @@ fn hungarian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         pairs(hungarian::TRANSLATIONS, naming::HUNGARIAN)
             .chain(undotted::HUNGARIAN)
             .chain(whats_new::HUNGARIAN)
+            .chain(update_card::HUNGARIAN)
             .chain(cloud::HUNGARIAN)
     };
     translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())
@@ -146,6 +157,7 @@ fn turkish() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         pairs(turkish::TRANSLATIONS, naming::TURKISH)
             .chain(undotted::TURKISH)
             .chain(whats_new::TURKISH)
+            .chain(update_card::TURKISH)
             .chain(cloud::TURKISH)
     };
     translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())
@@ -158,6 +170,7 @@ pub(super) fn italian() -> impl Iterator<Item = &'static (&'static str, &'static
         pairs(italian::TRANSLATIONS, naming::ITALIAN)
             .chain(undotted::ITALIAN)
             .chain(whats_new::ITALIAN)
+            .chain(update_card::ITALIAN)
             .chain(cloud::ITALIAN)
     };
     translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())

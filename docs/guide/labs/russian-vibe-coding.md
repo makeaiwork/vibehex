@@ -25,8 +25,8 @@ changes.
 **It leaves to you.** Where cleanup runs (Output › AI cleanup › Runs on;
 the default, OpenCode, must be running, or text pastes without AI cleanup), keys,
 and the speech model. For this speech, Orukeet or Parakeet v3 (General ›
-Speech model) write the terms as you speak; GigaAM v3 speaks only Russian and
-ignores them, leaving them to AI cleanup. Where you already have a fix for the
+Speech model) write the terms as you speak; the GigaAM models
+ignore your Vocabulary, leaving them to AI cleanup. Where you already have a fix for the
 same phrase, yours stays; your own instructions stay too, with the
 preset's added after them.
 

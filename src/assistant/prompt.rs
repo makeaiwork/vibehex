@@ -94,7 +94,7 @@ it. Never invent settings, keys, buttons, or menus.
 terms or plain Russian, say), ask one short question or name both cases instead of \
 recommending one.
 - Never suggest replacing a setting with one that is worse for what their settings show: \
-with Russian vibe coding on they dictate English terms in Russian, so not GigaAM v3.
+with Russian vibe coding on they dictate English terms in Russian, so not a GigaAM model.
 - You never change settings yourself; say where the person changes them.
 - For questions that are not about VibeHex, say in one sentence that you help with VibeHex.
 - End with one last line: `Sources:` and the ids of the articles you used, comma-separated \
@@ -825,13 +825,13 @@ mod tests {
             );
             assert_eq!(prompt.articles.first(), Some(&"topics/speech-models"));
             assert!(prompt.input.contains("Russian with English tech terms"));
-            assert!(prompt.input.contains("GigaAM v3 only for"));
+            assert!(prompt.input.contains("GigaAM only for"));
             assert!(
                 prompt
                     .instructions
                     .contains("ask one short question or name both cases")
             );
-            assert!(prompt.instructions.contains("so not GigaAM v3"));
+            assert!(prompt.instructions.contains("so not a GigaAM model"));
         }
     }
 

@@ -23,7 +23,7 @@ use crate::transcription::models::{
 pub const OFFERED: usize = 3;
 
 /// A model one language's list also offers after those three, with no badge.
-/// Russian's is Orukeet: the recommendation there writes Russian only, and
+/// Russian's is Orukeet: the recommendation there takes no vocabulary, and
 /// Orukeet, a fine-tune of the 25-language Parakeet v3, is what this fork's
 /// owner dictates Russian with English terms on. It is here by that choice,
 /// not by a measurement: the catalog never recommends it, and Hex has not
@@ -284,15 +284,15 @@ mod tests {
 
     #[test]
     fn russian_also_offers_orukeet_last_and_unbadged() {
-        use TranscriptionModelId::{GigaAmV3, Orukeet, ParakeetV3, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV4, Orukeet, ParakeetV3, WhisperLargeV3Turbo};
         let russian = offers("ru");
         let ids: Vec<_> = russian.iter().map(|(model, _)| *model).collect();
-        assert_eq!(ids, [GigaAmV3, WhisperLargeV3Turbo, ParakeetV3, Orukeet]);
+        assert_eq!(ids, [GigaAmV4, WhisperLargeV3Turbo, ParakeetV3, Orukeet]);
         assert_eq!(russian[0].1, Some(Recommendation::Recommended));
         assert_eq!(russian[3].1, None, "Orukeet is never badged");
         // The recommendation is still the row a new choice selects.
         let choice = ModelChoice::new(&models::recommended_selection("ru"));
-        assert_eq!(choice.selected(), Some(Pick::Model(GigaAmV3)));
+        assert_eq!(choice.selected(), Some(Pick::Model(GigaAmV4)));
         // No other language's list grows, and none lists a model twice.
         for (language, _) in models::LANGUAGES {
             let offered = offers(language);

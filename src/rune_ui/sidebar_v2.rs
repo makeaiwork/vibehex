@@ -70,11 +70,6 @@ glyph!(
 );
 glyph!(SEARCH, "hex-sidebar-search", 16.0, "sidebar-search.svg");
 
-// The update buttons' glyphs.
-glyph!(pub(super) UPDATE_DOWNLOAD, "hex-update-download", 16.0, "update-download.svg");
-glyph!(pub(super) UPDATE_SWITCH, "hex-update-switch", 16.0, "update-switch.svg");
-glyph!(pub(super) UPDATE_RESTART, "hex-update-restart", 16.0, "update-restart.svg");
-
 /// Search's glyph.
 pub(super) fn search_icon(p: Paint) -> El {
     icon(&SEARCH, 16.0).color(p.k.c.icon_muted).a11y_hidden()

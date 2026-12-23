@@ -305,11 +305,11 @@ fn usable(model: TranscriptionModelId) -> bool {
 /// The speech model for `language`: the one in use while it handles the
 /// language well, else one that does. Code or tech terms in Russian keep
 /// Orukeet or Parakeet v3 (Parakeet v3 if neither), never GigaAM; plain
-/// Russian keeps GigaAM or Orukeet (GigaAM v3 if neither); English, any
+/// Russian keeps any GigaAM or Orukeet (GigaAM v4 if neither); English, any
 /// English model; their own language, any model that hears it (else the
 /// one VibeHex recommends for it); other or mixed, see [`mixed_model`].
 fn speech_model(language: &str, code: bool, settings: &AppSettings) -> Model {
-    use TranscriptionModelId::{GigaAmV3, Orukeet, ParakeetV3};
+    use TranscriptionModelId::{GigaAmMultilingualV2, GigaAmV3, GigaAmV4, Orukeet, ParakeetV3};
     let now = settings.transcription.model;
     let definition = models::definition(now);
     if let Some(theirs) = super::language::code(language) {
@@ -327,8 +327,8 @@ fn speech_model(language: &str, code: bool, settings: &AppSettings) -> Model {
             "Hears Russian with English tech terms and reads your Vocabulary",
         ),
         "ru" => (
-            matches!(now, GigaAmV3 | Orukeet),
-            GigaAmV3,
+            matches!(now, GigaAmV3 | GigaAmV4 | GigaAmMultilingualV2 | Orukeet),
+            GigaAmV4,
             "Best accuracy for Russian",
         ),
         "en" => {

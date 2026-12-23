@@ -12,8 +12,12 @@ Sidebar                                         // rune_ui::brand, rune_ui::side
 │            "VibeHex", above the navigation; not a button
 ├── About    the last item, after Labs (Pane::About, nav-about); Hex's
 │            What's new row after it is not listed (sidebar::LISTS_WHATS_NEW)
-└── Bottom   an update to take (Restart to update, Download update, Switch
-             to …) with its dot, only while there is one, then Assistant,
+└── Bottom   an update to take, only while there is one: a card with
+             "Update is ready" (Update available, Switch to …), "What's new
+             in <version>" and one button (Restart, Download, Switch), or,
+             while a meeting is recorded, why the restart waits
+             (rune_ui::sidebar_update; folded, a button with its dot);
+             then Assistant,
              then What's new (Pane::WhatsNew, nav-whats-new, always; its
              accent dot after an update). No version and no check here.
              What's new's icon sits as far above the bottom edge as the

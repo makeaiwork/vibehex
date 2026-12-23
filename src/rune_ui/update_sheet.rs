@@ -31,6 +31,11 @@ pub(super) fn is_open(ui: &Ui) -> bool {
     ui.modal == Some(Modal::Update)
 }
 
+/// Opens the sheet again, from the sidebar's card.
+pub(super) fn open(ui: &mut Ui) {
+    ui.open_modal(Modal::Update);
+}
+
 /// The staged update the window knows of, while Restart to update shows.
 fn staged(ui: &Ui) -> Option<&UpdateNotes> {
     ui.view
@@ -91,7 +96,7 @@ fn release(p: Paint, index: usize, notes: &ReleaseNotes) -> El {
         );
     }
     let items = notes.items.iter().enumerate().map(|(item, change)| {
-        text(format!("· {change}"))
+        text(change.clone())
             .key(format!("item{item}"))
             .font(p.k.ty.small)
             .color(p.muted())
@@ -99,7 +104,7 @@ fn release(p: Paint, index: usize, notes: &ReleaseNotes) -> El {
     });
     col()
         .key(format!("release{index}"))
-        .gap(4.0)
+        .gap(6.0)
         .child(heading)
         .children(items)
 }

@@ -144,7 +144,7 @@ pub(in super::super) fn cards_more(ui: &mut Ui) {
     ui.settings.meetings.notes.writer = None;
     ui.settings.transcription.model = TranscriptionModelId::ParakeetV3;
     if let Some(view) = ui.view.as_mut() {
-        let model = TranscriptionModelId::GigaAmV3;
+        let model = TranscriptionModelId::GigaAmV4;
         let bytes = crate::transcription::models::definition(model)
             .download_bytes()
             .unwrap_or(0);
@@ -180,14 +180,14 @@ pub(in super::super) fn cards_more(ui: &mut Ui) {
     let mut download = saved(single(
         "transcription.model",
         json!("parakeet_v3"),
-        json!("gigaam_v3"),
+        json!("gigaam_v4"),
         "",
     ));
     download.items[0].class = Class::Download;
     let second = with_cards(
         turn(
             model,
-            "**GigaAM v3** is made for Russian and runs on this Mac.",
+            "**GigaAM v4** is made for Russian and runs on this Mac.",
             &["topics/speech-models"],
             2,
         ),

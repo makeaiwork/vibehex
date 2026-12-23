@@ -12,6 +12,11 @@ pub(super) const QWEN_LANGUAGES: &[&str] = &[
     "zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja",
     "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk",
 ];
+/// The rows of GigaAM Multilingual v2's language table, in the file's order.
+pub(super) const GIGAAM_MULTILINGUAL_LANGUAGES: &[&str] = &[
+    "ru", "en", "kk", "ky", "uz", "be", "fr", "es", "ba", "ka", "hy", "ro", "tk", "az", "tg", "de",
+    "it", "nl", "pl", "pt", "tt",
+];
 pub(super) const COHERE_LANGUAGES: &[&str] = &[
     "en", "fr", "de", "es", "it", "pt", "nl", "pl", "el", "ar", "ja", "zh", "vi", "ko",
 ];
@@ -244,6 +249,32 @@ pub(super) const GIGAAM_V3_E2E_RNNT_ARTIFACT: GgufArtifact = GgufArtifact {
     sha256: Cow::Borrowed("78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a"),
     architecture: "gigaam",
     variant: Cow::Borrowed("gigaam-v3-e2e-rnnt"),
+};
+// VibeHex: ai-sage's GigaAM v4 e2e RNN-T (MIT), Russian and English, a
+// Zapformer encoder; handy-computer's Q8_0 conversion of ai-sage/GigaAM-v4 at
+// 180301a.
+pub(super) const GIGAAM_V4_E2E_RNNT_ARTIFACT: GgufArtifact = GgufArtifact {
+    filename: Cow::Borrowed("gigaam-v4-e2e-rnnt-Q8_0.gguf"),
+    stored_as: None,
+    revision: "442d9ac7b0e71f6db48ad8021600a51bf48509c8",
+    repository: "handy-computer/gigaam-v4-e2e-rnnt-gguf",
+    bytes: 255_076_352,
+    sha256: Cow::Borrowed("debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29"),
+    architecture: "gigaam",
+    variant: Cow::Borrowed("gigaam-v4-e2e-rnnt"),
+};
+// VibeHex: ai-sage's GigaAM Multilingual v2 e2e RNN-T (MIT);
+// handy-computer's Q8_0 conversion of ai-sage/GigaAM-Multilingual-v2 at
+// c21483b.
+pub(super) const GIGAAM_MULTILINGUAL_V2_E2E_RNNT_ARTIFACT: GgufArtifact = GgufArtifact {
+    filename: Cow::Borrowed("gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf"),
+    stored_as: None,
+    revision: "900498822f139362454a97a487a9e9778ca57b01",
+    repository: "handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf",
+    bytes: 827_548_800,
+    sha256: Cow::Borrowed("7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03"),
+    architecture: "gigaam",
+    variant: Cow::Borrowed("gigaam-multilingual-v2-e2e-rnnt"),
 };
 // The National Library of Norway's NB-Whisper Medium (Apache-2.0), a
 // Whisper medium fine-tune for Norwegian: NbAiLab's own whisper.cpp Q5_0

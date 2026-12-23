@@ -151,6 +151,8 @@ mod tests {
             TranscriptionModelId::FluidSpeechPro,
             TranscriptionModelId::ParakeetUltra,
             TranscriptionModelId::GraniteSpeech5,
+            TranscriptionModelId::GigaAmV4,
+            TranscriptionModelId::GigaAmMultilingualV2,
         ] {
             settings.transcription.model = model;
             assert!(!clean_up_may_run(&settings), "{model:?}");

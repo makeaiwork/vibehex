@@ -95,7 +95,7 @@ pub(super) fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
         .role("none")
         .fill(tune!(p, window_fill, surface, p.k.c.bg_deep))
         .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
-        .child(sidebar(ui, p, cx.is_reduced_motion(), cx, &mut layer))
+        .child(sidebar(ui, p, cx.is_reduced_motion(), &mut layer))
         .child(panel);
     explainer::sync_reduced_motion(ui, cx);
     match ui.modal {

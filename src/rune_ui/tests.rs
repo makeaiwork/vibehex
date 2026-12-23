@@ -4098,7 +4098,7 @@ fn the_model_step_offers_the_chosen_language_and_starts_only_the_row_pressed() {
         .map(String::as_str)
         .filter(|text| {
             [
-                "GigaAM v3",
+                "GigaAM v4",
                 "Whisper large-v3-turbo",
                 "Parakeet v3",
                 "Orukeet",
@@ -4109,7 +4109,7 @@ fn the_model_step_offers_the_chosen_language_and_starts_only_the_row_pressed() {
     assert_eq!(
         names,
         [
-            "GigaAM v3",
+            "GigaAM v4",
             "Whisper large-v3-turbo",
             "Parakeet v3",
             "Orukeet"
@@ -4126,7 +4126,7 @@ fn the_model_step_offers_the_chosen_language_and_starts_only_the_row_pressed() {
     assert_eq!(
         listed.iter().filter(|text| *text == "Recommended").count(),
         1,
-        "one badge, GigaAM v3's: {listed:?}"
+        "one badge, GigaAM v4's: {listed:?}"
     );
     assert!(
         !listed.iter().any(|text| text.contains("more accurate")),
@@ -4137,8 +4137,8 @@ fn the_model_step_offers_the_chosen_language_and_starts_only_the_row_pressed() {
         "an English-only model is not offered for Russian: {listed:?}"
     );
     // Each row says what it is and how big, from the picker's own lines.
-    assert!(shown.contains(&"Russian, with punctuation. A small download".to_owned()));
-    assert!(shown.contains(&"273 MB".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"Russian and English, with punctuation. A small download".to_owned()));
+    assert!(shown.contains(&"255 MB".to_owned()), "{shown:?}");
     assert!(
         sent(&rt).is_empty(),
         "choosing a language downloads nothing"
@@ -4319,7 +4319,7 @@ fn all_models_opens_the_picker_for_the_chosen_language_and_its_pick_is_only_sele
     assert!(listed.contains(&nemotron.size_label()), "{listed:?}");
     // Russian's four offers stay above it.
     for name in [
-        "GigaAM v3",
+        "GigaAM v4",
         "Whisper large-v3-turbo",
         "Parakeet v3",
         "Orukeet",

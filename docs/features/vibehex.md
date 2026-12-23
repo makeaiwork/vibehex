@@ -1063,10 +1063,10 @@ Launch VibeHex, setup incomplete         // setup.tour
 │   │   each with the picker's badge (Recommended, Fewest wrong words,
 │   │   Reads your vocabulary, Fastest), the picker's one line on it, and
 │   │   the download's size. English -> Parakeet Unified English, Cohere
-│   │   Transcribe, Whisper large-v3-turbo; Russian -> GigaAM v3, Whisper
+│   │   Transcribe, Whisper large-v3-turbo; Russian -> GigaAM v4, Whisper
 │   │   large-v3-turbo, Parakeet v3; Auto -> only models that detect it
 │   ├── Russian also offers Orukeet, fourth and with no badge (`ALSO_OFFERED`
-│   │   in `model_choice.rs`): Russian's recommendation writes Russian only,
+│   │   in `model_choice.rs`): Russian's recommendation takes no vocabulary,
 │   │   and Orukeet is what this fork's owner dictates Russian with English
 │   │   terms on. That is his choice, not a measurement: the catalog never
 │   │   recommends Orukeet, and Hex has not measured it. Its line here is
@@ -1100,7 +1100,7 @@ Launch VibeHex, setup incomplete         // setup.tour
 │   │   ├── Keeps the dictation language chosen on the step, so Settings and
 │   │   │   the picker open on it: with no model here, the saved preselection
 │   │   │   becomes that language's recommended model (English system,
-│   │   │   Russian chosen -> GigaAM v3 for Russian, as a new install on a
+│   │   │   Russian chosen -> GigaAM v4 for Russian, as a new install on a
 │   │   │   Russian system starts), because the language alone could name a
 │   │   │   model that does not speak it. A model already here stays and takes
 │   │   │   the language only where it speaks it; a saved model file is never
@@ -1285,12 +1285,17 @@ Update staged                             // maintain.updates
 │   │   │   │   (another sheet, the first run, a shortcut recording) closes
 │   │   │   └── macOS window closed -> shown without focus, never while dictation
 │   │   │       captures or transcribes (macos_rune/update_window.rs)   // fork
+│   │   ├── Sidebar card (rune_ui/sidebar_update.rs): What's new in <version> opens the
+│   │   │   sheet again, or the release's page when its changes aren't known
 │   │   └── Notes missing or unlisted -> the sheet shows only the version
 ```
 
 VibeHex stages an update in its own folder (`.VibeHex-update-<version>`), so
 Hex and VibeHex side by side never delete each other's waiting update; an older
-`.Hex-update-*` folder goes only when it holds VibeHex.app. Version, Check for
+`.Hex-update-*` folder goes only when it holds VibeHex.app. A side-by-side copy
+("VibeHex 2", `VIBEHEX_SIDE_BY_SIDE=1 scripts/build-app.sh`) never updates itself
+(`updater::side_by_side`): versions aren't compared, so it would replace itself with the
+published release, older or not. About marks it Test. Version, Check for
 updates and Release notes are in About ([about.md](about.md)).
 
 ## Other changes to Hex's behaviour

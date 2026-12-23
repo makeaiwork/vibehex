@@ -262,12 +262,15 @@ mod tests {
         }
         // Nemotron 3.5 decodes through Parakeet, so it blocks scripts too.
         assert_eq!(kind(Nemotron35Asr), AutoLanguages::Script);
-        // No Auto: single-language heads, Cohere 1, Apple Speech.
+        // No Auto: single-language heads, Cohere 1, Apple Speech. The newer
+        // GigaAMs have Auto, which transcribe.cpp cannot limit.
         for model in [
             ParakeetUnifiedEnglish,
             ParakeetV2,
             CohereTranscribe,
             GigaAmV3,
+            GigaAmV4,
+            GigaAmMultilingualV2,
             IvritWhisperLargeV3Turbo,
             AppleSpeech,
         ] {
