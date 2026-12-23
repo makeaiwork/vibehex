@@ -1625,10 +1625,13 @@ fn the_meetings_switch_stays_put_and_a_swap_drops_pending_edits() {
 }
 
 #[test]
-fn an_update_is_a_secondary_button_with_its_own_label() {
+fn an_update_is_a_card_with_one_button() {
     let mut rt = runtime("mac-update-ready", true, PANE_SIZE);
-    assert!(texts(&rt).iter().any(|text| text == "Restart to update"));
-    let update = element(&rt, "sidebar-update").rect;
+    let shown = texts(&rt);
+    for words in ["Update is ready", "What's new in 3.9.1-vibe.10", "Restart"] {
+        assert!(shown.iter().any(|text| text == words), "{words}: {shown:?}");
+    }
+    let update = element(&rt, "sidebar-update-group").rect;
     let about = element(&rt, "nav-about").rect;
     let assistant = element(&rt, "nav-assistant").rect;
     assert!(
@@ -1644,7 +1647,28 @@ fn an_update_is_a_secondary_button_with_its_own_label() {
         view.update_status = DesktopUpdateStatus::Available;
     }
     refresh(&mut rt);
-    assert!(texts(&rt).iter().any(|text| text == "Download update"));
+    let shown = texts(&rt);
+    for words in [
+        "Update available",
+        "What's new in 3.9.1-vibe.10",
+        "Download",
+    ] {
+        assert!(shown.iter().any(|text| text == words), "{words}: {shown:?}");
+    }
+    // Another channel's release names itself.
+    if let Some(view) = &mut rt.state.view {
+        view.update_status = DesktopUpdateStatus::SwitchAvailable {
+            channel: "stable".into(),
+            version: "3.9.1".into(),
+        };
+        view.update_notes = None;
+    }
+    refresh(&mut rt);
+    let shown = texts(&rt);
+    for words in ["Switch to Stable 3.9.1", "Switch"] {
+        assert!(shown.iter().any(|text| text == words), "{words}: {shown:?}");
+    }
+    assert!(rt.find("sidebar-update-notes").is_none());
 }
 
 #[test]
@@ -1679,25 +1703,18 @@ fn about_shows_release_notes_for_every_published_build() {
 }
 
 #[test]
-fn a_staged_dev_build_lists_its_first_changes_under_the_update() {
-    let mut rt = runtime("mac-update-ready", true, PANE_SIZE);
-    assert!(
-        rt.find("sidebar-update-notes").is_none(),
-        "no notes, no list"
-    );
-    if let Some(view) = &mut rt.state.view {
-        view.update_notes = Some(crate::desktop::host::UpdateNotes {
-            items: ["One", "Two", "Three", "Four"].map(String::from).to_vec(),
-            url: "https://github.com/makeaiwork/vibehex/releases".into(),
-            ..Default::default()
-        });
-    }
+fn whats_new_in_a_staged_update_opens_its_sheet() {
+    let mut rt = runtime("mac-update-sheet", true, PANE_SIZE);
+    update_sheet::close(&mut rt.state);
     refresh(&mut rt);
+    assert!(!update_sheet::is_open(&rt.state));
     let shown = texts(&rt);
-    assert!(shown.iter().any(|text| text == "Release notes"));
-    assert!(shown.iter().any(|text| text == "· Three"));
-    assert!(!shown.iter().any(|text| text == "· Four"), "three at most");
-    assert!(rt.find("sidebar-update").is_some());
+    assert!(
+        !shown.iter().any(|text| text.starts_with('·')),
+        "the changes are in the sheet: {shown:?}"
+    );
+    tap(&mut rt, "sidebar-update-notes");
+    assert!(update_sheet::is_open(&rt.state));
 }
 
 #[test]

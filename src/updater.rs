@@ -172,7 +172,7 @@ enum Phase {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Available {
     /// A newer release this install cannot apply itself.
-    Download { url: String },
+    Download { url: String, version: String },
     /// The setting names another channel, whose current release waits for
     /// the user to confirm the switch.
     Switch {
@@ -267,6 +267,9 @@ impl Core {
     }
 
     fn notes(&self, packaged: bool) -> Option<UpdateNotes> {
+        if let Phase::Available(Available::Download { version, .. }) = &self.phase {
+            return Some(notes::page(version));
+        }
         (self.status(packaged) == DesktopUpdateStatus::ReadyToRestart)
             .then(|| self.notes.clone())
             .flatten()
@@ -521,21 +524,23 @@ pub struct Updater {
 impl Updater {
     pub fn start() -> Self {
         let method = platform::method();
-        let disabled = if option_env!("HEX_TEST_BUILD") == Some("1") || updates_off_by_env() {
-            Some(DesktopUpdateStatus::Unavailable)
-        } else if crate::app_paths::is_local_build() {
-            Some(DesktopUpdateStatus::SourceBuild)
-        } else if managed_by_policy() {
-            Some(DesktopUpdateStatus::Managed)
-        // An `HEX_X86_BASELINE=ivybridge` source build targets an older processor
-        // than every published artifact, so it never takes one: installing it
-        // would leave a Hex that can't start. A source build never checks,
-        // downloads, or installs, and its footer says so.
-        } else if method == Method::Source || cfg!(hex_x86_ivybridge) {
-            Some(DesktopUpdateStatus::SourceBuild)
-        } else {
-            None
-        };
+        let disabled =
+            if option_env!("HEX_TEST_BUILD") == Some("1") || updates_off_by_env() || side_by_side()
+            {
+                Some(DesktopUpdateStatus::Unavailable)
+            } else if crate::app_paths::is_local_build() {
+                Some(DesktopUpdateStatus::SourceBuild)
+            } else if managed_by_policy() {
+                Some(DesktopUpdateStatus::Managed)
+            // An `HEX_X86_BASELINE=ivybridge` source build targets an older processor
+            // than every published artifact, so it never takes one: installing it
+            // would leave a Hex that can't start. A source build never checks,
+            // downloads, or installs, and its footer says so.
+            } else if method == Method::Source || cfg!(hex_x86_ivybridge) {
+                Some(DesktopUpdateStatus::SourceBuild)
+            } else {
+                None
+            };
         let checks = disabled.is_none();
         let blocked = (method == Method::Unknown)
             .then(platform::blocked)
@@ -704,7 +709,7 @@ impl Updater {
     /// Opens the download an install that cannot update itself needs.
     fn open_download(&self) {
         let url = match &lock(&self.shared.core).phase {
-            Phase::Available(Available::Download { url }) => url.clone(),
+            Phase::Available(Available::Download { url, .. }) => url.clone(),
             _ => return,
         };
         if let Err(error) = crate::desktop::opencode_catalog::open_url(&url) {
@@ -725,6 +730,17 @@ impl Updater {
 /// must stay quiet, such as benchmarks (docs/perf.md).
 fn updates_off_by_env() -> bool {
     std::env::var_os("HEX_DISABLE_UPDATES").is_some_and(|value| value == "1")
+}
+
+/// Whether this is a copy to try beside the installed VibeHex ("VibeHex 2",
+/// `scripts/build-app.sh`). It never updates itself: versions aren't compared,
+/// so it would take the published release, usually an older one, for an
+/// update, and put it in its own place at the next quit.
+pub fn side_by_side() -> bool {
+    #[cfg(target_os = "macos")]
+    return platform::side_by_side();
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 /// Whether an administrator turned updates off (`DisableUpdates`), read
@@ -910,11 +926,15 @@ fn check(
             Ok(Phase::Idle)
         }
         Decision::Notify {
-            command, notes_url, ..
+            command,
+            notes_url,
+            version,
+            ..
         } => Ok(Phase::Available(match command {
             Some(command) => Available::Command { command },
             None => Available::Download {
                 url: notes_url.unwrap_or_else(notes::download_page), // VibeHex: the fork's releases
+                version,
             },
         })),
         Decision::Install {
@@ -943,7 +963,7 @@ fn check(
                             .or(manifest.release.notes_url)
                     })
                     .unwrap_or_else(notes::download_page); // VibeHex: the fork's releases
-                return Ok(Phase::Available(Available::Download { url }));
+                return Ok(Phase::Available(Available::Download { url, version }));
             }
             let url = protocol::resolve_url(&manifest_url, &target.url)
                 .ok_or_else(|| eyre!("the update URL {} is not usable", target.url))?;

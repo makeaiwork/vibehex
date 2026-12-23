@@ -103,6 +103,17 @@ fn replaceable(bundle: &Path) -> bool {
         && writable(bundle)
 }
 
+/// Whether the running app is a VibeHex under another identifier, which no
+/// published update is for ([`super::side_by_side`]).
+pub fn side_by_side() -> bool {
+    installed_bundle().is_some()
+        && is_side_by_side(&crate::desktop::permission_guide::running_bundle_id())
+}
+
+fn is_side_by_side(bundle_id: &str) -> bool {
+    bundle_id != BUNDLE_ID
+}
+
 pub fn updates_disabled_by_policy() -> bool {
     NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str("DisableUpdates"))
 }
@@ -269,6 +280,15 @@ pub fn install_on_quit(staged: &Staged) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_beside_vibehex_never_takes_its_updates() {
+        assert!(!is_side_by_side(BUNDLE_ID));
+        assert!(is_side_by_side("ai.makeaiwork.vibehex2"));
+        let script = include_str!("../../scripts/build-app.sh");
+        assert!(script.contains("bundle_id=ai.makeaiwork.vibehex2"));
+        assert!(script.contains(&format!("bundle_id={BUNDLE_ID}\n")));
+    }
 
     fn temporary(name: &str) -> PathBuf {
         let path =

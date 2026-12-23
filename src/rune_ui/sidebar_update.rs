@@ -1,26 +1,133 @@
-//! The sidebar's update: Restart to update, Download update, or a channel
-//! switch, and under Restart to update what the staged dev build changed.
-//! It sits above Assistant; About has the same button (`about::update`).
+//! The sidebar's update, a small card above Assistant: that there is one,
+//! its version as a link to what it changed, and the one button that takes
+//! it. While a meeting holds the restart back, the card says why instead.
+//! The folded sidebar has a button (`sidebar::fold`), and so has About
+//! (`about::update`).
 
 use super::controls::PushSize;
-use super::sidebar::{BOTTOM, SIDEBAR_PAD};
 use super::*;
 
-const SHOWN: usize = 3;
-const NOTES_TOP: f32 = 4.0;
-const NOTE_GAP: f32 = 2.0;
-/// Release notes' line.
-const LINK_LINE: f32 = 24.0;
+/// The card's inset, and the space between its words and its button.
+const CARD_PAD: f32 = 10.0;
 
-/// VibeHex: above Assistant, an update to take and, under it, what the
-/// staged build changed or why this Windows copy can't update itself.
-pub(super) fn group(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> Option<El> {
+/// The card, while there is an update to take.
+pub(super) fn group(ui: &Ui, p: Paint) -> Option<El> {
+    let view = ui.view.as_ref()?;
+    let status = &view.update_status;
+    let offer = crate::updater::offer(status)?;
+    let hold = ui.restart_hold;
+    // The button is short because the title says what it is about; its
+    // accessible name is the whole offer.
+    let (title, button) = match status {
+        DesktopUpdateStatus::ReadyToRestart => (tr("Update is ready"), tr("Restart")),
+        DesktopUpdateStatus::SwitchAvailable { .. } => (offer.label.as_str(), tr("Switch")),
+        _ => (tr("Update available"), tr("Download")),
+    };
+    let (shown, name) = match hold {
+        Some(_) => (tr("Restart after meeting"), tr("Restart after meeting")),
+        None => (button, offer.label.as_str()),
+    };
+    let action = offer.action.clone();
+    // The card's one action, so it stands out in it.
+    let button = rune_kit::Button::new(shown)
+        .variant(match hold {
+            None => rune_kit::ButtonVariant::Contrast,
+            Some(_) => rune_kit::ButtonVariant::Neutral,
+        })
+        .disabled(hold.is_some())
+        .on_press(move |ui: &mut Ui| ui.send(Request::Desktop(action.clone())))
+        .build_push(p.k)
+        .key("sidebar-update")
+        .label(name)
+        .w_full();
+    let button = match hold {
+        Some(hold) => button.description(hold.reason()),
+        None => button,
+    };
+    let small = |key: &'static str, words: &str| {
+        text(words)
+            .key(key)
+            // The most air five lines have in the smallest window.
+            .font(p.k.ty.small.lh(13.0))
+            .color(p.muted())
+            .wrap()
+    };
+    // Why this copy can't update itself (Windows only) follows the title.
+    let blocked = view
+        .update_blocked
+        .filter(|_| *status == DesktopUpdateStatus::Available)
+        .map(|why| small("sidebar-update-blocked", tr(why)));
+    let words = col()
+        .key("words")
+        .w_full()
+        .gap(2.0)
+        .child(
+            text(title)
+                .key("sidebar-update-title")
+                .font(p.k.ty.ui_medium)
+                .color(p.text())
+                .wrap(),
+        )
+        .children(match hold {
+            Some(hold) => Some(small("sidebar-update-reason", hold.reason()).a11y_hidden()),
+            None => whats_new(ui, p),
+        })
+        .children(blocked);
     Some(
-        col()
-            .key("sidebar-update-group")
-            .child(control(ui, p)?)
-            .children(notes(ui, p, cx))
-            .children(blocked(ui, p)),
+        super::controls::card_surface(p, "sidebar-update-group")
+            .padding(CARD_PAD)
+            .gap(CARD_PAD)
+            .child(words)
+            .child(button),
+    )
+}
+
+/// What's new in the update: the update sheet once it is staged and its
+/// releases are known, else the release's page.
+fn whats_new(ui: &Ui, p: Paint) -> Option<El> {
+    let view = ui.view.as_ref()?;
+    let notes = view.update_notes.as_ref()?;
+    if notes.version.is_empty() {
+        return None;
+    }
+    let sheet =
+        view.update_status == DesktopUpdateStatus::ReadyToRestart && !notes.releases.is_empty();
+    let c = &p.k.c;
+    let url = notes.url.clone();
+    let words =
+        crate::desktop::i18n::tr_named("What's new in {version}", &[("version", &notes.version)]);
+    // The link is as wide as its words, and a long version truncates.
+    Some(
+        row().key("sidebar-update-notes-line").w_full().child(
+            row()
+                .key("sidebar-update-notes")
+                .shrink()
+                .min_w(0.0)
+                .center_y()
+                .radius(p.k.radius.sm)
+                .role(if sheet { "button" } else { "link" })
+                .label(words.clone())
+                .hover(c.hover)
+                .press(c.pressed)
+                .focusable(true)
+                .focus_ring(2.0, 0.0, c.border_focus)
+                .on_press(move |ui: &mut Ui| {
+                    if sheet {
+                        update_sheet::open(ui);
+                    } else if ui.live()
+                        && let Err(error) = crate::desktop::opencode_catalog::open_url(&url)
+                    {
+                        ui.error = Some(format!("{error:#}"));
+                    }
+                })
+                .child(
+                    text(words)
+                        .key("label")
+                        .font(p.k.ty.small)
+                        .color(p.muted())
+                        .truncate(),
+                ),
+        ),
     )
 }
 
@@ -63,165 +170,15 @@ fn sync_hold(ui: &mut Ui, busy: bool) -> bool {
     true
 }
 
-/// An available update, as a small secondary button led by its glyph.
-fn control(ui: &Ui, p: Paint) -> Option<El> {
-    let status = &ui.view.as_ref()?.update_status;
-    let offer = crate::updater::offer(status)?;
-    let hold = ui.restart_hold;
-    let action = offer.action;
-    let label = if hold.is_some() {
-        tr("Restart after meeting").to_owned()
-    } else {
-        offer.label
-    };
-    let glyph = match status {
-        DesktopUpdateStatus::ReadyToRestart => &sidebar_v2::UPDATE_RESTART,
-        DesktopUpdateStatus::SwitchAvailable { .. } => &sidebar_v2::UPDATE_SWITCH,
-        _ => &sidebar_v2::UPDATE_DOWNLOAD,
-    };
-    // An available update is a state, not the screen's main action.
-    let button = rune_kit::Button::new(label)
-        .variant(rune_kit::ButtonVariant::Neutral)
-        .disabled(hold.is_some())
-        .on_press(move |ui: &mut Ui| ui.send(Request::Desktop(action.clone())))
-        .leading_with(move |color| icon(glyph, 16.0).color(color).a11y_hidden())
-        .build_small_push(p.k)
-        .key("sidebar-update")
-        .self_start()
-        .pl(sidebar_v2::INSET)
-        .ml(sidebar_v2::INSET)
-        .my(sidebar_v2::INSET);
-    let Some(hold) = hold else {
-        return Some(button);
-    };
-    let reason = hold.reason();
-    Some(
-        col()
-            .key("sidebar-update-held")
-            .gap(SIDEBAR_PAD)
-            .child(button.description(reason))
-            .child(
-                text(reason)
-                    .key("sidebar-update-reason")
-                    .font(p.description())
-                    .color(p.muted())
-                    .wrap()
-                    .px(sidebar_v2::INSET)
-                    .a11y_hidden(),
-            ),
-    )
-}
-
 /// The update there is to take, and its button's words (About's button
 /// too): upstream's one offer for every surface.
 pub(super) fn action(ui: &Ui) -> Option<(String, DesktopAction)> {
     crate::updater::offer(&ui.view.as_ref()?.update_status).map(|offer| (offer.label, offer.action))
 }
 
-/// Under Download update on Windows, why this Hex can't update itself and
-/// what to do (#1352).
-fn blocked(ui: &Ui, p: Paint) -> Option<El> {
-    let view = ui.view.as_ref()?;
-    let why = view
-        .update_blocked
-        .filter(|_| view.update_status == DesktopUpdateStatus::Available)?;
-    Some(
-        text(tr(why))
-            .key("sidebar-update-blocked")
-            .font(p.k.ty.small)
-            .color(p.faint())
-            .wrap()
-            .mt(4.0)
-            .px(sidebar_v2::INSET),
-    )
-}
-
-/// What the staged dev build changed, while Restart to update shows.
-fn notes(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> Option<El> {
-    let view = ui.view.as_ref()?;
-    let notes = view.update_notes.as_ref()?;
-    if view.update_status != DesktopUpdateStatus::ReadyToRestart || notes.items.is_empty() {
-        return None;
-    }
-    // Give navigation and the translated explanation their full height.
-    // Keep the link before any preview rows, and only show whole rows.
-    let mut shown = SHOWN;
-    if ui.restart_hold.is_some() && !find_popover::sidebar::active(ui) {
-        // VibeHex: About is the last item, and Assistant's row stands where
-        // Hex has its version and credit.
-        let nav_end = cx.layout_with("nav-about-slot", |r| r[1] + r[3])?;
-        let held = cx.layout_size("sidebar-update-held")?[1];
-        let bottom = cx.layout_size("bottom-row").map_or(0.0, |r| r[1]);
-        let quit = cx.layout_size("quit").map_or(0.0, |r| r[1]);
-        // The insets around the group and above Assistant's row.
-        let room = cx.window_size().1
-            - nav_end
-            - 3.0 * SIDEBAR_PAD
-            - held
-            - bottom
-            - quit
-            - BOTTOM
-            - NOTES_TOP
-            - LINK_LINE;
-        if room < 0.0 {
-            return None;
-        }
-        shown = SHOWN.min((room / (p.meta().line_height + NOTE_GAP)) as usize);
-    }
-    let c = &p.k.c;
-    let url = notes.url.clone();
-    let link = row()
-        .key("whats-new")
-        .h(LINK_LINE)
-        .px(sidebar_v2::INSET)
-        .center_y()
-        .self_start()
-        .radius(p.k.radius.sm)
-        .role("link")
-        .label(tr("Release notes"))
-        .hover(c.hover)
-        .press(c.pressed)
-        .focusable(true)
-        .focus_ring(2.0, -2.0, c.border_focus)
-        .on_press(move |ui: &mut Ui| {
-            if ui.live()
-                && let Err(error) = crate::desktop::opencode_catalog::open_url(&url)
-            {
-                ui.error = Some(format!("{error:#}"));
-            }
-        })
-        .child(
-            text(tr("Release notes"))
-                .key("label")
-                .font(p.k.ty.small)
-                .color(c.text_muted)
-                .truncate(),
-        );
-    let items = notes
-        .items
-        .iter()
-        .take(shown)
-        .enumerate()
-        .map(|(index, item)| {
-            text(format!("· {item}"))
-                .key(format!("item{index}"))
-                .font(p.k.ty.small)
-                .color(p.faint())
-                .truncate()
-                .px(sidebar_v2::INSET)
-        });
-    Some(
-        col()
-            .key("sidebar-update-notes")
-            .mt(NOTES_TOP)
-            .gap(NOTE_GAP)
-            .child(link)
-            .children(items),
-    )
-}
-
 #[cfg(test)]
 mod tests {
+    use super::sidebar::SIDEBAR_PAD;
     use super::*;
     use crate::meeting::active::mirror_event;
     use crate::meeting::watcher::ControllerEvent;
@@ -270,6 +227,7 @@ mod tests {
             let states = button["states"].as_array().unwrap();
             assert!(states.iter().any(|s| s == "disabled"));
             assert!(rt.find("sidebar-update-reason").is_some());
+            assert!(rt.find("sidebar-update-notes").is_none());
             assert!(rt.find("save-error").is_none());
             assert!(!rt.accessibility_action("sidebar-update", Action::Click, None));
             let (x, y) = rt.find("sidebar-update").unwrap();
@@ -305,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn meeting_hold_preview_yields_to_navigation_and_returns_on_resize() {
+    fn the_held_card_leaves_the_navigation_and_assistant_their_room() {
         for scene in ["mac-update-recording", "mac-update-finishing"] {
             let mut rt = runtime(scene);
             for language in crate::desktop::i18n::LANGUAGE_CHOICES
@@ -325,7 +283,7 @@ mod tests {
                 };
                 // VibeHex: About is last, and Assistant's row is at the bottom.
                 let nav = rect("nav-about-slot");
-                let footer = rect("sidebar-update-held");
+                let footer = rect("sidebar-update-group");
                 let bottom = rect("bottom-row");
                 let reason = rect("sidebar-update-reason");
                 assert!(
@@ -337,17 +295,14 @@ mod tests {
                     bottom[1] + bottom[3] <= MIN_WINDOW_SIZE.1 - SIDEBAR_PAD,
                     "{scene} {language}: {bottom:?}"
                 );
-                rt.set_viewport(WINDOW_SIZE, 2.0);
-                refresh(&mut rt);
-                assert!(rt.find("sidebar-update-notes/item2").is_some());
             }
         }
     }
 
-    /// Only the shared update control, at its actual sidebar width. Pin the
+    /// Only the update's card, at its actual sidebar width. Pin the
     /// text rasterizer so the same bundled font renders on every host.
     #[test]
-    fn meeting_hold_goldens() {
+    fn card_goldens() {
         use rune::render::Gpu;
         let Ok(gpu) = Gpu::try_new(Gpu::instance(), None) else {
             assert!(
@@ -357,22 +312,29 @@ mod tests {
             return;
         };
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
-        for dark in [false, true] {
+        let states = [
+            ("ready", None, 102.0),
+            ("meeting", Some(MeetingHold::Recording), 134.0),
+        ];
+        for (dark, (state, hold, height)) in [false, true]
+            .into_iter()
+            .flat_map(|dark| states.map(|state| (dark, state)))
+        {
             let theme = if dark { "dark" } else { "light" };
-            let name = format!("rune-update-meeting-{theme}");
+            let name = format!("rune-update-{state}-{theme}");
             let env = rune::Env {
                 system_dark: dark,
                 scale: 2.0,
             };
-            let size = (METRICS.sidebar_w, 84.0);
+            let size = (METRICS.sidebar_w, height);
             let mut rt = offscreen::runtime(
-                scenes::staged_update(Some(MeetingHold::Recording)),
+                scenes::staged_update(hold),
                 |ui, cx| {
                     let p = Paint::window(cx.system_dark(), cx.env().scale);
                     col()
                         .fill(p.k.c.bg_deep)
                         .padding(SIDEBAR_PAD)
-                        .children(control(ui, p))
+                        .children(group(ui, p))
                 },
                 size,
                 env,

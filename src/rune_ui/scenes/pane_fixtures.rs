@@ -103,15 +103,7 @@ pub(in crate::rune_ui) fn staged_update(hold: Option<sidebar_update::MeetingHold
     }
     if let Some(view) = &mut ui.view {
         view.update_status = DesktopUpdateStatus::ReadyToRestart;
-        view.update_notes = hold.map(|_| crate::desktop::host::UpdateNotes {
-            items: vec![
-                "Improve keyboard navigation".into(),
-                "Fix shortcut labels".into(),
-                "Update translations".into(),
-            ],
-            url: "https://github.com/makeaiwork/vibehex/releases".into(),
-            ..Default::default()
-        });
+        view.update_notes = Some(crate::updater::notes::page("3.9.1-vibe.10"));
     }
     ui
 }

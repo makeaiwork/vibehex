@@ -168,6 +168,11 @@ sync because they need the engine at 0.6.0)
 - Quality run (FLEURS Russian test, 775 clips, the app's dictation path, M4 Pro, one scorer for
   all; wrong words): GigaAM v3 4.49%, v4 3.52%, Multilingual v2 3.15% (language set to Russian),
   Parakeet v3 5.43%, Orukeet 5.48%.
+- Found in the owner's test build: "VibeHex 2" 3.9.1 took the published 3.5.2-vibe.9 for an update
+  and would have put it in its own place at quit. Side-by-side copies no longer update themselves.
+- The sidebar's update is a card (the owner's pick of three, 2026-12-23): title, What's new in the
+  version, one button. Hex has a button with the first three changes under it; keep the card at the
+  next sync.
 
 ### 2026-11-30: upstream 14aa26be (767 commits, Hex 3.5.0 to 3.5.2)
 

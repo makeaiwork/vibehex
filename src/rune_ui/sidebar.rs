@@ -434,7 +434,7 @@ pub(super) fn sidebar_width(p: Paint) -> f32 {
 pub(super) const BOTTOM: f32 = 12.0;
 
 /// `still`: Reduce Motion is on, so Assistant's face holds still.
-pub(super) fn sidebar(ui: &Ui, p: Paint, still: bool, cx: &Cx<Ui>, layer: &mut Vec<El>) -> El {
+pub(super) fn sidebar(ui: &Ui, p: Paint, still: bool, layer: &mut Vec<El>) -> El {
     if p.rail {
         return fold::rail(ui, p, still, layer);
     }
@@ -495,7 +495,7 @@ pub(super) fn sidebar(ui: &Ui, p: Paint, still: bool, cx: &Cx<Ui>, layer: &mut V
                 .scroll(ScrollSpec::default())
                 .child(nav)
         })
-        .children(sidebar_update::group(ui, p, cx))
+        .children(sidebar_update::group(ui, p))
         .child(bottom_row(ui, p, still, layer))
         .children(host::QUIT_IN_WINDOW.then(|| quit_item(p)))
 }
