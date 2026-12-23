@@ -34,7 +34,7 @@ that choosing it switches the language to one it does speak (English, or its
 own, such as Russian for GigaAM v3 and Norwegian for NB-Whisper Medium).
 A new install asks first: setup's first page lists the models for your
 language, the recommended one selected (Parakeet Unified English for English,
-GigaAM v3 for Russian), and downloads nothing until you press Download.
+GigaAM v4 for Russian), and downloads nothing until you press Download.
 
 ## Models you can pick
 
@@ -90,18 +90,16 @@ Parakeet Ultra, Granite, and GigaAM v4 always hear the language from the audio, 
 
 ## Which to pick
 
-- **Russian:** GigaAM v3, small and with punctuation, for plain Russian speech.
-  It speaks only Russian and ignores your Vocabulary. If names must come out
-  right, use Whisper large-v3-turbo.
-- **Russian, fewer wrong words:** GigaAM v4, the newer one: a smaller download
-  than v3, fewer wrong words on a public Russian test (3.5% against 4.5%), and it
-  knows English too. GigaAM Multilingual v2 is a little better still (3.2%) and
-  slower. Both ignore your Vocabulary. v3 keeps the Recommended badge for now.
+- **Russian:** GigaAM v4 (Recommended for Russian), small and with punctuation,
+  for plain Russian speech; it knows English too. On a public Russian test it
+  got 3.5% of words wrong, GigaAM v3 (Russian only) 4.5%. GigaAM Multilingual
+  v2 is a little better still (3.2%), bigger and slower. All three ignore your
+  Vocabulary. If names must come out right, use Whisper large-v3-turbo.
 - **Kazakh, Kyrgyz, Uzbek, Tatar, Bashkir and their neighbours:** GigaAM Multilingual v2.
 - **Russian with English tech terms (coding, vibe coding):** Orukeet or
   Parakeet v3 (Orukeet is its fine-tune; in Russian they score about the
   same). Both know Russian and English, hear which from the audio, and take
-  your Vocabulary as they transcribe. GigaAM v3 only for
+  your Vocabulary as they transcribe. GigaAM only for
   plain Russian speech.
 - **English:** Parakeet Unified English. Cohere Transcribe makes the fewest wrong words but is a big download.
 - **Norwegian:** NB-Whisper Medium (Recommended for Norwegian), with Whisper large-v3-turbo as the second choice.

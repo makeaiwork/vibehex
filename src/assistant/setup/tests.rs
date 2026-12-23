@@ -139,6 +139,7 @@ fn the_owners_plan_keeps_what_fits() {
     let card = plan::plan(Vec::new(), &owners_answers(), &settings, &mac()).unwrap();
     for item in &card.items {
         assert_ne!(item.to, json!("gigaam_v3"), "{item:?}");
+        assert_ne!(item.to, json!("gigaam_v4"), "{item:?}");
         assert_ne!(item.key, "dictation_processing.server.runs_on", "{item:?}");
         assert_ne!(item.key, parts::CLEANUP, "{item:?}");
         assert_ne!(item.key, "transcription.model", "{item:?}");
@@ -189,9 +190,9 @@ fn a_speech_model_that_fits_the_language_stays() {
     let suggested = model(rules(&settings, "ru", true)).unwrap();
     assert_eq!(suggested.to, json!("parakeet_v3"));
     assert!(suggested.included && !suggested.yours);
-    // Plain Russian on the default: GigaAM v3, checked.
+    // Plain Russian on the default: GigaAM v4, checked.
     let suggested = model(rules(&settings, "ru", false)).unwrap();
-    assert_eq!(suggested.to, json!("gigaam_v3"));
+    assert_eq!(suggested.to, json!("gigaam_v4"));
     assert!(suggested.included);
     // Plain Russian over Parakeet v3 the person chose: unchecked, "You
     // chose".

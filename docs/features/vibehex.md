@@ -1063,10 +1063,10 @@ Launch VibeHex, setup incomplete         // setup.tour
 │   │   each with the picker's badge (Recommended, Fewest wrong words,
 │   │   Reads your vocabulary, Fastest), the picker's one line on it, and
 │   │   the download's size. English -> Parakeet Unified English, Cohere
-│   │   Transcribe, Whisper large-v3-turbo; Russian -> GigaAM v3, Whisper
+│   │   Transcribe, Whisper large-v3-turbo; Russian -> GigaAM v4, Whisper
 │   │   large-v3-turbo, Parakeet v3; Auto -> only models that detect it
 │   ├── Russian also offers Orukeet, fourth and with no badge (`ALSO_OFFERED`
-│   │   in `model_choice.rs`): Russian's recommendation writes Russian only,
+│   │   in `model_choice.rs`): Russian's recommendation takes no vocabulary,
 │   │   and Orukeet is what this fork's owner dictates Russian with English
 │   │   terms on. That is his choice, not a measurement: the catalog never
 │   │   recommends Orukeet, and Hex has not measured it. Its line here is
@@ -1100,7 +1100,7 @@ Launch VibeHex, setup incomplete         // setup.tour
 │   │   ├── Keeps the dictation language chosen on the step, so Settings and
 │   │   │   the picker open on it: with no model here, the saved preselection
 │   │   │   becomes that language's recommended model (English system,
-│   │   │   Russian chosen -> GigaAM v3 for Russian, as a new install on a
+│   │   │   Russian chosen -> GigaAM v4 for Russian, as a new install on a
 │   │   │   Russian system starts), because the language alone could name a
 │   │   │   model that does not speak it. A model already here stays and takes
 │   │   │   the language only where it speaks it; a saved model file is never

@@ -162,8 +162,9 @@ sync because they need the engine at 0.6.0)
 
 - The owner asked for both on 2026-12-22, closing the item deferred on 2026-11-30. That item said
   "in Labs, off by default"; they went into the model list instead, as Cohere Transcribe 2 did: a
-  model does nothing until someone picks and downloads it. GigaAM v3 stays, and stays recommended
-  for Russian.
+  model does nothing until someone picks and downloads it. GigaAM v3 stays. On
+  2026-12-23 the owner made v4 the one recommended for Russian; saved choices are not touched.
+  Hex recommends v3, so keep v4 in `choices_for_runtime` at the next sync.
 - Quality run (FLEURS Russian test, 775 clips, the app's dictation path, M4 Pro, one scorer for
   all; wrong words): GigaAM v3 4.49%, v4 3.52%, Multilingual v2 3.15% (language set to Russian),
   Parakeet v3 5.43%, Orukeet 5.48%.

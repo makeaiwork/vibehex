@@ -22,7 +22,7 @@ and nothing downloads until you press **Download** there:
 - Up to three models for that language, the recommended one first and
   selected, each with its badge, one line about it, and the download's size.
   English offers Parakeet Unified English, Cohere Transcribe, and Whisper
-  large-v3-turbo; Russian offers GigaAM v3, Whisper large-v3-turbo, Parakeet
+  large-v3-turbo; Russian offers GigaAM v4, Whisper large-v3-turbo, Parakeet
   v3, and Orukeet fourth, without a badge. Model files already on this
   computer follow as "On this computer", with **Use this model**.
 - **All models…** opens the full picker; **Choose** there only selects a row,

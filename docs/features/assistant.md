@@ -658,7 +658,7 @@ the gate, saying who proposes (`Origin`: an answer, a plan, the preset).
   - speech model: one that already handles the language stays. Code in
     Russian or Russian with tech terms: Orukeet or Parakeet v3, else
     Parakeet v3, never GigaAM; plain Russian: any GigaAM or Orukeet stays,
-    else GigaAM v3;
+    else GigaAM v4;
   - their own language (`lang:es`): `transcription.language` set to it
     ("The language you usually speak"), unless it is already; the model
     stays if it hears it (`supports_language`), else the one

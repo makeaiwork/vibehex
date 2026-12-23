@@ -264,7 +264,7 @@ pub fn all_models() -> Vec<ModelRef> {
 pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
     use Recommendation::{Fastest, MostAccurate, Recommended, Vocabulary};
     use TranscriptionModelId::{
-        CohereTranscribe2, GigaAmV3, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
+        CohereTranscribe2, GigaAmV4, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
         ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, WhisperLargeV3Turbo,
     };
     let choices: &[(TranscriptionModelId, Recommendation)] = match language {
@@ -299,9 +299,10 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
             (IvritWhisperLargeV3Turbo, Recommended),
             (WhisperLargeV3Turbo, Vocabulary),
         ],
-        // FLEURS Russian test: 5.37% WER against Parakeet v3's 6.52%, and
-        // Whisper turbo's 5.36% at a fifth of its speed (Hex's run).
-        "ru" => &[(GigaAmV3, Recommended), (WhisperLargeV3Turbo, Vocabulary)],
+        // VibeHex: FLEURS Russian test through this app (`model_benchmarks`):
+        // 3.52% wrong words against GigaAM v3's 4.49% (Hex's pick until
+        // 2026-12-23) and Parakeet v3's 5.43%, in the smallest download.
+        "ru" => &[(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)],
         // FLEURS Norwegian test: 6.68% WER against Whisper turbo's 8.94%, at
         // 0.89 times its speed and 60% of its download (Hex's run).
         "no" => &[
@@ -1273,19 +1274,19 @@ mod tests {
     }
 
     #[test]
-    fn russian_recommends_gigaam_without_a_hint() {
+    fn russian_recommends_gigaam_v4_without_a_hint() {
         use Recommendation::{Recommended, Vocabulary};
-        use TranscriptionModelId::{GigaAmV3, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV4, WhisperLargeV3Turbo};
         let russian: Vec<_> = choices_for_runtime("ru")
             .into_iter()
             .map(|choice| (choice.model.id, choice.recommendation))
             .collect();
         assert_eq!(
             russian,
-            [(GigaAmV3, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
+            [(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
         );
-        let gigaam = definition(GigaAmV3);
-        assert_eq!(gigaam.language_choices(), ["ru"]);
+        let gigaam = definition(GigaAmV4);
+        assert_eq!(gigaam.language_choices(), [AUTO_LANGUAGE, "en", "ru"]);
         assert_eq!(gigaam.runtime_language_hint("ru"), None);
         assert_eq!(gigaam.vocabulary_use(), VocabularyUse::None);
     }
@@ -1308,12 +1309,6 @@ mod tests {
             assert_eq!(multilingual.runtime_language_hint(language), Some(language));
             assert_ne!(language_name(language), language, "a name in Settings");
         }
-        // Nobody is moved to them: Russian still starts on v3.
-        assert!(
-            choices_for_runtime("ru")
-                .iter()
-                .all(|choice| ![GigaAmV4, GigaAmMultilingualV2].contains(&choice.model.id))
-        );
     }
 
     #[test]

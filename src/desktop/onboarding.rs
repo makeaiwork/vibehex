@@ -2042,7 +2042,7 @@ mod tests {
     #[test]
     fn the_preselection_opens_the_choice_and_a_language_changes_the_models() {
         use TranscriptionModelId::{
-            CohereTranscribe2, GigaAmV3, ParakeetUnifiedEnglish, ParakeetV3, WhisperLargeV3Turbo,
+            CohereTranscribe2, GigaAmV4, ParakeetUnifiedEnglish, ParakeetV3, WhisperLargeV3Turbo,
         };
         let english = crate::transcription::models::recommended_selection("en");
         let mut flow = Flow::new(Step::Welcome, fresh_status(), true, true).preselect(&english);
@@ -2072,14 +2072,14 @@ mod tests {
         assert_eq!(
             offered(&flow),
             [
-                GigaAmV3,
+                GigaAmV4,
                 WhisperLargeV3Turbo,
                 ParakeetV3,
                 crate::transcription::models::TranscriptionModelId::Orukeet
             ]
         );
         assert_eq!(flow.choice().offered()[3].1, None);
-        assert_eq!(flow.choice().selected(), Some(Pick::Model(GigaAmV3)));
+        assert_eq!(flow.choice().selected(), Some(Pick::Model(GigaAmV4)));
         assert_eq!(
             flow.choice().decision(),
             Decision::Undecided,
@@ -2117,8 +2117,8 @@ mod tests {
         // the model does not speak the chosen one.
         flow.on(Input::Language("ru"));
         assert_eq!(
-            flow.choice().selection_for(GigaAmV3),
-            selection(GigaAmV3, "ru")
+            flow.choice().selection_for(GigaAmV4),
+            selection(GigaAmV4, "ru")
         );
         assert_eq!(
             flow.choice().selection_for(ParakeetUnifiedEnglish),
@@ -2128,7 +2128,7 @@ mod tests {
 
     #[test]
     fn selecting_a_row_starts_nothing_and_download_starts_that_row() {
-        use TranscriptionModelId::{GigaAmV3, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV4, WhisperLargeV3Turbo};
         let mut flow = Flow::new(Step::Welcome, fresh_status(), true, true);
         flow.on(Input::Language("ru"));
         assert_eq!(
@@ -2144,7 +2144,7 @@ mod tests {
             flow.choice().started(),
             Some(Pick::Model(WhisperLargeV3Turbo))
         );
-        assert_ne!(flow.choice().started(), Some(Pick::Model(GigaAmV3)));
+        assert_ne!(flow.choice().started(), Some(Pick::Model(GigaAmV4)));
         // A file found on this computer is a row like any other.
         flow.on(Input::Pick(Pick::Found(1)));
         assert_eq!(
@@ -2156,7 +2156,7 @@ mod tests {
 
     #[test]
     fn a_download_is_cancelled_and_another_model_picked() {
-        use TranscriptionModelId::{GigaAmV3, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV4, WhisperLargeV3Turbo};
         let mut flow = Flow::new(Step::Welcome, fresh_status(), true, true);
         assert_eq!(
             flow.on(Input::CancelModel),
@@ -2194,12 +2194,12 @@ mod tests {
         // Without cancelling: another row's Download replaces the one
         // still on its way.
         flow.on(Input::Status(fresh_status(), downloading(0.2)));
-        flow.on(Input::Pick(Pick::Model(GigaAmV3)));
+        flow.on(Input::Pick(Pick::Model(GigaAmV4)));
         assert_eq!(
             flow.on(Input::Grant(SetupItem::Model)),
             Effect::DownloadModel
         );
-        assert_eq!(flow.choice().started(), Some(Pick::Model(GigaAmV3)));
+        assert_eq!(flow.choice().started(), Some(Pick::Model(GigaAmV4)));
         assert_eq!(
             flow.view().model,
             ItemStatus::Downloading(0.0),
@@ -2292,14 +2292,14 @@ mod tests {
 
     #[test]
     fn a_remembered_choice_goes_on_at_the_next_launch() {
-        use TranscriptionModelId::GigaAmV3;
+        use TranscriptionModelId::GigaAmV4;
         let directory = std::env::temp_dir().join(format!(
             "hex-onboarding-model-{}-{}",
             std::process::id(),
             unix_ms()
         ));
         assert_eq!(model_choice::remembered_at(&directory), None);
-        let chosen = Remembered::Model(selection(GigaAmV3, "ru"));
+        let chosen = Remembered::Model(selection(GigaAmV4, "ru"));
         model_choice::remember_at(&directory, &chosen).unwrap();
         assert_eq!(
             model_choice::remembered_at(&directory),
@@ -2309,7 +2309,7 @@ mod tests {
         // The download the person asked for goes on, once, without a press.
         let mut flow = Flow::new(Step::Setup, fresh_status(), true, true).resume(chosen);
         assert_eq!(flow.choice().language(), "ru");
-        assert_eq!(flow.choice().started(), Some(Pick::Model(GigaAmV3)));
+        assert_eq!(flow.choice().started(), Some(Pick::Model(GigaAmV4)));
         assert_eq!(
             flow.on(Input::Status(fresh_status(), ModelProgress::default())),
             Effect::DownloadModel
