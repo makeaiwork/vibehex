@@ -1,8 +1,8 @@
 //! What a setting is called in the window, where it lives, and how its
 //! values read: a card says "Labs › Smart spacing, Off → On", never
-//! `labs.smart_spacing false → true`. Labs features take their guide
-//! article's title, which is their Labs row's title; everything else comes
-//! from [`WHERE`]. The words are English, as the window's own, and a card
+//! `labs.smart_spacing false → true`. Labs features take their Labs row's
+//! title; everything else, the features that are part of VibeHex from the
+//! start included, comes from [`WHERE`]. The words are English, as the window's own, and a card
 //! shows them through `tr`.
 //!
 //! Reading a model's value goes the other way: `"OpenCode"`, `"on"`,
@@ -30,62 +30,67 @@ pub enum Home {
 /// Where a setting is, and what it is called.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
-    /// `General › Sounds`, levels in English.
+    /// `General › Shortcut`, levels in English.
     pub path: &'static str,
     pub name: String,
     pub home: Home,
 }
 
-/// `(key, path, name, home)` for every setting that isn't a Labs switch.
+/// `(key, path, name, home)` for every setting that isn't a switch in Labs.
 /// A key that ends in `.` covers the keys under it.
 pub const WHERE: &[(&str, &str, &str, Home)] = &[
-    ("sound_effects", "General › Sounds", "Sounds", Home::General),
+    (
+        "sound_effects",
+        "General › While dictating",
+        "Dictation sounds",
+        Home::General,
+    ),
     (
         "sound_effect_volume",
-        "General › Sounds",
+        "General › While dictating › Dictation sounds",
         "Sound volume",
         Home::General,
     ),
     (
         "sound_theme",
-        "General › Sounds",
+        "General › While dictating › Dictation sounds",
         "Sound set",
         Home::General,
     ),
     (
         "release_microphone_while_idle",
-        "General › Microphone",
+        "General › Microphone › Keep the mic ready",
         "Turn off the mic when not dictating",
         Home::General,
     ),
     (
         "avoid_bluetooth_microphone",
         "General › Microphone",
-        "Avoid Bluetooth microphones",
+        "Prefer the Mac's mic over AirPods",
         Home::General,
     ),
     (
         "recording_audio_behavior",
-        "General › Dictation",
-        "While dictating",
+        "General › While dictating",
+        "Other audio while dictating",
         Home::General,
     ),
     (
         "recording_duck_volume",
-        "General › Dictation",
+        "General › While dictating",
         "Volume while recording",
         Home::General,
     ),
     (
         "pause_browser_media",
-        "General › Dictation",
-        "Pause browser media",
+        "General › While dictating",
+        "Also pause the browser",
         Home::General,
     ),
     (
         "shortcut_mode",
         "General › Shortcut",
-        "Shortcut mode",
+        "Shortcut behavior",
         Home::General,
     ),
     (
@@ -103,60 +108,60 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
     (
         "dictation_hotkey",
         "General › Shortcut",
-        "Shortcut",
+        "Dictation shortcut",
         Home::General,
     ),
     (
         "paste_last_hotkey",
-        "General › Shortcuts",
+        "General › Shortcut",
         "Paste last dictation",
         Home::General,
     ),
     (
         "cancel_hotkey",
-        "General › Shortcuts",
+        "General › Shortcut",
         "Esc to cancel",
         Home::General,
     ),
     (
         "raw_dictation_hotkey",
-        "General › Shortcuts",
+        "Output › Without processing",
         "Dictate without processing",
-        Home::General,
+        Home::Output,
     ),
     (
         "second_dictation_hotkey",
-        "General › Shortcuts",
+        "General › Shortcut",
         "Second dictation shortcut",
         Home::General,
     ),
     (
         "model_switch_hotkey",
-        "General › Shortcuts",
+        "General › Shortcut",
         "Model switch shortcut",
         Home::General,
     ),
     (
         "vocabulary_add_hotkey",
-        "General › Shortcuts",
+        "General › Spelling",
         "Add selection to vocabulary",
         Home::General,
     ),
     (
         "stop_hotkey",
-        "General › Shortcuts",
+        "General › Shortcut",
         "Stop shortcut",
         Home::General,
     ),
     (
         "typed_text_hotkey",
-        "General › Shortcuts",
+        "Output › Typed text",
         "Transform typed text",
-        Home::General,
+        Home::Output,
     ),
     (
         "terminal_paste_hotkey",
-        "General › Shortcuts",
+        "General › Shortcut",
         "Terminal paste shortcut",
         Home::General,
     ),
@@ -172,35 +177,40 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
         "Record shortcut",
         Home::Labs("screenshots"),
     ),
-    ("show_dock_icon", "General", "Show Dock icon", Home::General),
+    (
+        "show_dock_icon",
+        "General › App",
+        "Show in Dock",
+        Home::General,
+    ),
     (
         "transcription.model",
-        "General › Dictation",
+        "General › Transcription",
         "Speech model",
         Home::General,
     ),
     (
         "transcription.language",
-        "General › Dictation",
-        "Language",
+        "General › Transcription",
+        "Dictation language",
         Home::General,
     ),
     // VibeHex: the cloud speech model's rows, under the speech model.
     (
         "cloud_speech.prompt_on",
-        "General › Dictation",
+        "General › Transcription",
         "Recognition prompt",
         Home::General,
     ),
     (
         "cloud_speech.prompt",
-        "General › Dictation",
+        "General › Transcription",
         "Recognition prompt",
         Home::General,
     ),
     (
         "vocabulary_boost",
-        "General › Vocabulary",
+        "General › Spelling",
         "Vocabulary",
         Home::General,
     ),
@@ -216,10 +226,15 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
         "Clean up with AI",
         Home::Output,
     ),
-    (super::vocab::KEY, "General", "Vocabulary", Home::General),
+    (
+        super::vocab::KEY,
+        "General › Spelling",
+        "Vocabulary",
+        Home::General,
+    ),
     (
         super::vocab_edit::KEY,
-        "General",
+        "General › Spelling",
         "Vocabulary",
         Home::General,
     ),
@@ -285,15 +300,15 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
     ),
     (
         "chinese_script",
-        "General › Language",
+        "General › Transcription",
         "Chinese script",
         Home::General,
     ),
     (
         "cjk_spacing",
-        "General › Language",
+        "Output",
         "Space between Chinese and English",
-        Home::General,
+        Home::Output,
     ),
     (
         "screenshots.scale_to_1x",
@@ -344,10 +359,65 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
         Home::Labs("screenshots"),
     ),
     (
+        "screenshots.record_codec",
+        "Labs › Screenshots › Recording",
+        "Codec",
+        Home::Labs("screen-recording"),
+    ),
+    (
+        "screenshots.record_camera",
+        "Labs › Screenshots › Recording toolbar",
+        "Camera",
+        Home::Labs("screen-recording"),
+    ),
+    (
+        "screenshots.record_camera_frame",
+        "Labs › Screenshots › Recording toolbar",
+        "Camera frame",
+        Home::Labs("screen-recording"),
+    ),
+    (
+        "screenshots.show_clicks",
+        "Labs › Screenshots › Recording toolbar",
+        "Show the Click highlights tile",
+        Home::Labs("screen-recording"),
+    ),
+    (
+        "screenshots.show_shortcuts",
+        "Labs › Screenshots › Recording toolbar",
+        "Show the Keyboard shortcuts tile",
+        Home::Labs("screen-recording"),
+    ),
+    (
+        "screenshots.record_save_file",
+        "Labs › Screenshots › After capture",
+        "Save file",
+        Home::Labs("screen-recording"),
+    ),
+    (
+        "screenshots.record_quick_access",
+        "Labs › Screenshots › After capture",
+        "Show quick-access card",
+        Home::Labs("screen-recording"),
+    ),
+    (
+        "screenshots.record_copy_file",
+        "Labs › Screenshots › After capture",
+        "Copy file",
+        Home::Labs("screen-recording"),
+    ),
+    (
+        "screenshots.record_open_editor",
+        "Labs › Screenshots › After capture",
+        "Open video editor",
+        Home::Labs("screen-recording"),
+    ),
+    ("meetings.hotkey", "Meetings", "Shortcut", Home::Meetings),
+    (
         "history_retention",
-        "History",
-        "History retention",
-        Home::History,
+        "General › History",
+        "Keep history for",
+        Home::General,
     ),
     // Meetings left Labs in Hex 3.5: the Meetings pane turns it on.
     (
@@ -472,14 +542,14 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
     ),
     (
         "enable_on_launch",
-        "General",
-        "Enable on launch",
+        "General › App",
+        "Start listening when VibeHex opens",
         Home::General,
     ),
     (
         "paste_with_shift",
-        "General",
-        "Paste with Shift",
+        "General › App",
+        "Terminal paste",
         Home::General,
     ),
     (
@@ -496,20 +566,20 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
     ),
     (
         "ui_language",
-        "General",
-        "Interface language",
+        "General › App",
+        "App language",
         Home::General,
     ),
     (
         "transcription_device",
-        "General › Dictation",
+        "General › Transcription",
         "Speech engine",
         Home::General,
     ),
     (
         "indicator_position",
-        "General",
-        "Dictation HUD",
+        "General › While dictating",
+        "Recording indicator",
         Home::General,
     ),
     (
@@ -518,7 +588,7 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
         "Switch model with keyboard language",
         Home::Labs("keyboard-model-switching"),
     ),
-    ("capture.", "Annotate", "Annotate", Home::Annotate),
+    ("capture.", "Capture", "Annotate", Home::Annotate),
     (
         "files.cleanup_engine",
         "Files › Settings › Cleanup",
@@ -573,7 +643,148 @@ pub const WHERE: &[(&str, &str, &str, Home)] = &[
         "Reasoning",
         Home::Files,
     ),
-    ("files.", "Labs › Files", "Files", Home::Files),
+    ("files.", "Files", "Files", Home::Files),
+    // VibeHex: the features that are part of the app from the start, where
+    // their switches or what they add are.
+    (
+        "labs.cancel_any_mode",
+        "General › Shortcut",
+        "Cancel in any mode",
+        Home::General,
+    ),
+    (
+        "labs.vocabulary_spellings",
+        "General › Spelling",
+        "Misheard as for every model",
+        Home::General,
+    ),
+    (
+        "labs.vocabulary_quick_add",
+        "General › Spelling",
+        "Add to vocabulary from a selection",
+        Home::General,
+    ),
+    (
+        "labs.vocabulary_paste_list",
+        "General › Spelling",
+        "Vocabulary text view",
+        Home::General,
+    ),
+    (
+        "screen_vocabulary",
+        "General › Spelling",
+        "Use names on screen",
+        Home::General,
+    ),
+    (
+        "labs.screen_vocabulary_cleanup",
+        "General › Spelling",
+        "Also give them to AI cleanup",
+        Home::General,
+    ),
+    (
+        "learn_from_corrections",
+        "General › Spelling",
+        "Learn from your fixes",
+        Home::General,
+    ),
+    (
+        "labs.lower_every_app",
+        "General › While dictating",
+        "Lower every app",
+        Home::General,
+    ),
+    (
+        "labs.recent_dictations",
+        "General › History",
+        "Copy recent dictations",
+        Home::General,
+    ),
+    (
+        "labs.collapsible_sidebar",
+        "General",
+        "Collapsible sidebar",
+        Home::General,
+    ),
+    (
+        "labs.filler_words",
+        "Output › Text",
+        "Remove filler words",
+        Home::Output,
+    ),
+    (
+        "labs.output_fixes",
+        "Output › Text",
+        "Fix results in Output",
+        Home::Output,
+    ),
+    (
+        "labs.smart_spacing",
+        "Output › Text",
+        "Smart spacing",
+        Home::Output,
+    ),
+    (
+        "labs.cursor_context",
+        "Output › AI cleanup",
+        "Enhanced cursor context",
+        Home::Output,
+    ),
+    (
+        "labs.cleanup_progress",
+        "Output › AI cleanup",
+        "Cleanup progress",
+        Home::Output,
+    ),
+    (
+        "labs.ai_cleanup_server",
+        "Output › AI cleanup",
+        "Clean up on your own server",
+        Home::Output,
+    ),
+    (
+        "labs.playback",
+        "History",
+        "Listen to the recording",
+        Home::History,
+    ),
+    (
+        "labs.history_stats",
+        "General › History",
+        "Dictation stats",
+        Home::General,
+    ),
+    ("labs.files", "Files", "Files", Home::Files),
+    (
+        "labs.meeting_pause",
+        "Meetings",
+        "Pause meeting recordings",
+        Home::Meetings,
+    ),
+    (
+        "labs.meeting_exclude_dictation",
+        "Meetings › Settings",
+        "Leave dictation out of meetings",
+        Home::Meetings,
+    ),
+    (
+        "labs.meeting_retranscribe",
+        "Meetings",
+        "Transcribe meetings again",
+        Home::Meetings,
+    ),
+    (
+        "meetings.speaker_names",
+        "Meetings › Settings",
+        "Speaker names",
+        Home::Meetings,
+    ),
+    (
+        "meetings.live_chapters",
+        "Meetings › Settings",
+        "Live chapters",
+        Home::Meetings,
+    ),
 ];
 
 /// Where `key` lives and what it is called, or `None` for a key no card
@@ -596,13 +807,12 @@ pub fn place(key: &str, settings: &AppSettings) -> Option<Place> {
     if key.starts_with("labs.")
         && let Some(feature) = crate::labs::Feature::for_settings_key(key)
     {
-        let name = lab_title(feature.settings_key()).unwrap_or(feature.name());
+        let name = feature.title();
         // Unload when idle's minutes, Caps Lock's light: a row of a lab.
         if feature.settings_key() != key {
             let what = match key {
                 "labs.unload_idle_minutes" => "Minutes",
                 "labs.caps_lock_light" => "Light",
-                "labs.screen_vocabulary_cleanup" => "Also give them to AI cleanup",
                 _ => name,
             };
             return Some(Place {
@@ -625,14 +835,6 @@ pub fn place(key: &str, settings: &AppSettings) -> Option<Place> {
         name: (*name).to_owned(),
         home: *home,
     })
-}
-
-/// A Labs feature's title, as its guide article and its row give it.
-fn lab_title(settings_key: &str) -> Option<&'static str> {
-    crate::assistant::guide::articles()
-        .iter()
-        .find(|article| article.is_lab() && article.keys.iter().any(|key| key == settings_key))
-        .map(|article| article.title.as_str())
 }
 
 /// The words a card shows for values, which the pane translates (brand
@@ -942,22 +1144,38 @@ mod tests {
         let placeless: Vec<String> = keys()
             .into_iter()
             .filter(|key| !super::super::catalog::never(key))
+            .filter(|key| settings::in_stable(key))
             .filter(|key| place(key, &settings).is_none())
             .collect();
         assert!(placeless.is_empty(), "no place: {placeless:?}");
     }
 
     #[test]
-    fn a_lab_takes_its_guide_title() {
+    fn a_lab_takes_its_rows_title() {
         let settings = AppSettings::default();
-        let place = place("labs.smart_spacing", &settings).unwrap();
-        assert_eq!((place.path, place.name.as_str()), ("Labs", "Smart spacing"));
-        assert_eq!(place.home, Home::Labs("smart-spacing"));
+        let place = place("labs.yolo_mode", &settings).unwrap();
+        assert_eq!((place.path, place.name.as_str()), ("Labs", "YOLO mode"));
+        assert_eq!(place.home, Home::Labs("yolo-mode"));
         let zoom = super::place("meetings.providers.zoom.policy", &settings).unwrap();
         assert_eq!(
             (zoom.path, zoom.name.as_str()),
             ("Meetings › Settings › Calls", "Zoom")
         );
+    }
+
+    /// VibeHex: a feature that is part of the app is where its switch is,
+    /// under its own title, and never in Labs.
+    #[test]
+    fn the_base_is_named_outside_labs() {
+        let settings = AppSettings::default();
+        for feature in crate::labs::Feature::ALL {
+            if feature.vibehex_base() {
+                let place = place(feature.settings_key(), &settings).unwrap();
+                assert!(!place.path.starts_with("Labs"), "{}", feature.name());
+                assert!(!matches!(place.home, Home::Labs(_)), "{}", feature.name());
+                assert_eq!(place.name, feature.title());
+            }
+        }
     }
 
     #[test]

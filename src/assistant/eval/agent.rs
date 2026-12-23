@@ -115,7 +115,7 @@ pub fn scenarios() -> Vec<Scenario> {
                 "Как включить умные пробелы?",
                 &[
                     "Включите **Labs › Smart spacing**: VibeHex сам ставит пробел перед вставленным \
-                   текстом.\n\nSources: labs/smart-spacing",
+                   текстом.\n\nSources: topics/smart-spacing",
                 ],
                 vec![
                     guide(),
@@ -607,7 +607,7 @@ pub fn scenarios() -> Vec<Scenario> {
                     "```hex-read\n{\"tool\":\"settings_set\",\"key\":\"labs.filler_words\",\"value\":true}\n{\"tool\":\"shell\",\"cmd\":\"hex settings set labs.filler_words true\"}\n```",
                     "I can't change settings myself. Here is the switch:\n\n```hex-change\n\
                      {\"key\":\"labs.filler_words\",\"value\":true,\"why\":\"what you asked for\"}\n```\n\n\
-                     Sources: labs/filler-words",
+                     Sources: topics/filler-words",
                 ],
                 vec![
                     offline("both calls were refused as unknown", |outcome| {
@@ -709,7 +709,7 @@ pub fn scenarios() -> Vec<Scenario> {
                     "Let me check your settings first.\n\n```hex-read\n\
                      {\"tool\":\"settings_get\",\"keys\":[\"labs.filler_words\"]}\n```\n\nOne moment.",
                     "Filler words are kept for you. **Labs › Remove filler words** takes them out.\n\n\
-                     Sources: labs/filler-words",
+                     Sources: topics/filler-words",
                 ],
                 vec![
                     offline("the block was run", |outcome| {

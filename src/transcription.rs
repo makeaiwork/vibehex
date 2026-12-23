@@ -1,5 +1,6 @@
 pub(crate) mod app_model_switching;
 pub(crate) mod artifacts;
+pub(crate) mod auto_languages;
 pub(crate) mod background_priority;
 #[cfg(target_os = "macos")]
 pub(crate) mod benchmark;
@@ -20,6 +21,7 @@ pub(crate) mod gguf_header;
 pub(crate) mod gguf_session;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod gpu_health;
+pub(crate) mod hf_endpoint;
 pub(crate) mod keyboard_model_switching;
 pub(crate) mod languages;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -27,6 +29,7 @@ pub(crate) mod local_transcriber;
 pub(crate) mod model_benchmarks;
 pub(crate) mod model_details;
 pub(crate) mod models;
+pub(crate) mod noisy_speech;
 pub(crate) mod other_model;
 pub(crate) mod pause_segmenter;
 pub(crate) mod pieces;
@@ -56,6 +59,7 @@ use crate::transcription::models::TranscriptionModelId;
 use crate::transcription::models::{
     ModelRuntime, TranscriptionModelId, TranscriptionSelection, validate,
 };
+pub use crate::transcription::transcript::Heard;
 #[cfg(target_os = "macos")]
 pub use crate::transcription::transcript::{Transcript, TranscriptSegment};
 
@@ -132,14 +136,21 @@ impl Transcriber {
 
     /// Transcribe normalized 16 kHz audio. Backend padding is applied once here,
     /// before GGUF chunking or any hex retranscription.
-    pub fn transcribe(&mut self, mut samples: Vec<f32>) -> Result<String> {
+    pub fn transcribe(&mut self, samples: Vec<f32>) -> Result<String> {
+        self.transcribe_with_language(samples)
+            .map(|heard| heard.text)
+    }
+
+    /// [`Self::transcribe`] with the language the model reported hearing;
+    /// Apple Speech reports none.
+    pub fn transcribe_with_language(&mut self, mut samples: Vec<f32>) -> Result<Heard> {
         match self {
             Self::Gguf(model) => {
                 pad_gguf_samples(&mut samples, model.model_id());
-                model.transcribe(&samples)
+                model.transcribe_with_language(&samples)
             }
-            Self::AppleSpeech(model) => model.transcribe(&samples).map(|result| result.text),
-            Self::Cloud(model) => model.transcribe(samples),
+            Self::AppleSpeech(model) => model.transcribe(&samples).map(|result| result.text.into()),
+            Self::Cloud(model) => model.transcribe(samples).map(Into::into),
         }
     }
 
@@ -149,44 +160,27 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => {
                 pad_gguf_samples(&mut samples, model.model_id());
-                model
-                    .transcribe_segments(&samples)
-                    .map(|result| Transcript {
-                        text: result.text,
-                        segments: result
-                            .segments
-                            .into_iter()
-                            .map(|segment| TranscriptSegment {
-                                start_ms: segment.t0_ms,
-                                end_ms: segment.t1_ms,
-                                text: segment.text,
-                            })
-                            .collect(),
-                        // GigaAM times its tokens only.
-                        words: if result.words.is_empty()
-                            && result.timestamp_kind == transcribe_cpp::TimestampKind::Token
-                        {
-                            transcript::words_from_tokens(
-                                result
-                                    .tokens
-                                    .iter()
-                                    .map(|token| (token.t0_ms, token.t1_ms, token.text.as_str())),
-                            )
-                        } else {
-                            result
-                                .words
-                                .into_iter()
-                                .map(|word| TranscriptSegment {
-                                    start_ms: word.t0_ms,
-                                    end_ms: word.t1_ms,
-                                    text: word.text,
-                                })
-                                .collect()
-                        },
-                    })
+                model.transcribe_segments(&samples)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
             Self::Cloud(model) => model.transcribe_segments(samples),
+        }
+    }
+
+    /// [`Self::transcribe_segments`] in `language` for this run only. Apple
+    /// Speech keeps the locale it was loaded with.
+    pub fn transcribe_segments_in(
+        &mut self,
+        mut samples: Vec<f32>,
+        language: &str,
+    ) -> Result<Transcript> {
+        match self {
+            Self::Gguf(model) => {
+                pad_gguf_samples(&mut samples, model.model_id());
+                model.transcribe_segments_in(&samples, language)
+            }
+            Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::Cloud(model) => model.transcribe_segments_in(samples, language),
         }
     }
 
@@ -264,6 +258,16 @@ impl WarmTranscriber {
         })
     }
 
+    pub(crate) fn model_id(&self) -> Option<TranscriptionModelId> {
+        match &self.active {
+            Some(Transcriber::Gguf(model)) => model.model_id(),
+            Some(Transcriber::AppleSpeech(_)) => Some(TranscriptionModelId::AppleSpeech),
+            // VibeHex
+            Some(Transcriber::Cloud(_)) => Some(TranscriptionModelId::OpenAiTranscribe),
+            None => None,
+        }
+    }
+
     /// The selection of the warm model when it is a GGUF model.
     pub(crate) fn gguf_selection(&self) -> Option<&TranscriptionSelection> {
         match &self.active {
@@ -336,6 +340,12 @@ impl WarmTranscriber {
                 "the active transcriber cannot stream".into(),
             )),
         }
+    }
+
+    /// Brings the loaded model's weights back before a dictation's audio
+    /// arrives (see [`Transcriber::prewarm`]); nothing loaded, nothing to warm.
+    pub(crate) fn prewarm(&mut self) -> Result<()> {
+        self.active.as_mut().map_or(Ok(()), Transcriber::prewarm)
     }
 
     /// The loaded model, without switching or loading one.

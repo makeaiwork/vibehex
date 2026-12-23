@@ -106,20 +106,154 @@ fn a_retired_yearly_stats_key_never_returns_to_the_file() {
     assert_eq!(saved["labs"]["history_stats"], json!(true));
 }
 
+/// The retired Inline settings search and New settings window switches load
+/// cleanly and never return to the file; the General agent setup's finished
+/// flag keeps reading the key it first shipped under.
+#[test]
+fn retired_new_settings_window_keys_strip_and_agents_done_keeps_its_alias() {
+    let file = SettingsFile::new(
+        br#"{"labs":{"sidebar_search":true,"settings_rows":true,"settings_rows_icons":"none","new_settings_window":true,"new_settings_window_icons":"limited","settings_rows_agents_done":true}}"#,
+    );
+    let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+    assert!(issue.is_none());
+    assert!(settings.labs.new_settings_window_agents_done);
+    let mut changed = settings.clone();
+    changed.sound_effect_volume = 0.37;
+    settings
+        .update_at(&changed, &file.path, Policy::default())
+        .unwrap();
+    assert!(file.backups().is_empty(), "nothing was unreadable");
+    let saved: Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
+    for old in [
+        "sidebar_search",
+        "settings_rows",
+        "settings_rows_icons",
+        "new_settings_window",
+        "new_settings_window_icons",
+        "settings_rows_agents_done",
+    ] {
+        assert!(saved["labs"].get(old).is_none(), "{old}: {saved}");
+    }
+    assert_eq!(
+        saved["labs"]["new_settings_window_agents_done"],
+        json!(true)
+    );
+
+    let file = SettingsFile::new(
+        br#"{"labs":{"settings_rows_agents_done":false,"new_settings_window_agents_done":true}}"#,
+    );
+    let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+    assert!(issue.is_none());
+    assert!(
+        settings.labs.new_settings_window_agents_done,
+        "the current key wins beside its alias"
+    );
+}
+
+#[test]
+fn an_old_lab_key_beside_its_new_name_keeps_every_lab() {
+    let file = SettingsFile::new(
+        br#"{"labs":{"cohere_spellings":false,"vocabulary_spellings":true,"live_text":true}}"#,
+    );
+    let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+    assert!(issue.is_none());
+    assert!(settings.labs.vocabulary_spellings, "the current key wins");
+    assert!(
+        settings.labs.live_text,
+        "other labs keep their saved values"
+    );
+    let mut changed = settings.clone();
+    changed.sound_effect_volume = 0.37;
+    settings
+        .update_at(&changed, &file.path, Policy::default())
+        .unwrap();
+    assert!(file.backups().is_empty(), "nothing was unreadable");
+    let saved: Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
+    assert!(saved["labs"].get("cohere_spellings").is_none(), "{saved}");
+    assert_eq!(saved["labs"]["vocabulary_spellings"], json!(true));
+}
+
+#[test]
+fn an_old_lab_key_alone_is_saved_under_its_new_name() {
+    let file = SettingsFile::new(br#"{"labs":{"cohere_spellings":true}}"#);
+    let settings = AppSettings::load_from(&file.path).unwrap();
+    assert!(settings.labs.vocabulary_spellings);
+    let mut changed = settings.clone();
+    changed.sound_effect_volume = 0.37;
+    settings
+        .update_at(&changed, &file.path, Policy::default())
+        .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
+    assert!(saved["labs"].get("cohere_spellings").is_none(), "{saved}");
+    assert_eq!(saved["labs"]["vocabulary_spellings"], json!(true));
+}
+
 #[test]
 fn a_retired_playground_switch_loads_cleanly_without_backup() {
     for raw in [
         br#"{"labs":{"playground":true}}"#.as_slice(),
         br#"{"labs":{"playground":false}}"#.as_slice(),
+        br#"{"labs":{"cleanup_tagger":true,"cleanup_tagger_v2":false,"screen_vocabulary":false,"learn_from_corrections":true}}"#.as_slice(),
+        br#"{"labs":{"live_chapters":false,"meeting_import":true,"transcript_edits":false,"meeting_speaker_names":false}}"#.as_slice(),
+        br#"{"labs":{"failure_notices":false,"confirm_long_cancels":true,"meeting_indicator_display":true,"calendar_bulk_select":false}}"#.as_slice(),
+        br#"{"labs":{"paste_last_picker":true,"keep_cancelled_words":false}}"#.as_slice(),
+        br#"{"labs":{"paste_last_picker":false}}"#.as_slice(),
+        // A development build's switch that never shipped.
+        br#"{"labs":{"clean_up_on_auto":true}}"#.as_slice(),
+        // New settings window and Inline settings search graduated.
+        br#"{"labs":{"new_settings_window":true,"new_settings_window_icons":"none","settings_rows":false,"settings_rows_icons":"limited","sidebar_search":true}}"#.as_slice(),
+        br#"{"labs":{"settings_rows_agents_done":true}}"#.as_slice(),
     ] {
         let file = SettingsFile::new(raw);
-        let (_, issue) = AppSettings::load_checked_from(&file.path).unwrap();
-        assert!(issue.is_none(), "retired labs.playground must load cleanly");
+        let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+        assert!(issue.is_none(), "retired labs switches must load cleanly");
+        assert!(!settings.clean_up_what_i_say, "VibeHex keeps it off");
+        assert!(settings.screen_vocabulary);
+        assert!(settings.learn_from_corrections);
+        assert!(settings.meetings.speaker_names);
+        assert!(settings.meetings.live_chapters);
         assert!(
             file.backups().is_empty(),
             "must not create unreadable backup"
         );
     }
+
+    let file = SettingsFile::new(br#"{"labs":{"settings_rows_agents_done":true}}"#);
+    let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+    assert!(issue.is_none());
+    assert!(settings.labs.new_settings_window_agents_done);
+    assert!(file.backups().is_empty());
+}
+
+/// SenseVoice Small was removed from the catalog for its upstream licence. A
+/// settings file that still chooses it costs only the speech model: the rest
+/// loads, launch is not refused, and the file stays as its owner left it.
+#[test]
+fn a_removed_catalog_model_falls_back_without_blocking_launch() {
+    let raw = br#"{
+        "sound_effects": false,
+        "meetings": {"enabled": true},
+        "transcription": {"model": "sense_voice_small", "language": "zh"}
+    }"#;
+    let file = SettingsFile::new(raw);
+    let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+    assert!(
+        issue.is_none(),
+        "a removed model is not unreadable settings"
+    );
+    assert_eq!(
+        settings.transcription,
+        TranscriptionSelection::default(),
+        "the removed model falls back to the default selection"
+    );
+    assert!(!settings.sound_effects);
+    assert!(settings.meetings.enabled);
+    assert_eq!(
+        fs::read(&file.path).unwrap(),
+        raw,
+        "a stale model never rewrites the file"
+    );
+    assert!(file.backups().is_empty());
 }
 
 #[test]
@@ -674,6 +808,42 @@ fn an_empty_signature_stays_empty_and_appends_nothing() {
 }
 
 #[test]
+fn a_settings_file_without_the_same_line_option_keeps_the_signature_on_its_own_line() {
+    let (settings, repaired) =
+        decode_value(&mut json!({"labs": {"signature": true, "signature_text": "x"}}));
+    assert!(!repaired);
+    assert!(settings.labs.signature);
+    assert!(!settings.labs.signature_same_line);
+    assert_eq!(
+        crate::dictation::signature::append_with(
+            "see you soon",
+            &settings.labs.signature_text,
+            true,
+            settings.labs.signature_same_line,
+        ),
+        Some("see you soon\nx".to_owned())
+    );
+}
+
+#[test]
+fn a_saved_same_line_option_loads() {
+    let (settings, repaired) = decode_value(
+        &mut json!({"labs": {"signature": true, "signature_text": "x", "signature_same_line": true}}),
+    );
+    assert!(!repaired);
+    assert!(settings.labs.signature_same_line);
+    assert_eq!(
+        crate::dictation::signature::append_with(
+            "see you soon",
+            &settings.labs.signature_text,
+            true,
+            settings.labs.signature_same_line,
+        ),
+        Some("see you soon x".to_owned())
+    );
+}
+
+#[test]
 fn unbound_optional_shortcuts_stay_unbound_after_saving() {
     let settings = AppSettings {
         paste_last_hotkey: None,
@@ -908,7 +1078,7 @@ fn malformed_json_uses_defaults_and_refuses_to_be_replaced() {
     let original = b"{\n    \"sound_effects\": true,\n    \"not json\":\n}";
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
-    assert_eq!(settings, AppSettings::default());
+    assert_eq!(settings, AppSettings::vibehex_new_install());
     let mut modified = settings;
     modified.sound_effect_volume = 0.5;
     let error = modified.write_to(&file.path).unwrap_err();
@@ -957,7 +1127,7 @@ fn stale_defaults_cannot_replace_a_file_fixed_while_the_process_runs() {
     let broken = b"{\n    \"sound_effects\": true,\n    \"not json\":\n}";
     let file = SettingsFile::new(broken);
     let stale = AppSettings::load_from(&file.path).unwrap();
-    assert_eq!(stale, AppSettings::default());
+    assert_eq!(stale, AppSettings::vibehex_new_install());
 
     let fixed = br#"{"sound_effect_volume":0.37}"#;
     fs::write(&file.path, fixed).unwrap();
@@ -998,7 +1168,7 @@ fn non_object_json_uses_defaults_and_refuses_to_be_replaced() {
     for original in [&b"null"[..], &b"[]"[..], &b"42"[..]] {
         let file = SettingsFile::new(original);
         let settings = AppSettings::load_from(&file.path).unwrap();
-        assert_eq!(settings, AppSettings::default());
+        assert_eq!(settings, AppSettings::vibehex_new_install());
         let error = AppSettings::default().write_to(&file.path).unwrap_err();
         let message = format!("{error:#}");
         assert!(message.contains("must be a JSON object"), "{message}");
@@ -1111,7 +1281,7 @@ fn unreadable_file_does_not_block_load_or_get_overwritten() {
     fs::create_dir(&file.path).unwrap();
     assert_eq!(
         AppSettings::load_from(&file.path).unwrap(),
-        AppSettings::default()
+        AppSettings::vibehex_new_install()
     );
     // An unreadable file is not a parse error, so launch has no note for it.
     assert!(!matches!(

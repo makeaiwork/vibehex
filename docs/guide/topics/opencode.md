@@ -13,7 +13,7 @@ OpenCode is a separate coding-agent app that connects to AI providers you alread
 
 VibeHex only uses an OpenCode that is already running. It never installs, starts or restarts OpenCode, and it talks to it only on your own computer. It is used for:
 
-- **AI cleanup**: without Labs, the rewrite of every dictation (the "Rewrite with OpenCode" step in Output) runs through OpenCode. With **Labs › Clean up on your own server**, **Output › AI cleanup › Runs on** can move it elsewhere (see AI cleanup and the models behind it). If a rewrite fails or runs too long, the text is pasted without AI cleanup.
+- **AI cleanup**: the rewrite of every dictation runs through OpenCode while **Output › AI cleanup › Runs on** says so; the same row moves it elsewhere (see AI cleanup and the models behind it). If a rewrite fails or runs too long, the text is pasted without AI cleanup.
 - **Meeting notes**: set **Meetings › Settings › After a meeting › Summaries** to OpenCode for a title and short summary; On this Mac never falls back to OpenCode. **Notes › Written by** also lists OpenCode (under Other) for full notes. Either way the transcript goes to the OpenCode model.
 - **Annotate**: captures can be sent to your OpenCode sessions.
 

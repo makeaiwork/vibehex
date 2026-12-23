@@ -747,7 +747,7 @@ fn lines(meeting: &Meeting) -> Vec<tidy::Line> {
         .map(|turn| tidy::Line {
             // Called as the meeting calls the line: a name it knows, else
             // You, Them or Speaker.
-            speaker: turn.speaker(meeting.imported).to_owned(),
+            speaker: turn.speaker(meeting.imported).into_owned(),
             clock: crate::meeting::format_duration(turn.start_ms),
             text: turn.text.clone(),
         })

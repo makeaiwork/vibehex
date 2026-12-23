@@ -86,7 +86,7 @@ pub(super) fn section(ui: &Ui, p: Paint, inset: f32) -> Option<El> {
 /// action, what it is, its facts as tags, and what goes to OpenAI.
 fn model_row(ui: &Ui, p: Paint) -> El {
     let model = model();
-    let language = super::shown_language(ui);
+    let language = super::language(ui).to_owned();
     let entry = facts::entries(ui, &language, &[(model.clone(), None)])
         .pop()
         .expect("one model makes one entry");
@@ -134,7 +134,7 @@ fn model_row(ui: &Ui, p: Paint) -> El {
         _ if ui.picker.cloud.asking => row().key("choose-model"),
         _ => Button::new(tr("Use"))
             .variant(ButtonVariant::Neutral)
-            .on_press_tx(|ui: &mut Ui, _| use_cloud(ui))
+            .on_press(|ui: &mut Ui| use_cloud(ui))
             .build_small_push(p.k)
             .key("choose-model"),
     };
@@ -220,7 +220,7 @@ fn key_line(ui: &Ui, p: Paint) -> El {
     controls.child(
         Button::new(tr("Cancel"))
             .variant(ButtonVariant::Ghost)
-            .on_press_tx(|ui: &mut Ui, _| ui.picker.cloud.reset())
+            .on_press(|ui: &mut Ui| ui.picker.cloud.reset())
             .build_small_push(p.k)
             .key("cloud-key-cancel"),
     )

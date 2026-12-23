@@ -130,7 +130,7 @@ fn a_part_and_the_instructions_make_cards() {
 #[test]
 fn a_whole_reply_becomes_its_body_cards_and_refusals() {
     let parsed = parse(
-        "Turn on Remove filler words.\n```hex-change\n{\"key\":\"labs.filler_words\",\"value\":true,\"why\":\"spaces\"}\n{\"key\":\"labs.nope\",\"value\":true}\nnonsense\n```\nSources: labs/filler-words",
+        "Turn on Remove filler words.\n```hex-change\n{\"key\":\"labs.filler_words\",\"value\":true,\"why\":\"spaces\"}\n{\"key\":\"labs.nope\",\"value\":true}\nnonsense\n```\nSources: topics/filler-words",
     );
     let (cards, refused) = read(&parsed.proposals, &settings());
     assert_eq!(cards.len(), 1);

@@ -426,7 +426,7 @@ fn play(
     } else {
         size.0
     };
-    rt.transparent = true;
+    rt.set_transparent(true);
     rt.set_system_reduced_motion(replay.reduced);
     rt.poll = Some(|c: &mut Capsule, now, tx: &mut Tx| {
         let moved = c.step_stage(now, tx);
@@ -775,7 +775,7 @@ fn replayed(name: &str) -> Vec<Shot> {
 
 /// The replayed call has words, so its open panel ends in the foot they give it.
 fn replay_open_height() -> f32 {
-    panel::open_height_without_notice() + panel::WORDS_FOOT
+    panel::open_height_without_notice() + panel::LINK_FOOT
 }
 
 /// How much farther that panel opens than the 178 pt one the bounds below

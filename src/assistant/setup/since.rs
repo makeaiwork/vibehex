@@ -699,6 +699,7 @@ mod tests {
             date: date.into(),
             title: format!("What {version} brings"),
             labs: vec!["files".into()],
+            on: Vec::new(),
             keys: vec!["ui_language".into()],
             highlights: Vec::new(),
             body: String::new(),

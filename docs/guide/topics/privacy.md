@@ -46,19 +46,18 @@ to a server at sign-in; everything else stays in `%APPDATA%\hex`.
 - **The cloud speech model** (Mac): while OpenAI gpt-transcribe is the
   chosen speech model, the audio of every dictation, meeting, and file it
   transcribes goes to OpenAI, with your Vocabulary terms, the names
-  Enhanced screen vocabulary read from the window, the recognition prompt
+  Use names on screen read from the window, the recognition prompt
   when it is on, and the language. Keys and tokens are left out. The OpenAI
   key stays in the keychain. A local model keeps the audio here.
-- **AI cleanup** is off until you turn on Labs › Clean up on your own server
-  and then Output › AI cleanup › Clean up with AI. Then each dictation, your
+- **AI cleanup** is off until you turn on Output › AI cleanup › Clean up with AI. Then each dictation, your
   instructions, and your Vocabulary go to the engine in "Runs on". OpenCode is a separate app on your computer, which then
   uses whatever model you gave it. Codex sends text to OpenAI over your ChatGPT
   plan, and OpenRouter to its model provider. "Your own" stays on your
   computer for LM Studio or Ollama at their usual local addresses, and goes
   wherever another address points.
-  "Built in" (Mac) never leaves. On a Mac, Labs › Enhanced cursor context
+  "Built in" (Mac) never leaves. On a Mac, Enhanced cursor context
   adds the text around your cursor (known keys and tokens cut out), and
-  Enhanced screen vocabulary's Also give them to AI cleanup the names in the window.
+  Use names on screen's Also give them to AI cleanup the names in the window.
   History keeps what was read with the entry, on this computer.
 - **Meeting notes:** Apple Intelligence keeps the transcript on the Mac, and a
   Built in writer keeps it on the computer; any other writer in Meetings ›

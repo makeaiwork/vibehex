@@ -1,26 +1,61 @@
-//! A 16 kHz track cut into chunks that end at pauses when possible, for a
-//! meeting's rolling and final transcripts and for Labs › Files. How long
-//! the chunks run depends on the speech model ([`ChunkSizes`]).
+//! Pause-, breath-valley-, and speaker-handoff-aware 16 kHz audio chunker for
+//! meeting tracks. How long the chunks run depends on the speech model
+//! ([`ChunkSizes`]).
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
-use super::super::MeetingSource;
-use super::super::chunk_level;
-use super::{FRAME, RATE};
+use crate::meeting::NO_AUDIO_YET;
 use crate::transcription::models::{ModelRuntime, TranscriptionSelection, definition};
 use crate::transcription::pause_segmenter::PauseSegmenter;
 
-const MIN_TAIL: usize = RATE * 3 / 10;
+use super::{FRAME, MeetingSource, RATE, chunk_level};
 
-/// How a track is cut: pause cuts closer than `min` to the chunk start are
-/// ignored, the first pause after `target` ends a chunk, and without a pause
-/// a chunk is cut at `max` and the next one overlaps it by `overlap`.
+/// The longest overlap between two chunks after a hard cut, whatever the
+/// model: a local model's ([`ChunkSizes::LOCAL`]).
+pub(in crate::meeting) const CHUNK_OVERLAP: usize = RATE * 2;
+const MIN_TAIL: usize = RATE * 3 / 10;
+/// Minimum width of a soft breath valley (8 frames = 160 ms, matching Silero
+/// `MIN_SPEECH_MS` and ignoring 60 ms intra-word stop closures).
+const VALLEY_FRAMES: usize = 8;
+/// How far below the chunk's active speech level every frame in a soft valley
+/// must sit.
+const VALLEY_DROP_DB: f32 = 10.0;
+
+/// Minimum accumulated piece length (1.8 s) before a remote speaker floor
+/// transition can cut the system track.
+const HANDOFF_MIN: usize = RATE * 9 / 5;
+/// Search window around a remote floor transition `t_ring`:
+/// `(t_ring - 800 ms)..=(t_ring + 100 ms)`.
+const HANDOFF_LOOKBACK: usize = RATE * 4 / 5;
+const HANDOFF_LOOKAHEAD: usize = RATE / 10;
+/// Rapid back-and-forth transitions closer than 800 ms count as tile flicker.
+const HANDOFF_DEBOUNCE: usize = RATE * 4 / 5;
+/// 10 ms energy step and 80 ms (8-step) valley width for floor-handoff cuts.
+const HANDOFF_STEP: usize = RATE / 100;
+const HANDOFF_VALLEY_STEPS: usize = 8;
+const HANDOFF_VALLEY_SAMPLES: usize = HANDOFF_STEP * HANDOFF_VALLEY_STEPS;
+const HANDOFF_HALF_VALLEY: usize = HANDOFF_VALLEY_SAMPLES / 2;
+
+const TRANSITION_RING_CAPACITY: usize = 256;
+
+/// VibeHex: how a track is cut, by the speech model that reads the chunks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::meeting) struct ChunkSizes {
+    /// Pause cuts closer than this to the chunk start are ignored.
     min: usize,
+    /// The first pause after this length ends a chunk.
     target: usize,
+    /// Soft-valley ceiling: between `target` and `max`, full pauses cut
+    /// immediately; at `max`, the chunker prefers the quietest >=160 ms
+    /// breath valley between the two before falling back to an overlapped
+    /// hard cut.
     max: usize,
+    /// How much of a hard-cut chunk the next one hears again.
     overlap: usize,
+    /// Whether a remote speaker change can end a chunk (from 1.8 s on).
+    handoffs: bool,
 }
 
 impl ChunkSizes {
@@ -29,21 +64,23 @@ impl ChunkSizes {
     pub(in crate::meeting) const LOCAL: Self = Self {
         min: RATE * 3,
         target: RATE * 6,
-        max: RATE * 10,
-        overlap: RATE * 2,
+        max: RATE * 14,
+        overlap: CHUNK_OVERLAP,
+        handoffs: true,
     };
 
-    /// VibeHex: the cloud speech model's (`transcription::cloud`), the
-    /// owner's decision of 2026-12-01. OpenAI bills every second it hears,
-    /// and the local models' 2 s overlaps on 3-10 s chunks are heard twice
-    /// (about a quarter more), so a piece runs about 30 s to a pause (20 to
-    /// 40 s), overlapping the next by 1 s only when 40 s passed with no
-    /// pause. The in-call transcript then updates about every 30 s.
+    /// The cloud speech model's (`transcription::cloud`), the owner's
+    /// decision of 2026-12-01. OpenAI bills every second it hears, so a
+    /// piece runs about 30 s to a pause (20 to 40 s), overlapping the next
+    /// by 1 s only when 40 s passed with no pause, and a speaker change
+    /// doesn't cut it short. The in-call transcript then updates about every
+    /// 30 s.
     pub(in crate::meeting) const CLOUD: Self = Self {
         min: RATE * 20,
         target: RATE * 30,
         max: RATE * 40,
         overlap: RATE,
+        handoffs: false,
     };
 
     /// The sizes for chunks `selection` transcribes: the cloud model's
@@ -56,24 +93,109 @@ impl ChunkSizes {
     }
 }
 
+struct FloorTransitionRing {
+    slots: [AtomicU64; TRANSITION_RING_CAPACITY],
+    write: AtomicUsize,
+    read: AtomicUsize,
+    first_audio_us: OnceLock<Arc<AtomicU64>>,
+}
+
+impl Default for FloorTransitionRing {
+    fn default() -> Self {
+        Self {
+            slots: std::array::from_fn(|_| AtomicU64::new(0)),
+            write: AtomicUsize::new(0),
+            read: AtomicUsize::new(0),
+            first_audio_us: OnceLock::new(),
+        }
+    }
+}
+
+/// Lock-free single-producer, single-consumer hint queue carrying confirmed
+/// remote `Holder(A) -> Holder(B)` floor-switch timestamps (in meeting-timeline
+/// milliseconds) from `SpeakerReader` to the live `System` `Chunker`.
+#[derive(Clone, Default)]
+pub(in crate::meeting) struct FloorTransitions(Arc<FloorTransitionRing>);
+
+impl FloorTransitions {
+    #[cfg_attr(
+        target_os = "linux",
+        allow(dead_code, reason = "the speaker reader is macOS and Windows only")
+    )]
+    pub(in crate::meeting) fn set_first_audio(&self, first_audio_us: Arc<AtomicU64>) {
+        let _ = self.0.first_audio_us.set(first_audio_us);
+    }
+
+    #[cfg_attr(
+        target_os = "linux",
+        allow(dead_code, reason = "the speaker reader is macOS and Windows only")
+    )]
+    pub(in crate::meeting) fn push_ms(&self, at_ms: u64) {
+        let write = self.0.write.load(Ordering::Relaxed);
+        let read = self.0.read.load(Ordering::Acquire);
+        if write.wrapping_sub(read) >= TRANSITION_RING_CAPACITY {
+            return;
+        }
+        self.0.slots[write % TRANSITION_RING_CAPACITY].store(at_ms, Ordering::Relaxed);
+        self.0.write.store(write.wrapping_add(1), Ordering::Release);
+    }
+
+    pub(in crate::meeting) fn pop_ms(&self) -> Option<u64> {
+        let read = self.0.read.load(Ordering::Relaxed);
+        if read == self.0.write.load(Ordering::Acquire) {
+            return None;
+        }
+        let at_ms = self.0.slots[read % TRANSITION_RING_CAPACITY].load(Ordering::Relaxed);
+        self.0.read.store(read.wrapping_add(1), Ordering::Release);
+        Some(at_ms)
+    }
+
+    fn meeting_origin_ms(&self) -> Option<u64> {
+        let first_us = self.0.first_audio_us.get()?.load(Ordering::Relaxed);
+        (first_us != NO_AUDIO_YET).then_some(first_us / 1_000)
+    }
+
+    pub(in crate::meeting) fn drain_system_samples(
+        &self,
+        system_origin_ms: u64,
+        base: usize,
+        mut on_sample: impl FnMut(usize),
+    ) {
+        let meeting_origin_ms = self.meeting_origin_ms().unwrap_or(system_origin_ms);
+        let track_offset_ms = system_origin_ms.saturating_sub(meeting_origin_ms);
+        while let Some(at_ms) = self.pop_ms() {
+            if let Some(track_ms) = at_ms.checked_sub(track_offset_ms)
+                && let Some(sample) = ms_samples(track_ms).checked_sub(base)
+            {
+                on_sample(sample);
+            }
+        }
+    }
+}
+
+pub(in crate::meeting) fn ms_samples(ms: u64) -> usize {
+    ((u128::from(ms) * RATE as u128) / 1_000).min(usize::MAX as u128) as usize
+}
+
 #[derive(Debug)]
 pub(in crate::meeting) struct Chunk {
     /// 16 kHz offset of `samples[0]` within the track.
-    pub(in crate::meeting) start: usize,
+    pub(super) start: usize,
     /// Leading samples shared with the previous chunk.
-    pub(in crate::meeting) overlap: usize,
+    pub(super) overlap: usize,
     /// Trailing samples the next chunk transcribes again.
-    pub(in crate::meeting) tail: usize,
-    pub(in crate::meeting) samples: Vec<f32>,
+    pub(super) tail: usize,
+    pub(super) samples: Vec<f32>,
 }
 
 impl Chunk {
-    pub(in crate::meeting) fn is_silent(&self) -> bool {
+    pub(super) fn is_silent(&self) -> bool {
         chunk_level::silent(&self.samples)
     }
 }
 
-/// Splits a 16 kHz track into chunks that end at pauses when possible.
+/// Splits a 16 kHz track into chunks that end at speaker floor handoffs,
+/// pauses, or soft breath valleys when possible.
 pub(in crate::meeting) struct Chunker {
     buffer: Vec<f32>,
     buffer_start: usize,
@@ -81,6 +203,8 @@ pub(in crate::meeting) struct Chunker {
     overlap: usize,
     segmenter: PauseSegmenter,
     pauses: VecDeque<usize>,
+    handoffs: VecDeque<(usize, bool)>,
+    last_handoff: Option<usize>,
     /// The track this chunker splits: only the microphone's chunks are
     /// raised, and only while its own recent level says it is quiet.
     source: MeetingSource,
@@ -106,12 +230,48 @@ impl Chunker {
             buffer_start: 0,
             chunk_start: 0,
             overlap: 0,
-            segmenter: PauseSegmenter::default(),
+            segmenter: PauseSegmenter::for_meeting(),
             pauses: VecDeque::new(),
+            handoffs: VecDeque::new(),
+            last_handoff: None,
             source,
             level: chunk_level::TrackLevel::default(),
             sizes,
         }
+    }
+
+    /// Queues a remote speaker floor transition at 16 kHz sample `sample` in
+    /// this chunker's coordinate space. Rapid `< 800 ms` back-and-forth
+    /// switches are marked as flicker and ignored.
+    pub(in crate::meeting) fn note_floor_handoff(&mut self, sample: usize) {
+        if self.source != MeetingSource::System || !self.sizes.handoffs {
+            return;
+        }
+        if self.last_handoff.is_some_and(|prev| sample < prev) {
+            return;
+        }
+        let flickered = self
+            .last_handoff
+            .is_some_and(|prev| sample.saturating_sub(prev) < HANDOFF_DEBOUNCE);
+        if flickered
+            && let Some(back) = self.handoffs.back_mut()
+            && sample.saturating_sub(back.0) < HANDOFF_DEBOUNCE
+        {
+            back.1 = true;
+        }
+        self.last_handoff = Some(sample);
+        self.handoffs.push_back((sample, flickered));
+    }
+
+    /// Emits any chunks whose cut conditions are already satisfied by buffered
+    /// audio and queued floor transitions.
+    pub(in crate::meeting) fn drain_ready(&mut self) -> Vec<Chunk> {
+        let mut chunks = Vec::new();
+        while let Some(chunk) = self.next_chunk() {
+            chunks.push(chunk);
+        }
+        self.segmenter.set_piece_start(self.chunk_start);
+        chunks
     }
 
     /// Whether this track's chunks can be raised at all.
@@ -120,16 +280,21 @@ impl Chunker {
     }
 
     pub(in crate::meeting) fn push(&mut self, samples: &[f32]) -> Vec<Chunk> {
+        let mut chunks = self.drain_ready();
         for frame in samples.chunks(FRAME) {
-            if let Some(cut) = self.segmenter.push(frame) {
-                self.pauses.push_back(cut);
-            }
             if self.raises() {
                 self.level.hear(frame);
             }
+            self.buffer.extend_from_slice(frame);
+            if let Some(cut) = self.segmenter.push(frame) {
+                self.pauses.push_back(cut);
+            }
+            while let Some(chunk) = self.next_chunk() {
+                chunks.push(chunk);
+            }
+            self.segmenter.set_piece_start(self.chunk_start);
         }
-        self.buffer.extend_from_slice(samples);
-        std::iter::from_fn(|| self.next_chunk()).collect()
+        chunks
     }
 
     /// Queues the rest of the audio as one last chunk and closes the track.
@@ -182,6 +347,7 @@ impl Chunker {
             target,
             max,
             overlap,
+            handoffs: _,
         } = self.sizes;
         let start = self.chunk_start;
         let end = self.end();
@@ -192,15 +358,16 @@ impl Chunker {
             .iter()
             .copied()
             .find(|&cut| cut >= start + target && cut <= limit.min(end));
-        let (cut, next_overlap) = match preferred {
-            Some(cut) => (cut, 0),
-            None if end >= limit => self
-                .pauses
-                .iter()
-                .copied()
-                .rfind(|&cut| cut <= limit)
-                .map_or((limit, overlap), |cut| (cut, 0)),
-            None => return None,
+        let (cut, next_overlap) = if let Some(cut) = self.next_handoff_cut(start, end, limit) {
+            (cut, 0)
+        } else if let Some(cut) = preferred {
+            (cut, 0)
+        } else if end >= limit {
+            self.quiet_cut(start, limit)
+                .or_else(|| self.pauses.iter().copied().rfind(|&cut| cut <= limit))
+                .map_or((limit, overlap), |cut| (cut, 0))
+        } else {
+            return None;
         };
         let chunk = self.chunk(start - self.overlap, cut, next_overlap);
         let keep_from = cut - next_overlap;
@@ -208,8 +375,196 @@ impl Chunker {
         self.buffer_start = keep_from;
         self.chunk_start = cut;
         self.overlap = next_overlap;
+        self.segmenter.set_piece_start(self.chunk_start);
         Some(chunk)
     }
+
+    fn next_handoff_cut(&mut self, start: usize, end: usize, limit: usize) -> Option<usize> {
+        if self.source != MeetingSource::System {
+            return None;
+        }
+        while let Some(&(t_ring, flickered)) = self.handoffs.front() {
+            if flickered || t_ring < start + HANDOFF_MIN {
+                self.handoffs.pop_front();
+                continue;
+            }
+            if t_ring > limit {
+                break;
+            }
+            let search_end = (t_ring + HANDOFF_LOOKAHEAD).min(limit);
+            if end < search_end {
+                break;
+            }
+            self.handoffs.pop_front();
+            if let Some(cut) = self.handoff_valley_cut(start, t_ring, search_end) {
+                return Some(cut);
+            }
+        }
+        None
+    }
+
+    /// Locates the midpoint of the quietest 80 ms energy valley within
+    /// `(t_ring - 800 ms)..=(t_ring + 100 ms)`, respecting `start + 1.8 s`.
+    fn handoff_valley_cut(&self, start: usize, t_ring: usize, search_end: usize) -> Option<usize> {
+        let min_cut = start + HANDOFF_MIN;
+        let win_start = t_ring
+            .saturating_sub(HANDOFF_LOOKBACK)
+            .max(min_cut.saturating_sub(HANDOFF_HALF_VALLEY))
+            .max(self.buffer_start);
+        let win_end = search_end.min(self.end());
+        if win_end.saturating_sub(win_start) < HANDOFF_VALLEY_SAMPLES {
+            return None;
+        }
+        let window = &self.buffer[win_start - self.buffer_start..win_end - self.buffer_start];
+        let energies: Vec<f32> = window
+            .as_chunks::<HANDOFF_STEP>()
+            .0
+            .iter()
+            .map(|step| step_energy(step))
+            .collect();
+        if energies.len() < HANDOFF_VALLEY_STEPS {
+            return None;
+        }
+        let dbs: Vec<f32> = energies
+            .iter()
+            .map(|&energy| 10.0 * energy.max(1e-18).log10())
+            .collect();
+
+        let piece = &self.buffer[start - self.buffer_start..win_end - self.buffer_start];
+        let mut piece_dbs: Vec<f32> = piece
+            .as_chunks::<FRAME>()
+            .0
+            .iter()
+            .map(|frame| frame_db(frame))
+            .collect();
+        if !piece_dbs.is_empty() {
+            piece_dbs.sort_by(f32::total_cmp);
+            let speech_db = piece_dbs[piece_dbs.len() * 4 / 5];
+            if speech_db > -55.0 {
+                let ceiling_db = speech_db - VALLEY_DROP_DB;
+                let mut best_run: Option<((i32, i32), usize)> = None;
+                let mut idx = 0;
+                while idx < dbs.len() {
+                    if dbs[idx] > ceiling_db {
+                        idx += 1;
+                        continue;
+                    }
+                    let run_start = idx;
+                    while idx < dbs.len() && dbs[idx] <= ceiling_db {
+                        idx += 1;
+                    }
+                    let run_len = idx - run_start;
+                    if run_len < HANDOFF_VALLEY_STEPS {
+                        continue;
+                    }
+                    let mid = run_start + run_len / 2;
+                    let w0 = mid
+                        .saturating_sub(HANDOFF_VALLEY_STEPS / 2)
+                        .clamp(run_start, idx - HANDOFF_VALLEY_STEPS);
+                    let mean_energy = energies[w0..w0 + HANDOFF_VALLEY_STEPS].iter().sum::<f32>()
+                        / HANDOFF_VALLEY_STEPS as f32;
+                    let valley_db = 10.0 * mean_energy.max(1e-18).log10();
+                    let score = (
+                        (valley_db.max(-65.0) * 2.0).round() as i32,
+                        -(run_len as i32),
+                    );
+                    let cut = win_start + (run_start + idx) * HANDOFF_STEP / 2;
+                    if best_run.is_none_or(|(best, _)| score < best) {
+                        best_run = Some((score, cut));
+                    }
+                }
+                if let Some((_, cut)) = best_run {
+                    return Some(cut);
+                }
+            }
+        }
+
+        let target_offset = t_ring.saturating_sub(win_start);
+        let mut best_span: Option<((i32, usize), usize)> = None;
+        for w0 in 0..=energies.len() - HANDOFF_VALLEY_STEPS {
+            let mean_energy = energies[w0..w0 + HANDOFF_VALLEY_STEPS].iter().sum::<f32>()
+                / HANDOFF_VALLEY_STEPS as f32;
+            let span_db = 10.0 * mean_energy.max(1e-18).log10();
+            let offset = w0 * HANDOFF_STEP + HANDOFF_HALF_VALLEY;
+            let score = (
+                (span_db.max(-65.0) * 10.0).round() as i32,
+                offset.abs_diff(target_offset),
+            );
+            if best_span.is_none_or(|(best, _)| score < best) {
+                best_span = Some((score, win_start + offset));
+            }
+        }
+        best_span.map(|(_, cut)| cut)
+    }
+
+    /// Finds the midpoint of the quietest >=160 ms breath valley across
+    /// the sizes' `target..max` (6..14 s for a local model) so fast speakers
+    /// without a >=480 ms pause still cut cleanly between clauses instead of
+    /// mid-word.
+    fn quiet_cut(&self, start: usize, limit: usize) -> Option<usize> {
+        let slice = &self.buffer[start - self.buffer_start..limit - self.buffer_start];
+        let dbs: Vec<f32> = slice
+            .as_chunks::<FRAME>()
+            .0
+            .iter()
+            .map(|frame| frame_db(frame))
+            .collect();
+        if dbs.len() < self.sizes.max / FRAME {
+            return None;
+        }
+        let mut sorted = dbs.clone();
+        sorted.sort_by(f32::total_cmp);
+        let speech_db = sorted[sorted.len() * 4 / 5];
+        if speech_db <= -55.0 {
+            return None;
+        }
+        let ceiling_db = speech_db - VALLEY_DROP_DB;
+        let mut best: Option<((i32, i32), usize)> = None;
+        let mut idx = self.sizes.target / FRAME;
+        while idx < dbs.len() {
+            if dbs[idx] > ceiling_db {
+                idx += 1;
+                continue;
+            }
+            let run_start = idx;
+            while idx < dbs.len() && dbs[idx] <= ceiling_db {
+                idx += 1;
+            }
+            let run_len = idx - run_start;
+            if run_len < VALLEY_FRAMES {
+                continue;
+            }
+            let mid = run_start + run_len / 2;
+            let win_start = mid
+                .saturating_sub(VALLEY_FRAMES / 2)
+                .clamp(run_start, idx - VALLEY_FRAMES);
+            let mean_db = dbs[win_start..win_start + VALLEY_FRAMES]
+                .iter()
+                .map(|db| db.max(-80.0))
+                .sum::<f32>()
+                / VALLEY_FRAMES as f32;
+            let score = ((mean_db * 10.0).round() as i32, -(run_len as i32));
+            if best.is_none_or(|(best_score, _)| score < best_score) {
+                best = Some((score, start + mid * FRAME));
+            }
+        }
+        best.map(|(_, cut)| cut)
+    }
+}
+
+fn step_energy(samples: &[f32]) -> f32 {
+    let count = samples.len() as f32;
+    let mean = samples.iter().sum::<f32>() / count;
+    let energy = samples
+        .iter()
+        .map(|sample| (sample - mean) * (sample - mean))
+        .sum::<f32>()
+        / count;
+    if energy.is_finite() { energy } else { 1.0 }
+}
+
+fn frame_db(frame: &[f32]) -> f32 {
+    10.0 * step_energy(frame).max(1e-18).log10()
 }
 
 #[cfg(test)]
@@ -282,11 +637,11 @@ mod tests {
             assert_eq!(overlap, 0, "{cloud:?}");
         }
         assert!(cloud.len() <= 5, "{cloud:?}");
-        // A local model keeps its 6-10 s chunks.
+        // A local model keeps its 6-14 s chunks.
         let local = cut(&audio, ChunkSizes::LOCAL);
         assert!(local.len() >= 12, "{local:?}");
         for &(_, length, _) in &local[..local.len() - 1] {
-            assert!((3.0..=10.0).contains(&length), "{local:?}");
+            assert!((3.0..=14.0).contains(&length), "{local:?}");
         }
     }
 
@@ -299,7 +654,26 @@ mod tests {
         assert_eq!(cloud[0], (0.0, 40.0, 0), "{cloud:?}");
         assert_eq!(cloud[1], (39.0, 41.0, RATE), "{cloud:?}");
         let local = cut(&audio, ChunkSizes::LOCAL);
-        assert_eq!(local[0], (0.0, 10.0, 0), "{local:?}");
-        assert_eq!(local[1], (8.0, 12.0, 2 * RATE), "{local:?}");
+        assert_eq!(local[0], (0.0, 14.0, 0), "{local:?}");
+        assert_eq!(local[1], (12.0, 16.0, 2 * RATE), "{local:?}");
+    }
+
+    #[test]
+    fn a_speaker_change_cuts_a_local_models_chunk_but_not_a_cloud_piece() {
+        let audio = speech_with_pauses(20, 4);
+        let first = |sizes, handoff: Option<usize>| {
+            let mut chunker = Chunker::sized(MeetingSource::System, sizes);
+            if let Some(sample) = handoff {
+                chunker.note_floor_handoff(sample);
+            }
+            chunker
+                .push(&audio)
+                .first()
+                .map(|chunk| chunk.samples.len())
+        };
+        let changed = Some(4 * RATE);
+        assert!(first(ChunkSizes::LOCAL, None).unwrap() >= 6 * RATE);
+        assert!(first(ChunkSizes::LOCAL, changed).unwrap() < 5 * RATE);
+        assert_eq!(first(ChunkSizes::CLOUD, changed), None);
     }
 }

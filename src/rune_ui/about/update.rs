@@ -128,7 +128,11 @@ pub(super) fn control(ui: &Ui, p: Paint) -> Option<El> {
     let line = || row().key("update").gap(10.0).mt(9.0).center_y();
     // An update to take: the sidebar's button, here too.
     if let Some((label, action)) = sidebar_update::action(ui) {
+        // While a meeting holds the restart back, the button says why.
+        let hold = ui.restart_hold;
+        let label = hold.map_or(label, |_| tr("Restart after meeting").to_owned());
         let take = small(&label)
+            .disabled(hold.is_some())
             .on_press(move |ui: &mut Ui| ui.send(Request::Desktop(action.clone())))
             .build(p.k)
             .key("update-take");
@@ -136,7 +140,8 @@ pub(super) fn control(ui: &Ui, p: Paint) -> Option<El> {
             line()
                 .gap(8.0)
                 .child(status_dot(p.accent()).key("dot"))
-                .child(take),
+                .child(take)
+                .children(hold.map(|hold| words("update-held", hold.reason(), p.muted()))),
         );
     }
     // Words alone read as the version's next line, without a button's air.

@@ -172,8 +172,12 @@ fn child_path(executable: &Path) -> std::ffi::OsString {
 static MODELS: Mutex<Vec<Model>> = Mutex::new(Vec::new());
 
 /// Where the last list is kept, so pickers show Codex's models at once
-/// after a restart, before Codex answers again.
+/// after a restart, before Codex answers again. Tests keep none: the names on
+/// a screen must not depend on what Codex listed on this computer.
 fn models_cache() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
     Some(
         crate::app_paths::support_dir()
             .ok()?

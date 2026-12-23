@@ -115,7 +115,7 @@ const SECRETS: &[&str] = &[
     "Zyxwvutsr",
     "зиксвутср",
     "CAL-SECRET-ID",
-    "AirPods",
+    "Someone's",
     "_api_key |",
 ];
 
@@ -363,7 +363,11 @@ fn the_guide_is_searched_and_read_with_its_settings_lines() {
         &call(r#"{"tool":"guide_search","query":"filler words","limit":50}"#),
         &person,
     );
-    assert!(found.text.contains("labs/filler-words: "), "{}", found.text);
+    assert!(
+        found.text.contains("topics/filler-words: "),
+        "{}",
+        found.text
+    );
     assert!(found.text.lines().count() <= 6);
     assert!(matches!(
         found.did[..],
@@ -371,12 +375,12 @@ fn the_guide_is_searched_and_read_with_its_settings_lines() {
     ));
 
     let read = desk.run(
-        &call(r#"{"tool":"guide_read","ids":["labs/filler-words","topics/meetings","no/such"]}"#),
+        &call(r#"{"tool":"guide_read","ids":["topics/filler-words","topics/meetings","no/such"]}"#),
         &person,
     );
     assert!(
         read.text
-            .contains("<guide_article id=\"labs/filler-words\">"),
+            .contains("<guide_article id=\"topics/filler-words\">"),
         "{}",
         read.text
     );
@@ -390,11 +394,11 @@ fn the_guide_is_searched_and_read_with_its_settings_lines() {
     assert_eq!(
         read.did,
         [Did::Articles {
-            ids: vec!["labs/filler-words".into()],
+            ids: vec!["topics/filler-words".into()],
             app: false
         }]
     );
-    assert_eq!(desk.articles(), ["topics/meetings", "labs/filler-words"]);
+    assert_eq!(desk.articles(), ["topics/meetings", "topics/filler-words"]);
     assert!(!desk.personal());
 
     let nothing = desk.run(&call(r#"{"tool":"guide_read","ids":["no/such"]}"#), &person);

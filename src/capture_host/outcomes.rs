@@ -4,6 +4,7 @@
 //! `Recording` -> `Finishing` (or `Discarded`) -> settled and removed.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -105,7 +106,11 @@ impl SettledCapture {
                 words: Some(audio.words),
                 gaps: Some(audio.gaps),
                 audio_stopped_at_ms: audio.audio_stopped_at_ms,
-                missing_transcript: audio.missing_transcript,
+                missing_transcript: audio.missing_transcript.or_else(|| {
+                    audio
+                        .transcript_pending
+                        .then(|| "transcript_pending".to_owned())
+                }),
                 error: None,
                 copy_error,
                 route,
@@ -151,6 +156,8 @@ impl SettledCapture {
 pub(super) struct Feed {
     snapshot: Mutex<CaptureSnapshot>,
     pub(super) watchers: Mutex<Vec<SyncSender<()>>>,
+    next_owner: AtomicU64,
+    active_owner: AtomicU64,
 }
 
 impl Feed {
@@ -164,27 +171,46 @@ impl Feed {
                 phone: None,
             }),
             watchers: Mutex::new(Vec::new()),
+            next_owner: AtomicU64::new(0),
+            active_owner: AtomicU64::new(0),
         }
     }
 
-    fn publish(&self, mut next: CaptureSnapshot) {
-        {
+    pub(super) fn claim_owner(&self) -> u64 {
+        let owner = self.next_owner.fetch_add(1, Ordering::Relaxed) + 1;
+        self.active_owner.store(owner, Ordering::Release);
+        owner
+    }
+
+    fn publish(&self, owner: u64, mut next: CaptureSnapshot) {
+        #[cfg_attr(not(all(target_os = "macos", hex_capture)), allow(unused_variables))]
+        let recording_changed = {
             let mut snapshot = self
                 .snapshot
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
+            let active = self.active_owner.load(Ordering::Acquire);
+            if owner != 0 && active != owner {
+                return;
+            }
             next.generation = snapshot.generation;
             if *snapshot == next {
                 return;
             }
+            let recording_changed = snapshot.recording.is_some() != next.recording.is_some();
             next.generation += 1;
             *snapshot = next;
-        }
+            recording_changed
+        };
         // A full wake-up is already pending; a gone watcher stops watching.
         self.watchers
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .retain(|wake| !matches!(wake.try_send(()), Err(TrySendError::Disconnected(()))));
+        #[cfg(all(target_os = "macos", hex_capture))]
+        if recording_changed {
+            crate::screenshots::reconcile_settings();
+        }
     }
 
     pub(super) fn snapshot(&self) -> CaptureSnapshot {
@@ -208,7 +234,6 @@ impl Feed {
 pub(super) static FEED: Feed = Feed::new();
 
 /// The current capture snapshot.
-#[cfg(target_os = "macos")]
 pub fn snapshot() -> CaptureSnapshot {
     FEED.snapshot()
 }
@@ -253,11 +278,18 @@ pub(super) struct Outcomes {
     /// settled exactly once, by its collector or by the finisher.
     pub(super) unfinished: Vec<Unfinished>,
     pub(super) last: Option<SettledCapture>,
+    /// When `last` started, so an older capture settling late cannot replace it.
+    last_started_at: Option<CaptureInstant>,
+    /// Deferred clip transcripts that landed before `settle` ran (e.g. while an
+    /// asynchronous editor window was still opening).
+    late_transcripts: Vec<(PathBuf, usize, Option<String>)>,
     phone: Option<String>,
     /// The iPhone mirror ended on its own; the listener's next
     /// [`super::CaptureHost::reap`] finishes the capture.
     pub(super) phone_ended: bool,
     pub(super) feed: &'static Feed,
+    owner: u64,
+    retired: bool,
     /// A switch is between its discard and its start: views see neither
     /// half alone ([`super::CaptureCommand::Switch`]).
     pub(super) held: bool,
@@ -265,6 +297,8 @@ pub(super) struct Outcomes {
 
 pub(super) struct Unfinished {
     bundle: PathBuf,
+    /// When the capture started, on the clock [`CaptureInstant::now`] reads.
+    started_at: CaptureInstant,
     /// A Screenshots recording ([`super::CaptureCommand::Clip`]).
     clip: bool,
     phase: UnfinishedPhase,
@@ -297,11 +331,31 @@ impl Outcomes {
         Self {
             unfinished: Vec::new(),
             last: None,
+            last_started_at: None,
+            late_transcripts: Vec::new(),
             phone: None,
             phone_ended: false,
             feed,
+            owner: 0,
+            retired: false,
             held: false,
         }
+    }
+
+    /// Creates an [`Outcomes`] fenced as the active owner of `feed`, so stale
+    /// worker threads from an earlier [`super::CaptureHost`] cannot overwrite
+    /// `feed` after a toggle or restart.
+    pub(super) fn owned_by_host(feed: &'static Feed) -> Self {
+        Self {
+            owner: feed.claim_owner(),
+            ..Self::on(feed)
+        }
+    }
+
+    /// Retires this host's [`Outcomes`] so lingering background threads never
+    /// publish stale snapshots after shutdown.
+    pub(super) fn retire(&mut self) {
+        self.retired = true;
     }
 
     pub(super) fn idle(&self) -> bool {
@@ -340,6 +394,7 @@ impl Outcomes {
     ) {
         self.unfinished.push(Unfinished {
             bundle,
+            started_at: since,
             clip,
             phase: UnfinishedPhase::Recording {
                 since,
@@ -356,6 +411,15 @@ impl Outcomes {
         self.unfinished
             .iter()
             .any(|unfinished| unfinished.bundle == bundle && unfinished.clip)
+    }
+
+    /// Whether `bundle` has no unsettled outcome left: its collector or
+    /// finisher already settled it.
+    pub(super) fn is_settled(&self, bundle: &Path) -> bool {
+        !self
+            .unfinished
+            .iter()
+            .any(|unfinished| unfinished.bundle == bundle)
     }
 
     pub(super) fn stopped(&mut self, bundle: &Path, end: End) {
@@ -406,21 +470,49 @@ impl Outcomes {
     }
 
     pub(super) fn settle(&mut self, bundle: PathBuf, end: CaptureEnd) {
+        let started_at = self.started_at(&bundle);
         let discarded = self
             .find(&bundle)
             .is_some_and(|unfinished| matches!(unfinished.phase, UnfinishedPhase::Discarded));
         self.unfinished
             .retain(|unfinished| unfinished.bundle != bundle);
-        if !discarded {
-            self.last = Some(SettledCapture::from_end(bundle, end));
+        let late = self
+            .late_transcripts
+            .iter()
+            .position(|(path, _, _)| path == &bundle)
+            .map(|index| self.late_transcripts.remove(index));
+        if !discarded && !self.superseded_by_last(started_at) {
+            let mut settled = SettledCapture::from_end(bundle, end);
+            if let Some((_, words, missing)) = late {
+                apply_late_transcript(&mut settled, words, missing);
+            }
+            self.last = Some(settled);
+            self.last_started_at = started_at;
         }
         self.publish();
+    }
+
+    fn started_at(&self, bundle: &Path) -> Option<CaptureInstant> {
+        self.unfinished
+            .iter()
+            .find(|unfinished| unfinished.bundle == bundle)
+            .map(|unfinished| unfinished.started_at)
+    }
+
+    fn superseded_by_last(&self, started_at: Option<CaptureInstant>) -> bool {
+        started_at
+            .zip(self.last_started_at)
+            .is_some_and(|(started_at, last_started_at)| started_at < last_started_at)
     }
 
     /// A switch discarded `bundle` and then could not start: its outcome,
     /// since the discard settles none.
     pub(super) fn fail_switch(&mut self, bundle: PathBuf, error: String) {
-        self.last = Some(SettledCapture::from_end(bundle, CaptureEnd::Failed(error)));
+        let started_at = self.started_at(&bundle);
+        if !self.superseded_by_last(started_at) {
+            self.last = Some(SettledCapture::from_end(bundle, CaptureEnd::Failed(error)));
+            self.last_started_at = started_at;
+        }
         self.publish();
     }
 
@@ -428,6 +520,40 @@ impl Outcomes {
         if self.phone != phone {
             self.phone = phone;
             self.publish();
+        }
+    }
+
+    /// A clip's deferred transcript landed: update the settled capture when it
+    /// is still the newest one, or stash it if the clip settles right after.
+    pub(crate) fn update_transcript_words(
+        &mut self,
+        bundle: &Path,
+        words: usize,
+        missing: Option<String>,
+    ) {
+        if let Some(last) = self.last.as_mut()
+            && last.bundle == bundle
+        {
+            if apply_late_transcript(last, words, missing) {
+                self.publish();
+            }
+            return;
+        }
+        if self.find(bundle).is_some() {
+            if let Some(slot) = self
+                .late_transcripts
+                .iter_mut()
+                .find(|(path, _, _)| path == bundle)
+            {
+                slot.1 = words;
+                slot.2 = missing;
+            } else {
+                if self.late_transcripts.len() >= 8 {
+                    self.late_transcripts.remove(0);
+                }
+                self.late_transcripts
+                    .push((bundle.to_path_buf(), words, missing));
+            }
         }
     }
 
@@ -448,6 +574,18 @@ impl Outcomes {
             && last.bundle == bundle
             && last.copy_error.take().is_some()
         {
+            self.publish();
+        }
+    }
+
+    /// Records a copy or paste hand-off failure on the settled capture so the
+    /// capsule surfaces what went wrong.
+    pub(super) fn copy_failed(&mut self, bundle: &Path, error: String) {
+        if let Some(last) = self.last.as_mut()
+            && last.bundle == bundle
+            && last.copy_error.as_ref() != Some(&error)
+        {
+            last.copy_error = Some(error);
             self.publish();
         }
     }
@@ -495,8 +633,8 @@ impl Outcomes {
     }
 
     fn publish(&self) {
-        if !self.held {
-            self.feed.publish(self.snapshot());
+        if !self.held && !self.retired {
+            self.feed.publish(self.owner, self.snapshot());
         }
     }
 
@@ -511,8 +649,194 @@ impl Outcomes {
 /// process-wide `capture-events` thread.
 pub(super) static LIVE_OUTCOMES: Mutex<Weak<Mutex<Outcomes>>> = Mutex::new(Weak::new());
 
+fn apply_late_transcript(
+    settled: &mut SettledCapture,
+    words: usize,
+    missing: Option<String>,
+) -> bool {
+    if settled.stage != Stage::Done {
+        return false;
+    }
+    let mut changed = false;
+    if settled.words != Some(words) {
+        settled.words = Some(words);
+        changed = true;
+    }
+    if settled.missing_transcript.as_deref() == Some("transcript_pending") {
+        settled.missing_transcript = missing;
+        changed = true;
+    }
+    changed
+}
+
 pub(super) type SharedOutcomes = Arc<Mutex<Outcomes>>;
 
 pub(super) fn lock(outcomes: &Mutex<Outcomes>) -> std::sync::MutexGuard<'_, Outcomes> {
     outcomes.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_host_outcomes_cannot_clobber_newer_host_on_feed() {
+        let feed: &'static Feed = Box::leak(Box::new(Feed::new()));
+        let mut old_host = Outcomes::owned_by_host(feed);
+        let t0 = CaptureInstant::now();
+        old_host.start(
+            PathBuf::from("/tmp/old.scrawl"),
+            t0,
+            TargetKind::Pointer,
+            false,
+        );
+        assert!(feed.snapshot().recording.is_some());
+
+        let mut new_host = Outcomes::owned_by_host(feed);
+        let new_bundle = PathBuf::from("/tmp/new.scrawl");
+        new_host.start(new_bundle.clone(), t0, TargetKind::Display, false);
+
+        old_host.settle(PathBuf::from("/tmp/old.scrawl"), CaptureEnd::Cancelled);
+        let snap = feed.snapshot();
+        assert_eq!(
+            snap.recording.as_ref().map(|r| &r.bundle),
+            Some(&new_bundle),
+            "stale host worker must not overwrite active recording on feed"
+        );
+
+        new_host.retire();
+        new_host.settle(new_bundle.clone(), CaptureEnd::Failed("late".into()));
+        assert_eq!(
+            feed.snapshot().recording.as_ref().map(|r| &r.bundle),
+            Some(&new_bundle)
+        );
+    }
+
+    #[test]
+    fn a_pending_transcript_is_not_reported_as_silence() {
+        let feed: &'static Feed = Box::leak(Box::new(Feed::new()));
+        let mut outcomes = Outcomes::owned_by_host(feed);
+        let bundle = PathBuf::from("/tmp/pending-transcript.scrawl");
+        outcomes.start(
+            bundle.clone(),
+            CaptureInstant::now(),
+            TargetKind::Pointer,
+            true,
+        );
+        outcomes.stopped(&bundle, End::Finish);
+        outcomes.settle(
+            bundle.clone(),
+            CaptureEnd::Written {
+                audio: Written {
+                    words: 0,
+                    gaps: 0,
+                    audio_stopped_at_ms: None,
+                    missing_transcript: None,
+                    transcript_pending: true,
+                    deferred_transcript: None,
+                },
+                copy_error: None,
+                route: None,
+            },
+        );
+        let last = feed.snapshot().last.unwrap();
+        assert_eq!(last.words, Some(0));
+        assert_eq!(
+            last.missing_transcript.as_deref(),
+            Some("transcript_pending")
+        );
+    }
+
+    #[test]
+    fn a_landed_deferred_transcript_updates_the_settled_clip_only() {
+        let feed: &'static Feed = Box::leak(Box::new(Feed::new()));
+        let mut outcomes = Outcomes::owned_by_host(feed);
+        let bundle = PathBuf::from("/tmp/deferred-words.scrawl");
+        outcomes.start(
+            bundle.clone(),
+            CaptureInstant::now(),
+            TargetKind::Pointer,
+            true,
+        );
+        outcomes.stopped(&bundle, End::Finish);
+        outcomes.settle(
+            bundle.clone(),
+            CaptureEnd::Written {
+                audio: Written {
+                    words: 0,
+                    gaps: 0,
+                    audio_stopped_at_ms: None,
+                    missing_transcript: None,
+                    transcript_pending: true,
+                    deferred_transcript: None,
+                },
+                copy_error: None,
+                route: None,
+            },
+        );
+
+        outcomes.update_transcript_words(Path::new("/tmp/another.scrawl"), 3, None);
+        assert_eq!(outcomes.last.as_ref().unwrap().words, Some(0));
+
+        outcomes.update_transcript_words(&bundle, 7, None);
+        let last = feed.snapshot().last.unwrap();
+        assert_eq!(last.words, Some(7));
+        assert_eq!(last.missing_transcript, None);
+    }
+
+    #[test]
+    fn a_deferred_transcript_landing_before_settle_is_applied_with_its_missing_reason() {
+        let feed: &'static Feed = Box::leak(Box::new(Feed::new()));
+        let mut outcomes = Outcomes::owned_by_host(feed);
+        let bundle = PathBuf::from("/tmp/early-deferred.scrawl");
+        outcomes.start(
+            bundle.clone(),
+            CaptureInstant::now(),
+            TargetKind::Pointer,
+            true,
+        );
+        outcomes.stopped(&bundle, End::Finish);
+
+        outcomes.update_transcript_words(&bundle, 0, Some("no speech model".into()));
+        outcomes.settle(
+            bundle.clone(),
+            CaptureEnd::Written {
+                audio: Written {
+                    words: 0,
+                    gaps: 0,
+                    audio_stopped_at_ms: None,
+                    missing_transcript: None,
+                    transcript_pending: true,
+                    deferred_transcript: None,
+                },
+                copy_error: None,
+                route: None,
+            },
+        );
+        let last = feed.snapshot().last.unwrap();
+        assert_eq!(last.bundle, bundle);
+        assert_eq!(last.words, Some(0));
+        assert_eq!(last.missing_transcript.as_deref(), Some("no speech model"));
+    }
+
+    #[test]
+    fn an_older_capture_settling_late_does_not_replace_a_newer_outcome() {
+        let feed: &'static Feed = Box::leak(Box::new(Feed::new()));
+        let mut outcomes = Outcomes::owned_by_host(feed);
+        let older = PathBuf::from("/tmp/older.scrawl");
+        let newer = PathBuf::from("/tmp/newer.scrawl");
+        let t0 = CaptureInstant::from_nanos(1_000);
+        let t1 = CaptureInstant::from_nanos(2_000);
+        outcomes.start(older.clone(), t0, TargetKind::Pointer, true);
+        outcomes.stopped(&older, End::Finish);
+        outcomes.start(newer.clone(), t1, TargetKind::Pointer, true);
+        outcomes.stopped(&newer, End::Finish);
+
+        outcomes.settle(newer.clone(), CaptureEnd::Failed("newer".into()));
+        outcomes.settle(older, CaptureEnd::Failed("older".into()));
+
+        let last = feed.snapshot().last.unwrap();
+        assert_eq!(last.bundle, newer);
+        assert_eq!(last.error.as_deref(), Some("newer"));
+    }
 }

@@ -203,7 +203,7 @@ fn a_built_in_model_never_answers_as_an_agent() {
 #[test]
 fn an_answer_at_once_is_one_request() {
     let _serial = serial();
-    let played = Played::new(&["Smart spacing is in Labs.\n\nSources: labs/smart-spacing"]);
+    let played = Played::new(&["Smart spacing is in Labs.\n\nSources: topics/smart-spacing"]);
     let answered = played.run(&question("What is smart spacing?"), Limits::REMOTE);
     assert_eq!(played.asked().len(), 1);
     assert!(reply(&answered).starts_with("Smart spacing is in Labs."));

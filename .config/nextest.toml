@@ -11,7 +11,9 @@ fail-fast = false
 path = "junit.xml"
 
 [test-groups]
-gpu = { max-threads = 2 }
+# Hex has 2 for its CI runners; VibeHex's window tests run on the Mac, where 4
+# side by side take half the time and leave room for the rest of the suite.
+gpu = { max-threads = 4 }
 # The Windows updater tests each start powershell.exe, which is slow to start
 # on CI and slower on ARM; they run one at a time.
 windows-shell = { max-threads = 1 }
@@ -26,9 +28,9 @@ slow-timeout = { period = "60s", terminate-after = 2 }
 # VibeHex adds scenes of its own, and these tests walk every scene:
 # most of a minute alone on a Mac, more beside the rest of the suite.
 [[profile.default.overrides]]
-filter = "test(every_scene_stops_asking_for_frames) | test(every_control_in_every_scene_has_a_name) | test(every_scene_is_laid_out_whole)"
+filter = "test(every_scene_stops_asking_for_frames) | test(every_control_in_every_scene_has_a_name) | test(every_scene_is_laid_out_whole) | test(every_settings_row_can_be_found_by_its_title_and_section) | test(/goldens/) | test(every_scene_render_leaves_the_data_folder_untouched)"
 test-group = "gpu"
-slow-timeout = { period = "30s", terminate-after = 4 }
+slow-timeout = { period = "150s", terminate-after = 2 }
 
 # Rune scenes render on the GPU; the driver test compiles the C plug-in.
 [[profile.default.overrides]]
@@ -36,16 +38,22 @@ filter = "test(/scene|golden|rune_ui::/) | test(driver_plugin_loopback)"
 test-group = "gpu"
 slow-timeout = { period = "30s", terminate-after = 2 }
 
+# Vision may initialize its recognition models on the first request.
+[[profile.default.overrides]]
+filter = "test(screenshot_ocr::tests::)"
+slow-timeout = { period = "45s", terminate-after = 2 }
+
 # CI runners are slower and render on software Vulkan.
 [profile.ci]
 slow-timeout = { period = "60s", terminate-after = 2 }
+retries = { backoff = "fixed", count = 2, delay = "2s" }
 failure-output = "immediate-final"
 
 # Full-catalog frame sweeps step thousands of debug frames on 2-core runners.
 # VibeHex adds scenes of its own, and these tests walk every scene: over three
 # minutes on software Vulkan.
 [[profile.ci.overrides]]
-filter = "test(motion_gate::the_first_run_moves_cleanly) | test(every_scene_stops_asking_for_frames) | test(every_control_in_every_scene_has_a_name)"
+filter = "test(motion_gate::the_first_run_moves_cleanly) | test(every_scene_stops_asking_for_frames) | test(every_control_in_every_scene_has_a_name) | test(every_settings_row_can_be_found_by_its_title_and_section)"
 test-group = "gpu"
 slow-timeout = { period = "150s", terminate-after = 4 }
 

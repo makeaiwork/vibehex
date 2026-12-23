@@ -183,6 +183,7 @@ mod tests {
                         start_ms: 40_000,
                         end_ms: 52_000,
                         at: 120..190,
+                        stamp: 7,
                     }],
                     notes: false,
                 }],
@@ -210,6 +211,12 @@ mod tests {
         assert!(json.contains("\"refs\"") && json.contains("\"steps\""));
         let back: Sessions = serde_json::from_str(&json).unwrap();
         assert_eq!(back.sessions[0].turns[0], turn);
+        // One kept before citations were stamped still opens.
+        let old = json.replace(",\"stamp\":7", "");
+        assert_ne!(old, json);
+        let back: Sessions = serde_json::from_str(&old).unwrap();
+        let lines = &back.sessions[0].turns[0].linked.refs[0].lines[0];
+        assert_eq!((lines.at.clone(), lines.stamp), (120..190, 0));
         // A turn that read nothing else writes neither.
         let plain = serde_json::to_string(&FollowUp::default()).unwrap();
         assert!(!plain.contains("refs") && !plain.contains("steps"));

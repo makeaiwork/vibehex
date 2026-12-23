@@ -88,7 +88,7 @@ impl Policy {
         // A UI test can force a policy on its own thread, so a locked row is
         // exercised without a managed Mac. Only Linux renders the panes
         // tests, so only there does the override exist.
-        #[cfg(all(test, target_os = "linux"))]
+        #[cfg(test)]
         if let Some(forced) = FORCED_FOR_TEST.with(|slot| *slot.borrow()) {
             return forced;
         }
@@ -131,7 +131,7 @@ impl Policy {
 
     /// Forces `policy` on this thread until the guard drops, so a pane test
     /// can see what an organization's lock does to a row.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub fn forced_for_test(policy: Policy) -> ForcedPolicy {
         FORCED_FOR_TEST.with(|slot| *slot.borrow_mut() = Some(policy));
         ForcedPolicy
@@ -215,7 +215,7 @@ impl Policy {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 thread_local! {
     /// The policy a test forced on this thread ([`Policy::forced_for_test`]),
     /// read ahead of the process's own so a locked row needs no managed Mac.
@@ -224,10 +224,10 @@ thread_local! {
 }
 
 /// Clears a test's forced policy when it drops ([`Policy::forced_for_test`]).
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 pub struct ForcedPolicy;
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 impl Drop for ForcedPolicy {
     fn drop(&mut self) {
         FORCED_FOR_TEST.with(|slot| *slot.borrow_mut() = None);
@@ -322,7 +322,7 @@ mod tests {
             .into_iter()
             .filter(|feature| feature.group() == Group::Meetings)
             .collect();
-        assert!(meetings_features.contains(&Feature::LiveChapters));
+        assert!(meetings_features.contains(&Feature::MeetingShortcut));
         assert!(meetings_features.contains(&Feature::MeetingAudioSource));
 
         let mut saved = AppSettings::default();
@@ -578,9 +578,12 @@ mod tests {
         let labs = Policy::default().with(Lock::Labs);
         assert_eq!(labs.setting_lock("labs.live_text"), Some(Lock::Labs));
         assert_eq!(labs.setting_lock("meetings.enabled"), None);
-        assert_eq!(labs.setting_lock("labs.live_chapters"), Some(Lock::Labs));
         assert_eq!(
-            meetings.setting_lock("labs.live_chapters"),
+            labs.setting_lock("labs.meeting_audio_source"),
+            Some(Lock::Labs)
+        );
+        assert_eq!(
+            meetings.setting_lock("labs.meeting_audio_source"),
             Some(Lock::Meetings)
         );
         assert_eq!(labs.setting_lock("pause_browser_media"), Some(Lock::Labs));

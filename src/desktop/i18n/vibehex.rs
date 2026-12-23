@@ -2,9 +2,11 @@
 //! Hex's so a merge from Hex touches neither: the six columns of
 //! [`super::TRANSLATIONS`] (Polish, Chinese (Simplified), Japanese, German,
 //! Spanish, Ukrainian), then French, Brazilian Portuguese, Russian,
-//! Hungarian and Turkish.
+//! Hungarian, Turkish and Italian.
 
 use std::sync::OnceLock;
+
+use super::screenshots::Language;
 
 pub(super) mod agent;
 pub(super) mod assistant;
@@ -16,6 +18,7 @@ pub(super) mod files;
 pub(super) mod follow;
 pub(super) mod fresh;
 mod hungarian;
+mod italian;
 pub(super) mod languages;
 pub(super) mod linked;
 mod naming;
@@ -60,7 +63,7 @@ pub(super) fn rows() -> impl Iterator<Item = &'static (&'static str, [&'static s
 }
 
 /// VibeHex's French strings: its own, Assistant's, then Hex's renamed.
-pub(super) fn french() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+fn french() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     pairs(FRENCH, naming::FRENCH)
         .chain(undotted::FRENCH)
         .chain(assistant::FRENCH)
@@ -81,7 +84,7 @@ pub(super) fn french() -> impl Iterator<Item = &'static (&'static str, &'static 
 }
 
 /// VibeHex's Brazilian Portuguese strings, in the same order.
-pub(super) fn portuguese() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+fn portuguese() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     pairs(PORTUGUESE, naming::PORTUGUESE)
         .chain(undotted::PORTUGUESE)
         .chain(assistant::PORTUGUESE)
@@ -102,7 +105,7 @@ pub(super) fn portuguese() -> impl Iterator<Item = &'static (&'static str, &'sta
 }
 
 /// VibeHex's Russian strings, in the same order.
-pub(super) fn russian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+fn russian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     pairs(russian::TRANSLATIONS, naming::RUSSIAN)
         .chain(undotted::RUSSIAN)
         .chain(assistant::RUSSIAN)
@@ -125,7 +128,7 @@ pub(super) fn russian() -> impl Iterator<Item = &'static (&'static str, &'static
 /// VibeHex's Hungarian strings: its lab cards and the Labs page's words,
 /// then Hex's renamed and undotted strings, and What's new's (Assistant,
 /// Files, About and the setup stay English for now).
-pub(super) fn hungarian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+fn hungarian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     static ENGLISH: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
     let translated = || {
         pairs(hungarian::TRANSLATIONS, naming::HUNGARIAN)
@@ -137,7 +140,7 @@ pub(super) fn hungarian() -> impl Iterator<Item = &'static (&'static str, &'stat
 }
 
 /// VibeHex's Turkish strings, in the same order.
-pub(super) fn turkish() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+fn turkish() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     static ENGLISH: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
     let translated = || {
         pairs(turkish::TRANSLATIONS, naming::TURKISH)
@@ -148,9 +151,33 @@ pub(super) fn turkish() -> impl Iterator<Item = &'static (&'static str, &'static
     translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())
 }
 
+/// VibeHex's Italian strings, in the same order.
+pub(super) fn italian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    static ENGLISH: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    let translated = || {
+        pairs(italian::TRANSLATIONS, naming::ITALIAN)
+            .chain(undotted::ITALIAN)
+            .chain(whats_new::ITALIAN)
+            .chain(cloud::ITALIAN)
+    };
+    translated().chain(ENGLISH.get_or_init(|| untranslated(translated())).iter())
+}
+
+/// VibeHex's strings for `language`, which `screenshots::entries` puts after
+/// Hex's, so they override them.
+pub(super) fn of(language: Language) -> Vec<&'static (&'static str, &'static str)> {
+    match language {
+        Language::French => french().collect(),
+        Language::Portuguese => portuguese().collect(),
+        Language::Russian => russian().collect(),
+        Language::Hungarian => hungarian().collect(),
+        Language::Turkish => turkish().collect(),
+    }
+}
+
 /// VibeHex's own strings a language has no row for yet, each said in
 /// English: the owner's answer of 2026-11-30 is that Hungarian and Turkish
-/// show VibeHex's lab cards and renamed strings translated, and Assistant,
+/// (and Italian, which Hex added since) show VibeHex's lab cards and renamed strings translated, and Assistant,
 /// Files, About and the setup in English until they are translated.
 fn untranslated<'a>(
     translated: impl Iterator<Item = &'a (&'static str, &'static str)>,
@@ -181,6 +208,7 @@ pub(crate) fn interface_code() -> &'static str {
         super::TRADITIONAL_CHINESE_COLUMN => "zh-Hant",
         super::HUNGARIAN_COLUMN => "hu",
         super::TURKISH_COLUMN => "tr",
+        super::ITALIAN_COLUMN => "it",
         _ => "en",
     }
 }
@@ -223,7 +251,7 @@ const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("Vocabulary text view", ["Słownictwo jako tekst", "词汇文本视图", "語彙のテキスト表示", "Vokabular als Text", "Vocabulario como texto", "Словник як текст"]),
     ("Edit the whole Vocabulary as text, one term per line as Term | sounds like, to paste, fix, or delete many terms at once", ["Edytuj całe słownictwo jako tekst, jeden termin w wierszu jako Termin | brzmi jak, aby wklejać, poprawiać lub usuwać wiele terminów naraz", "以文本形式编辑整个词汇表，每行一个词，格式为 词 | 听起来像，可一次粘贴、修改或删除多个词", "語彙全体をテキストで編集します。1 行に 1 語、語 | 聞こえ方 の形式で、多くの語をまとめて貼り付け・修正・削除できます", "Bearbeite das ganze Vokabular als Text, ein Begriff pro Zeile als Begriff | klingt wie, um viele Begriffe auf einmal einzufügen, zu korrigieren oder zu löschen", "Edita todo el vocabulario como texto, un término por línea como Término | suena como, para pegar, corregir o borrar muchos términos a la vez", "Редагуйте весь словник як текст, один термін у рядку як Термін | звучить як, щоб вставляти, виправляти чи видаляти багато термінів одразу"]),
     ("Russian vibe coding", ["Vibe coding po rosyjsku", "俄语氛围编程", "ロシア語のバイブコーディング", "Russisches Vibe-Coding", "Vibe coding en ruso", "Російський вайб-кодинг"]),
-    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI and the other starred Labs features except Stop shortcut. Off takes back the terms, fixes, and instructions", ["Dodaje do ustawień 91 terminów, takich jak Claude Code, GitHub i MCP, rosyjskie poprawki słów i instrukcje porządkowania oraz włącza porządkowanie przez AI i pozostałe funkcje Labs z gwiazdką oprócz skrótu zatrzymania. Wyłączenie cofa terminy, poprawki i instrukcje", "向设置添加 91 个术语（如 Claude Code、GitHub 和 MCP）、俄语词语修正和整理说明，并开启 AI 整理以及除停止快捷键外其他带星标的 Labs 功能。关闭即撤回术语、修正和说明", "Claude Code、GitHub、MCP など 91 語、ロシア語の語句修正、整形の指示を設定に追加し、AI で整形と、停止ショートカット以外の星印の付いた Labs 機能をオンにします。オフで語句・修正・指示を元に戻します", "Fügt 91 Begriffe wie Claude Code, GitHub und MCP, russische Wortkorrekturen und Bereinigungsanweisungen zu deinen Einstellungen hinzu und schaltet Mit KI bereinigen und die anderen Labs-Funktionen mit Stern außer dem Stoppkürzel ein. Aus nimmt Begriffe, Korrekturen und Anweisungen zurück", "Añade a tus ajustes 91 términos como Claude Code, GitHub y MCP, correcciones de palabras rusas e instrucciones de limpieza, y activa Limpiar con IA y las demás funciones de Labs con estrella, salvo el atajo para detener. Desactivarlo retira los términos, correcciones e instrucciones", "Додає до налаштувань 91 термін, як-от Claude Code, GitHub і MCP, виправлення російських слів та інструкції очищення, і вмикає впорядкування за допомогою ШІ та інші функції Labs із зірочкою, крім комбінації зупинки. Вимкнення прибирає терміни, виправлення та інструкції"]),
+    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI. Off takes back the terms, fixes, and instructions", ["Dodaje do ustawień 91 terminów, takich jak Claude Code, GitHub i MCP, rosyjskie poprawki słów i instrukcje porządkowania oraz włącza porządkowanie przez AI. Wyłączenie cofa terminy, poprawki i instrukcje", "向设置添加 91 个术语（如 Claude Code、GitHub 和 MCP）、俄语词语修正和整理说明，并开启 AI 整理。关闭即撤回术语、修正和说明", "Claude Code、GitHub、MCP など 91 語、ロシア語の語句修正、整形の指示を設定に追加し、AI で整形をオンにします。オフで語句・修正・指示を元に戻します", "Fügt 91 Begriffe wie Claude Code, GitHub und MCP, russische Wortkorrekturen und Bereinigungsanweisungen zu deinen Einstellungen hinzu und schaltet Mit KI bereinigen ein. Aus nimmt Begriffe, Korrekturen und Anweisungen zurück", "Añade a tus ajustes 91 términos como Claude Code, GitHub y MCP, correcciones de palabras rusas e instrucciones de limpieza, y activa Limpiar con IA. Desactivarlo retira los términos, correcciones e instrucciones", "Додає до налаштувань 91 термін, як-от Claude Code, GitHub і MCP, виправлення російських слів та інструкції очищення, і вмикає впорядкування за допомогою ШІ. Вимкнення прибирає терміни, виправлення та інструкції"]),
     ("One term per line: Term | sounds like, sounds like", ["Jeden termin w wierszu: Termin | brzmi jak, brzmi jak", "每行一个词：词 | 听起来像, 听起来像", "1 行に 1 語：語 | 聞こえ方, 聞こえ方", "Ein Begriff pro Zeile: Begriff | klingt wie, klingt wie", "Un término por línea: Término | suena como, suena como", "Один термін у рядку: Термін | звучить як, звучить як"]),
     ("Text view", ["Widok tekstowy", "文本视图", "テキスト表示", "Textansicht", "Vista de texto", "Текстовий вигляд"]),
     ("Add to vocabulary from a selection", ["Dodawanie do słownictwa z zaznaczenia", "从选中内容添加到词汇表", "選択範囲から語彙に追加", "Aus einer Auswahl zum Vokabular hinzufügen", "Añadir al vocabulario desde una selección", "Додавання до словника з виділення"]),
@@ -252,7 +280,6 @@ const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("Hi! I'm Denis, and I make VibeHex. Feedback, ideas, and bug reports are very welcome.", ["Cześć! Jestem Denis i tworzę VibeHex. Chętnie przyjmę opinie, pomysły i zgłoszenia błędów.", "你好！我是 Denis，VibeHex 的作者。欢迎反馈、想法和错误报告。", "こんにちは、VibeHex を作っている Denis です。ご意見、アイデア、不具合の報告を歓迎します。", "Hallo! Ich bin Denis und mache VibeHex. Feedback, Ideen und Fehlerberichte sind sehr willkommen.", "¡Hola! Soy Denis y hago VibeHex. Opiniones, ideas e informes de errores son muy bienvenidos.", "Привіт! Я Денис, і я роблю VibeHex. Буду радий відгукам, ідеям і повідомленням про помилки."]),
     ("Yandex Telemost", ["Yandex Telemost", "Yandex Telemost", "Yandex Telemost", "Yandex Telemost", "Yandex Telemost", "Яндекс Телеміст"]),
     ("Yandex Telemost (web)", ["Yandex Telemost (przeglądarka)", "Yandex Telemost（网页版）", "Yandex Telemost（ウェブ）", "Yandex Telemost (Web)", "Yandex Telemost (web)", "Яндекс Телеміст (веб)"]),
-    ("Pasting", ["Wklejanie", "粘贴", "貼り付け", "Einfügen", "Pegado", "Вставлення"]),
     ("Text cleanup", ["Porządkowanie tekstu", "文本整理", "テキストの整形", "Textbereinigung", "Limpieza del texto", "Очищення тексту"]),
     ("Speech models", ["Modele mowy", "语音模型", "音声モデル", "Sprachmodelle", "Modelos de voz", "Моделі мовлення"]),
     ("History and recording", ["Historia i nagrywanie", "历史记录与录音", "履歴と録音", "Verlauf und Aufnahme", "Historial y grabación", "Історія та запис"]),
@@ -264,11 +291,9 @@ const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("Slower", ["Wolniejszy", "较慢", "やや遅い", "Langsamer", "Más lento", "Повільніша"]),
     ("Speed", ["Szybkość", "速度", "速度", "Tempo", "Velocidad", "Швидкість"]),
     ("Best", ["Najlepsza", "最佳", "最高", "Beste", "La mejor", "Найкраща"]),
-    ("Good", ["Dobra", "良好", "高い", "Gut", "Buena", "Добра"]),
     ("Basic", ["Podstawowa", "一般", "標準", "Einfach", "Básica", "Базова"]),
     ("Loading {}", ["Wczytywanie {}", "正在加载 {}", "読み込み中 {}", "Wird geladen {}", "Cargando {}", "Завантаження {}"]),
     ("{}-bit", ["{}-bitowy", "{} 位", "{} ビット", "{}-Bit", "{} bits", "{}-бітна"]),
-    ("Delete {}", ["Usuń {}", "删除 {}", "{} を削除", "{} löschen", "Eliminar {}", "Видалити {}"]),
     ("Added in VibeHex", ["Dodane w VibeHex", "VibeHex 新增", "VibeHex で追加", "Neu in VibeHex", "Añadido en VibeHex", "Додано у VibeHex"]),
     ("Reworked in VibeHex", ["Przerobione w VibeHex", "VibeHex 改进", "VibeHex で改良", "In VibeHex überarbeitet", "Rehecho en VibeHex", "Перероблено у VibeHex"]),
     ("Cleaning up", ["Porządkowanie", "正在整理", "整えています", "Wird aufgeräumt", "Limpiando", "Упорядкування"]),
@@ -282,7 +307,6 @@ const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("No Labs features match.", ["Brak pasujących funkcji Labs.", "没有匹配的 Labs 功能。", "一致する Labs 機能はありません。", "Keine passenden Labs-Funktionen.", "No hay funciones de Labs que coincidan.", "Відповідних функцій Labs немає."]),
     ("Writing notes…", ["Tworzenie notatek…", "正在撰写笔记…", "ノートを作成中…", "Notizen werden geschrieben…", "Escribiendo notas…", "Створення нотаток…"]),
     // The first run's model step.
-    ("Dictation language", ["Język dyktowania", "听写语言", "音声入力の言語", "Diktiersprache", "Idioma de dictado", "Мова диктування"]),
     ("All models…", ["Wszystkie modele…", "所有模型…", "すべてのモデル…", "Alle Modelle…", "Todos los modelos…", "Усі моделі…"]),
     ("Use this model", ["Użyj tego modelu", "使用此模型", "このモデルを使う", "Dieses Modell verwenden", "Usar este modelo", "Використати цю модель"]),
     ("Choose", ["Wybierz", "选择", "選ぶ", "Auswählen", "Elegir", "Вибрати"]),
@@ -297,6 +321,9 @@ const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("VibeHex Dictation: transcribing", ["Dyktowanie VibeHex: transkrypcja", "VibeHex 听写：转写中", "VibeHex 音声入力: 文字起こし中", "VibeHex-Diktat: transkribiert", "Dictado de VibeHex: transcribiendo", "Диктування VibeHex: розпізнавання"]),
     ("VibeHex Dictation: update available", ["Dyktowanie VibeHex: dostępna aktualizacja", "VibeHex 听写：有可用更新", "VibeHex 音声入力: アップデートがあります", "VibeHex-Diktat: Update verfügbar", "Dictado de VibeHex: actualización disponible", "Диктування VibeHex: доступне оновлення"]),
     ("Writing notes with {}…", ["Tworzenie notatek w {}…", "正在用 {} 撰写笔记…", "{} でノートを作成中…", "Notizen werden mit {} geschrieben…", "Escribiendo notas con {}…", "Створення нотаток у {}…"]),
+    ("Dictations under a few words paste right away, without AI cleanup", ["Dyktowania krótsze niż kilka słów są wklejane od razu, bez porządkowania przez AI", "只有几个字词的听写会直接粘贴，不经过 AI 整理", "数語以下の音声入力は、AI で整えずにすぐ貼り付けます", "Diktate mit nur wenigen Wörtern werden sofort eingefügt, ohne KI-Bereinigung", "Los dictados de pocas palabras se pegan al momento, sin limpieza con IA", "Диктування з кількох слів вставляються одразу, без упорядкування ШІ"]),
+    ("Shorter than, in words", ["Krótsze niż, w słowach", "少于（字词数）", "これより短いとき（語数）", "Kürzer als, in Wörtern", "Más cortos que, en palabras", "Коротші за, у словах"]),
+    ("Lets VibeHex turn down apps macOS can't, such as on a monitor", ["Pozwala VibeHex ściszać aplikacje, których macOS nie może ściszyć, na przykład na monitorze", "让 VibeHex 调低 macOS 无法调低的应用，例如通过显示器播放时", "モニターなど、macOS では音量を下げられないアプリの音も VibeHex が下げられるようにします", "Damit kann VibeHex Apps leiser stellen, bei denen macOS es nicht kann, etwa an einem Monitor", "Permite que VibeHex baje el volumen de apps que macOS no puede bajar, como en un monitor", "Дає VibeHex змогу притишувати програми, які macOS не може, наприклад на моніторі"]),
 ];
 
 #[rustfmt::skip]
@@ -337,7 +364,7 @@ const FRENCH: &[(&str, &str)] = &[
     ("Vocabulary text view", "Vocabulaire en texte"),
     ("Edit the whole Vocabulary as text, one term per line as Term | sounds like, to paste, fix, or delete many terms at once", "Modifiez tout le vocabulaire en texte, un terme par ligne sous la forme Terme | se prononce comme, pour coller, corriger ou supprimer beaucoup de termes à la fois"),
     ("Russian vibe coding", "Vibe coding en russe"),
-    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI and the other starred Labs features except Stop shortcut. Off takes back the terms, fixes, and instructions", "Ajoute à vos réglages 91 termes comme Claude Code, GitHub et MCP, des corrections de mots russes et des instructions de nettoyage, et active le nettoyage par IA et les autres fonctions Labs marquées d’une étoile, sauf le raccourci d'arrêt. Désactivé, il retire les termes, corrections et instructions"),
+    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI. Off takes back the terms, fixes, and instructions", "Ajoute à vos réglages 91 termes comme Claude Code, GitHub et MCP, des corrections de mots russes et des instructions de nettoyage, et active le nettoyage par IA. Désactivé, il retire les termes, corrections et instructions"),
     ("One term per line: Term | sounds like, sounds like", "Un terme par ligne : Terme | se prononce comme, se prononce comme"),
     ("Text view", "Vue texte"),
     ("Add to vocabulary from a selection", "Ajouter au vocabulaire depuis une sélection"),
@@ -366,7 +393,6 @@ const FRENCH: &[(&str, &str)] = &[
     ("Hi! I'm Denis, and I make VibeHex. Feedback, ideas, and bug reports are very welcome.", "Bonjour ! Je suis Denis, et je fais VibeHex. Avis, idées et signalements de bugs sont les bienvenus."),
     ("Yandex Telemost", "Yandex Telemost"),
     ("Yandex Telemost (web)", "Yandex Telemost (web)"),
-    ("Pasting", "Collage"),
     ("Text cleanup", "Nettoyage du texte"),
     ("Speech models", "Modèles vocaux"),
     ("History and recording", "Historique et enregistrement"),
@@ -378,11 +404,9 @@ const FRENCH: &[(&str, &str)] = &[
     ("Slower", "Plus lent"),
     ("Speed", "Vitesse"),
     ("Best", "Excellente"),
-    ("Good", "Bonne"),
     ("Basic", "Basique"),
     ("Loading {}", "Chargement {}"),
     ("{}-bit", "{} bits"),
-    ("Delete {}", "Supprimer {}"),
     ("Added in VibeHex", "Ajouté dans VibeHex"),
     ("Reworked in VibeHex", "Retravaillé dans VibeHex"),
     ("Cleaning up", "Nettoyage"),
@@ -429,7 +453,6 @@ const FRENCH: &[(&str, &str)] = &[
     ("Text so far:", "Texte pour l'instant :"),
     ("Wait for {}, or stop it", "Attendez {} ou arrêtez-le"),
     ("Clean up again", "Nettoyer à nouveau"),
-    ("Cleanup", "Nettoyé"),
     ("Cleanup prompt", "Consigne de nettoyage"),
     ("Clear recent", "Effacer les récentes"),
     ("Copy as Markdown", "Copier en Markdown"),
@@ -441,7 +464,7 @@ const FRENCH: &[(&str, &str)] = &[
     ("Drop audio or video", "Déposez de l'audio ou de la vidéo"),
     ("Drop to transcribe", "Déposez pour transcrire"),
     ("Each part with the outline, then joined", "Chaque partie avec le plan, puis assemblées"),
-    ("Edit", "Modifier"),
+    ("Edit text", "Modifier le texte"),
     ("Edited", "Modifié"),
     ("edited", "modifié"),
     ("Extracting audio", "Extraction de l'audio"),
@@ -466,7 +489,6 @@ const FRENCH: &[(&str, &str)] = &[
     ("Open original", "Ouvrir l'original"),
     ("Recent requests", "Demandes récentes"),
     ("Remove from the list", "Retirer de la liste"),
-    ("Save as…", "Enregistrer sous…"),
     ("Save the text", "Enregistrer le texte"),
     ("Search files", "Rechercher des fichiers"),
     ("Select a file.", "Sélectionnez un fichier."),
@@ -583,7 +605,6 @@ const FRENCH: &[(&str, &str)] = &[
     ("How long a dictation waits for Codex before it pastes as heard", "Combien de temps une dictée attend Codex avant d’être collée telle qu’entendue"),
     ("Writing notes…", "Rédaction des notes…"),
     // The first run's model step.
-    ("Dictation language", "Langue de dictée"),
     ("All models…", "Tous les modèles…"),
     ("Use this model", "Utiliser ce modèle"),
     ("Choose", "Choisir"),
@@ -598,7 +619,9 @@ const FRENCH: &[(&str, &str)] = &[
     ("VibeHex Dictation: transcribing", "Dictée VibeHex : transcription"),
     ("VibeHex Dictation: update available", "Dictée VibeHex : mise à jour disponible"),
     ("Writing notes with {}…", "Rédaction des notes avec {}…"),
-    ("Transcription", "Transcription"),
+    ("Dictations under a few words paste right away, without AI cleanup", "Les dictées de quelques mots seulement sont collées aussitôt, sans nettoyage par IA"),
+    ("Shorter than, in words", "Plus courtes que, en mots"),
+    ("Lets VibeHex turn down apps macOS can't, such as on a monitor", "Permet à VibeHex de baisser le son des apps quand macOS ne le peut pas, par exemple sur un écran"),
 ];
 
 #[rustfmt::skip]
@@ -639,7 +662,7 @@ const PORTUGUESE: &[(&str, &str)] = &[
     ("Vocabulary text view", "Vocabulário como texto"),
     ("Edit the whole Vocabulary as text, one term per line as Term | sounds like, to paste, fix, or delete many terms at once", "Edite todo o vocabulário como texto, um termo por linha como Termo | soa como, para colar, corrigir ou apagar muitos termos de uma vez"),
     ("Russian vibe coding", "Vibe coding em russo"),
-    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI and the other starred Labs features except Stop shortcut. Off takes back the terms, fixes, and instructions", "Adiciona às suas configurações 91 termos como Claude Code, GitHub e MCP, correções de palavras em russo e instruções de limpeza, e ativa a limpeza com IA e os outros recursos do Labs com estrela, exceto o atalho de parar. Desligado, retira os termos, correções e instruções"),
+    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI. Off takes back the terms, fixes, and instructions", "Adiciona às suas configurações 91 termos como Claude Code, GitHub e MCP, correções de palavras em russo e instruções de limpeza, e ativa a limpeza com IA. Desligado, retira os termos, correções e instruções"),
     ("One term per line: Term | sounds like, sounds like", "Um termo por linha: Termo | soa como, soa como"),
     ("Text view", "Visualização em texto"),
     ("Add to vocabulary from a selection", "Adicionar ao vocabulário a partir de uma seleção"),
@@ -668,7 +691,6 @@ const PORTUGUESE: &[(&str, &str)] = &[
     ("Hi! I'm Denis, and I make VibeHex. Feedback, ideas, and bug reports are very welcome.", "Olá! Sou o Denis e faço o VibeHex. Opiniões, ideias e relatos de bugs são muito bem-vindos."),
     ("Yandex Telemost", "Yandex Telemost"),
     ("Yandex Telemost (web)", "Yandex Telemost (web)"),
-    ("Pasting", "Colagem"),
     ("Text cleanup", "Limpeza do texto"),
     ("Speech models", "Modelos de voz"),
     ("History and recording", "Histórico e gravação"),
@@ -680,11 +702,9 @@ const PORTUGUESE: &[(&str, &str)] = &[
     ("Slower", "Mais lento"),
     ("Speed", "Velocidade"),
     ("Best", "Excelente"),
-    ("Good", "Boa"),
     ("Basic", "Básica"),
     ("Loading {}", "Carregando {}"),
     ("{}-bit", "{} bits"),
-    ("Delete {}", "Excluir {}"),
     ("Added in VibeHex", "Adicionado no VibeHex"),
     ("Reworked in VibeHex", "Reformulado no VibeHex"),
     ("Cleaning up", "Limpando"),
@@ -731,7 +751,6 @@ const PORTUGUESE: &[(&str, &str)] = &[
     ("Text so far:", "Texto até agora:"),
     ("Wait for {}, or stop it", "Aguarde {} ou pare"),
     ("Clean up again", "Limpar de novo"),
-    ("Cleanup", "Limpo"),
     ("Cleanup prompt", "Instrução de limpeza"),
     ("Clear recent", "Limpar recentes"),
     ("Copy as Markdown", "Copiar como Markdown"),
@@ -743,7 +762,7 @@ const PORTUGUESE: &[(&str, &str)] = &[
     ("Drop audio or video", "Solte áudio ou vídeo"),
     ("Drop to transcribe", "Solte para transcrever"),
     ("Each part with the outline, then joined", "Cada parte com o esboço, depois unidas"),
-    ("Edit", "Editar"),
+    ("Edit text", "Editar texto"),
     ("Edited", "Editado"),
     ("edited", "editado"),
     ("Extracting audio", "Extraindo áudio"),
@@ -768,7 +787,6 @@ const PORTUGUESE: &[(&str, &str)] = &[
     ("Open original", "Abrir original"),
     ("Recent requests", "Pedidos recentes"),
     ("Remove from the list", "Remover da lista"),
-    ("Save as…", "Salvar como…"),
     ("Save the text", "Salvar o texto"),
     ("Search files", "Buscar arquivos"),
     ("Select a file.", "Selecione um arquivo."),
@@ -885,7 +903,6 @@ const PORTUGUESE: &[(&str, &str)] = &[
     ("How long a dictation waits for Codex before it pastes as heard", "Quanto tempo um ditado espera o Codex antes de ser colado como foi ouvido"),
     ("Writing notes…", "Escrevendo notas…"),
     // The first run's model step.
-    ("Dictation language", "Idioma do ditado"),
     ("All models…", "Todos os modelos…"),
     ("Use this model", "Usar este modelo"),
     ("Choose", "Escolher"),
@@ -900,5 +917,7 @@ const PORTUGUESE: &[(&str, &str)] = &[
     ("VibeHex Dictation: transcribing", "Ditado do VibeHex: transcrevendo"),
     ("VibeHex Dictation: update available", "Ditado do VibeHex: atualização disponível"),
     ("Writing notes with {}…", "Escrevendo notas com {}…"),
-    ("Transcription", "Transcrição"),
+    ("Dictations under a few words paste right away, without AI cleanup", "Ditados de poucas palavras são colados na hora, sem limpeza com IA"),
+    ("Shorter than, in words", "Mais curtos que, em palavras"),
+    ("Lets VibeHex turn down apps macOS can't, such as on a monitor", "Permite que o VibeHex abaixe o som de apps que o macOS não consegue, como em um monitor"),
 ];

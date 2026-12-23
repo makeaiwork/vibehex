@@ -172,11 +172,31 @@ impl Pump {
                 "Transform typed text is Linux only",
             )),
             ControlCommand::Screenshot { pick } => screenshot(pick, reply),
-            ControlCommand::MeetingRecord { title } => self.meeting(false, title, reply),
-            ControlCommand::MeetingStop => self.meeting(true, None, reply),
+            ControlCommand::MeetingRecord { title } => self.meeting(false, title, None, reply),
+            ControlCommand::MeetingStop { id } => self.meeting(true, None, id.as_deref(), reply),
             ControlCommand::MeetingDelete { id } => {
                 Some(control::meeting_deleted(crate::meeting::delete(&id)))
             }
+            ControlCommand::MeetingRetranscribe { id, language } => Some(control::meeting_again(
+                crate::meeting::retranscribe::Request::Start { id, language },
+            )),
+            ControlCommand::MeetingRetranscribeCancel { id } => Some(control::meeting_again(
+                crate::meeting::retranscribe::Request::Cancel(id),
+            )),
+            ControlCommand::MeetingRestoreTranscript { id } => Some(control::meeting_again(
+                crate::meeting::retranscribe::Request::Restore(id),
+            )),
+            ControlCommand::MeetingImport {
+                path,
+                title,
+                started_at_ms,
+            } => Some(
+                self.meeting_import(crate::meeting::import_request::ImportRequest {
+                    title,
+                    started_at_ms,
+                    ..crate::meeting::import_request::ImportRequest::file(path)
+                }),
+            ),
             ControlCommand::MeetingCopyLast => Some(
                 crate::meeting::latest_transcript_markdown()
                     .and_then(|markdown| {
@@ -208,10 +228,10 @@ impl Pump {
                 })))
             }
             ControlCommand::ModelUse { model, language } => {
-                let selection = match load().and_then(|settings| {
-                    control::model_selection(&settings, &model, language.as_deref())
+                let (selection, languages) = match load().and_then(|settings| {
+                    control::model_request(&settings, &model, language.as_deref())
                 }) {
-                    Ok(selection) => selection,
+                    Ok(request) => request,
                     Err(error) => return Some(error.into()),
                 };
                 let definition = crate::transcription::models::definition(selection.model);
@@ -228,15 +248,26 @@ impl Pump {
                         ),
                     ));
                 }
+                // `--language en,es`: the languages Auto picks among.
+                if let Some(list) = languages
+                    && let Err(error) = self.set_setting("labs.auto_languages", &list.join(","))
+                {
+                    return Some(error.into());
+                }
                 start_model_use(runtime, selection, reply)
             }
             ControlCommand::ModelInstall { model, language } => {
-                let selection = match load().and_then(|settings| {
-                    control::model_selection(&settings, &model, language.as_deref())
+                let (selection, languages) = match load().and_then(|settings| {
+                    control::model_request(&settings, &model, language.as_deref())
                 }) {
-                    Ok(selection) => selection,
+                    Ok(request) => request,
                     Err(error) => return Some(error.into()),
                 };
+                if let Some(list) = languages
+                    && let Err(error) = self.set_setting("labs.auto_languages", &list.join(","))
+                {
+                    return Some(error.into());
+                }
                 let definition = crate::transcription::models::definition(selection.model);
                 if crate::transcription::readiness::readiness(&definition, &selection.language)
                     .installed
@@ -379,6 +410,7 @@ impl Pump {
         &mut self,
         stop: bool,
         title: Option<String>,
+        expected_id: Option<&str>,
         reply: &SyncSender<ControlResponse>,
     ) -> Option<ControlReply> {
         if !crate::app_settings::meetings_enabled() {
@@ -387,7 +419,7 @@ impl Pump {
                 crate::app_settings::meetings_off_reason(),
             ));
         }
-        let request = match control::meetings::plan(&self.meeting_state, stop, title) {
+        let request = match control::meetings::plan(&self.meeting_state, stop, title, expected_id) {
             Ok(request) => request,
             Err(reply) => return Some(reply),
         };
@@ -402,16 +434,44 @@ impl Pump {
         None
     }
 
+    /// `hex meetings import` (Labs › Import audio from the command line):
+    /// hands the file to the recorder, answering with the new meeting's id
+    /// once it is on its way. Meetings shows any later failure, as for
+    /// Import audio…. The one-import claim is taken here, before sending, so
+    /// a second command right behind this one answers `busy`; a refusal or
+    /// failed send drops it again.
+    fn meeting_import(
+        &self,
+        request: crate::meeting::import_request::ImportRequest,
+    ) -> ControlReply {
+        let (request, answer) = match control::meetings::plan_import(
+            &self.meeting_state,
+            control::meetings::ImportGates::current(),
+            request,
+            crate::desktop::events::now_ms(),
+            crate::meeting::import_request::ImportClaim::try_claim(),
+            control::meetings::meeting_exists,
+        ) {
+            Ok(planned) => planned,
+            Err(reply) => return reply,
+        };
+        match self.runtime.meeting(request) {
+            Ok(()) => answer,
+            Err(error) => ControlReply::error("unavailable", error),
+        }
+    }
+
     /// Confirms waiting `meetings record|stop` commands from the
     /// controller's events, or once they wait too long.
     pub(super) fn settle_meeting_waiters(&mut self, event: Option<&ControllerEvent>) {
         let now = Instant::now();
         self.meeting_waiters.retain(|waiter| {
             let answer = match (event, waiter.stop) {
-                (Some(ControllerEvent::RecordingStarted { title, .. }), false) => {
-                    ControlReply::done(format!(
+                (Some(ControllerEvent::RecordingStarted { id, title, .. }), false) => {
+                    let message = format!(
                         "Recording “{title}”; `hex meetings stop` stops and transcribes it"
-                    ))
+                    );
+                    ControlReply::done_with_id(message, id.clone())
                 }
                 // A stop replies once the recorder has begun transcribing,
                 // as `hex meetings stop` documents, or once it discarded a
@@ -474,6 +534,10 @@ impl Pump {
             .update(&change.settings)
             .map_err(|error| ControlError::new("internal", format!("couldn't save: {error:#}")))?;
         let _ = self.runtime.send(Request::ReloadSettings);
+        // VibeHex: macOS asks once, now rather than while someone dictates.
+        if chose_lowering(before, &change.settings) {
+            crate::meeting::request_system_audio_access();
+        }
         for effect in change.effects {
             match effect {
                 // An open window keeps the Dock icon; closing it applies this.
@@ -506,6 +570,19 @@ impl Pump {
         show(&self.window, destination);
         Ok(ControlReply::done("Opened the window"))
     }
+}
+
+/// VibeHex: whether this change chose "Mute" or "Lower audio" with Labs ›
+/// Lower every app on, which needs system audio access on an output without
+/// a volume (`audio::recording_environment`). Lower every app is on from the
+/// start, so nothing asks at launch or for a choice already made.
+fn chose_lowering(before: &AppSettings, after: &AppSettings) -> bool {
+    use crate::app_settings::RecordingAudioBehavior::{Duck, Mute};
+    let lowers = |settings: &AppSettings| {
+        settings.labs.lower_every_app && matches!(settings.recording_audio_behavior, Mute | Duck)
+    };
+    lowers(after)
+        && (!lowers(before) || before.recording_audio_behavior != after.recording_audio_behavior)
 }
 
 fn reply_with(result: Result<ControlReply, ControlError>) -> ControlReply {
@@ -551,10 +628,12 @@ fn listener_command(
             action,
             print: true,
             raw,
+            mic,
         } => background(reply, move || {
-            let action = control::check_flags(action, true, raw)?;
+            let action = control::check_flags(action, true, raw, mic.is_some())?;
             let printing_start = action == control::CaptureAction::Start;
             listener_ready(&runtime)?;
+            let microphone = connected_microphone(mic.as_deref())?;
             let (print, printed) = control::PrintReply::channel();
             // A printing start answers only when its dictation ends; a
             // printing stop answers once the recording stopped.
@@ -567,19 +646,24 @@ fn listener_command(
                 action,
                 print: Some(print),
                 raw: printing_start && raw,
+                microphone,
                 reply,
             })? {
                 ControlReply::Done { .. } => Ok(control::await_printed(&printed, wait)),
                 refused => Ok(refused),
             }
         }),
-        ControlCommand::Dictation { action, raw, .. } => background(reply, move || {
-            let action = control::check_flags(action, false, raw)?;
+        ControlCommand::Dictation {
+            action, raw, mic, ..
+        } => background(reply, move || {
+            let action = control::check_flags(action, false, raw, mic.is_some())?;
             listener_ready(&runtime)?;
+            let microphone = connected_microphone(mic.as_deref())?;
             ask(&runtime, |reply| RecognitionControl::Capture {
                 action,
                 print: None,
                 raw,
+                microphone,
                 reply,
             })
         }),
@@ -595,8 +679,8 @@ fn listener_command(
 }
 
 /// Answers `reply` from a thread; a dropped reply reads as `control-unavailable`.
-/// `hex screenshot`: the display under the pointer, saved and copied as
-/// the shortcut's shots are, or with `pick` the picker.
+/// `hex screenshot` uses the same output choices as the shortcut.
+/// With `pick`, open the picker instead.
 fn screenshot(pick: bool, reply: &SyncSender<ControlResponse>) -> Option<ControlReply> {
     #[cfg(hex_capture)]
     {
@@ -615,7 +699,10 @@ fn screenshot(pick: bool, reply: &SyncSender<ControlResponse>) -> Option<Control
         }
         background(reply, || {
             crate::screenshots::shoot_display()
-                .map(|path| ControlReply::done(path.display().to_string()))
+                .map(|path| match path {
+                    Some(path) => ControlReply::done(path.display().to_string()),
+                    None => ControlReply::done("Screenshot captured"),
+                })
                 .map_err(|error| ControlError::new("failed", format!("{error:#}")))
         });
         None
@@ -657,6 +744,25 @@ fn load() -> Result<AppSettings, ControlError> {
     AppSettings::load().map_err(|error| {
         ControlError::new("internal", format!("couldn't read settings: {error:#}"))
     })
+}
+
+/// `hex dictation --mic`: the connected input the name picks, as Settings
+/// lists inputs.
+fn connected_microphone(requested: Option<&str>) -> Result<Option<String>, ControlError> {
+    let Some(requested) = requested else {
+        return Ok(None);
+    };
+    if !crate::labs::dictation_mic() {
+        return Err(ControlError::new(
+            "disabled",
+            "Labs › Pick the microphone from the CLI is off; turn it on with \
+             `hex labs on dictation-mic`",
+        ));
+    }
+    let devices = crate::audio::input_devices().map_err(|error| {
+        ControlError::new("failed", format!("couldn't list microphones: {error:#}"))
+    })?;
+    control::resolve_microphone(requested, &devices.names).map(Some)
 }
 
 fn listener_ready(runtime: &RuntimeHandle) -> Result<(), ControlError> {
@@ -975,6 +1081,30 @@ mod tests {
     use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection};
     use crate::transcription::preparation::TranscriptionPreparation;
 
+    /// VibeHex: Lower every app asks for system audio only as lowering is
+    /// chosen, never for a choice that was already there.
+    #[test]
+    fn only_choosing_lowering_asks_for_system_audio() {
+        use crate::app_settings::RecordingAudioBehavior::{
+            self, DoNothing, Duck, Mute, PauseMedia,
+        };
+        let with = |behavior: RecordingAudioBehavior, lab: bool| {
+            let mut settings = crate::app_settings::AppSettings {
+                recording_audio_behavior: behavior,
+                ..Default::default()
+            };
+            settings.labs.lower_every_app = lab;
+            settings
+        };
+        let asks = super::chose_lowering;
+        assert!(asks(&with(DoNothing, true), &with(Mute, true)));
+        assert!(asks(&with(Mute, true), &with(Duck, true)));
+        assert!(asks(&with(Duck, false), &with(Duck, true)));
+        assert!(!asks(&with(Duck, true), &with(Duck, true)));
+        assert!(!asks(&with(DoNothing, true), &with(PauseMedia, true)));
+        assert!(!asks(&with(DoNothing, false), &with(Mute, false)));
+    }
+
     #[test]
     fn model_use_prepares_the_exact_selection_installed_only() {
         let (sender, prepared) = mpsc::channel();
@@ -1005,6 +1135,7 @@ mod tests {
             activity: Default::default(),
             last_completed_at: None,
             started_at: 0,
+            model_menu_cache: Default::default(),
         };
         let selection = TranscriptionSelection {
             model: TranscriptionModelId::WhisperLargeV3Turbo,

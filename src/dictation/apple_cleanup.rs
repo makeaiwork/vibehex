@@ -1,9 +1,8 @@
 //! Labs › Clean up with Apple Intelligence: one short, conservative
 //! on-device pass over a macOS dictation, after speech preparation and the
 //! mode's corrections and instead of the OpenCode rewrite (a mode that
-//! rewrites keeps its own model). The instructions are the iOS cleaner's,
-//! word for word (`ios/HEXMobile/TranscriptCleanup.swift`), and the guard
-//! applies its rules, counted in scalars where iOS counts graphemes.
+//! rewrites keeps its own model). The instructions and the guard's rules
+//! came from Hex's iOS cleaner, counted in scalars where iOS counted graphemes.
 //!
 //! The guard is pure and runs on every OS; only the bridge call is macOS's.
 //! Whatever happens, the dictation pastes: a refused, late, oversized, or
@@ -17,6 +16,9 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::dictation::processor::ProcessingObservation;
+
+#[cfg(target_os = "macos")]
+pub(crate) mod warmth;
 
 /// How long the model gets before the corrected transcript is pasted.
 pub(crate) const TIME_BUDGET: Duration = Duration::from_secs(2);
@@ -737,8 +739,7 @@ fn shared_words(original: &[String], cleaned: &[String]) -> usize {
 mod tests {
     use super::*;
 
-    /// The iOS cleaner's cases, so both apps refuse and accept the same
-    /// answers (`ios/HEXMobileTests/TranscriptCleanupTests.swift`).
+    /// The cases of Hex's iOS cleaner, which these rules came from.
     #[test]
     fn misheard_words_and_spoken_self_corrections_are_accepted() {
         assert!(is_acceptable(
@@ -1108,43 +1109,6 @@ mod tests {
     fn a_time_colon_is_not_a_preamble() {
         assert!(is_acceptable("meet at 3 30", "Meet at 3:30."));
         assert!(is_acceptable("meet at 3:30", "Meet at 3:30."));
-    }
-
-    /// The iOS cleaner's instructions are the same text here and in Swift, so
-    /// the two apps ask the model for the same thing.
-    #[test]
-    fn the_instructions_are_the_ios_cleaners_word_for_word() {
-        assert_eq!(swift_instructions(), INSTRUCTIONS);
-    }
-
-    /// The Swift instructions literal, with its line continuations joined the
-    /// way Swift joins them.
-    fn swift_instructions() -> String {
-        const SWIFT: &str = include_str!("../../ios/HEXMobile/TranscriptCleanup.swift");
-        // A Windows checkout writes the file with CRLF; Swift's literal is
-        // the same text either way.
-        let swift = SWIFT.replace("\r\n", "\n");
-        let literal = swift
-            .split("static let instructions = \"\"\"")
-            .nth(1)
-            .expect("the iOS cleaner keeps its instructions");
-        let body = literal
-            .split("\n        \"\"\"")
-            .next()
-            .expect("the iOS cleaner closes its instructions")
-            .trim_start_matches('\n');
-        let mut text = String::new();
-        for line in body.lines() {
-            let line = line.strip_prefix("        ").unwrap_or(line);
-            match line.strip_suffix('\\') {
-                Some(line) => text.push_str(line),
-                None => {
-                    text.push_str(line);
-                    text.push('\n');
-                }
-            }
-        }
-        text.trim_end_matches('\n').to_owned()
     }
 
     /// The stage runs only where it can do something: the lab off, numbers

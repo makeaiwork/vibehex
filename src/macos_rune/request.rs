@@ -7,7 +7,7 @@ use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection}
 
 /// What the window asks the runtime, in the Linux service's vocabulary so
 /// the shared panes send the same requests on every platform.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Request {
     /// Update actions go to the updater from the window (`rune_ui::host`).
     Desktop(#[allow(dead_code)] DesktopAction),
@@ -51,11 +51,14 @@ pub(crate) enum ShortcutTarget {
     #[cfg(hex_capture)]
     CaptureReplay,
     RawDictation,
+    Translate,
     /// Labs › Second dictation shortcut.
     SecondDictation,
     /// Labs › Model switch shortcut: swaps the dictation model with the
     /// saved other one.
     ModelSwitch,
+    /// Labs › Meeting shortcut: starts or stops recording a meeting.
+    Meeting,
     /// Labs › More dictation shortcuts (macOS): row `index`.
     ExtraDictation(usize),
     /// Labs › Add to vocabulary from a selection.
@@ -64,8 +67,18 @@ pub(crate) enum ShortcutTarget {
     Cancel,
     /// Labs › Stop shortcut: finishes a shortcut's recording.
     Stop,
-    /// Labs › Screenshots.
+    /// Opens the capture toolbar.
     Screenshot,
+    /// Captures a selected area directly (dev builds).
+    ScreenshotArea,
+    /// Labs › Screenshots' window shortcut.
+    ScreenshotWindow,
+    /// Labs › Screenshots' full screen shortcut.
+    ScreenshotScreen,
+    /// Labs › Screenshots' history shortcut.
+    ScreenshotHistory,
     /// Labs › Screenshots' record shortcut.
     ScreenshotRecord,
+    /// Labs › Screenshots' text shortcut (dev builds).
+    ScreenshotText,
 }

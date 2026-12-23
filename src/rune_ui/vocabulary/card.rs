@@ -71,14 +71,14 @@ pub(crate) fn panel<S: 'static>(p: Paint, panel: Panel<'_, S>) -> El {
             .child(
                 Button::new(tr("Cancel"))
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |state: &mut S, _: &mut Tx| cancel(state))
+                    .on_press(move |state: &mut S, _: &mut Tx| cancel(state))
                     .build_push(p.k)
                     .key("cancel"),
             )
             .child(
                 Button::new(tr("Add"))
                     .variant(ButtonVariant::Contrast)
-                    .on_press_tx(move |state: &mut S, _: &mut Tx| add(state))
+                    .on_press(move |state: &mut S, _: &mut Tx| add(state))
                     .build_push(p.k)
                     .key("add"),
             ),

@@ -25,8 +25,11 @@ Small fixes are welcome as pull requests against `dev`. For anything larger,
 such as a new feature or a change in behaviour, open an issue first so we
 agree on the approach before you write the code.
 
-- New features land in Labs, off by default: see
-  [`docs/features/labs.md`](docs/features/labs.md).
+- New features land in Labs, off by default: see "VibeHex rules" and "Labs
+  gate" in [`AGENTS.md`](AGENTS.md).
+- VibeHex runs on macOS only. Changes for Linux, Windows, iOS or Android, for
+  Hex's website or for its TypeScript SDK belong in
+  [Hex](https://github.com/anomalyco/hex).
 - Keep changes to code VibeHex shares with Hex small. Every difference has to
   be carried through each merge from Hex.
 - Run `scripts/check` before you open the pull request, and say which checks

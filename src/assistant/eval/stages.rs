@@ -241,7 +241,7 @@ pub const ROUND_ONE: &str = "Давайте настроим VibeHex под ва
 pub const FOLLOW_UNFIT: &str = "Ещё пара вопросов.\n\n```hex-ask\n\
 {\"id\":\"labs.notch_indicator\",\"q\":\"Показывать индикатор у выреза экрана?\",\"options\":[{\"id\":\"yes\",\"label\":\"Да, включить\"},{\"id\":\"no\",\"label\":\"Нет\"}]}\n\
 {\"id\":\"labs.mouse_shortcuts\",\"q\":\"Диктовать по боковой кнопке мыши?\",\"options\":[{\"id\":\"yes\",\"label\":\"Да, включить\"},{\"id\":\"no\",\"label\":\"Нет\"}]}\n\
-{\"id\":\"labs.filler_words\",\"q\":\"Убирать «эээ» и «ну» из диктовки?\",\"options\":[{\"id\":\"yes\",\"label\":\"Да, включить\"},{\"id\":\"no\",\"label\":\"Нет\"}]}\n\
+{\"id\":\"labs.spoken_formatting\",\"q\":\"Ставить абзац по команде «новый абзац»?\",\"options\":[{\"id\":\"yes\",\"label\":\"Да, включить\"},{\"id\":\"no\",\"label\":\"Нет\"}]}\n\
 ```\n\nSources: none";
 
 pub const PLAN_UNFIT: &str = "Вот что подходит к тому, как вы работаете.\n\n```hex-plan\n\

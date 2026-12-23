@@ -9,6 +9,15 @@ fn main() {
     build_commit(&version);
     embed_guide();
     embed_releases();
+    // Even --all-features must leave the inspector out of distributed builds.
+    println!("cargo::rustc-check-cfg=cfg(hex_live_knobs)");
+    println!("cargo:rerun-if-env-changed=HEX_BUILD_CHANNEL");
+    if cfg!(feature = "live-knobs")
+        && std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some()
+        && std::env::var_os("HEX_BUILD_CHANNEL").is_none()
+    {
+        println!("cargo::rustc-cfg=hex_live_knobs");
+    }
     // `hex_dev_onboarding`: the first run's replay strip and its swearing
     // jokes, in debug and `HEX_TEST_BUILD=1` builds only.
     println!("cargo::rustc-check-cfg=cfg(hex_dev_onboarding)");
@@ -63,6 +72,8 @@ fn main() {
     assert!(output.status.success(), "xcode-select -p failed");
     let developer_dir = String::from_utf8(output.stdout).expect("Xcode path must be UTF-8");
     compile_swift_bridge("apple_speech", "HEXAppleSpeechBridge", &[], None);
+    compile_swift_bridge("screenshot_ocr", "HEXScreenshotOCRBridge", &[], None);
+    println!("cargo:rustc-link-lib=framework=Vision");
     println!("cargo:rustc-link-lib=framework=AVFAudio");
     println!("cargo:rustc-link-lib=framework=Speech");
     // AVFoundation decodes an imported meeting's audio into a 16 kHz WAV.
@@ -101,6 +112,18 @@ fn main() {
         None,
     );
     println!("cargo:rustc-link-arg=-Wl,-weak_framework,FoundationModels");
+    // Annotate's screenshots use ScreenCaptureKit's macOS 26 classes
+    // (`SCScreenshotConfiguration`) behind a runtime availability check, but
+    // the bridge's references to them link strongly, so dyld refused to load
+    // Hex on macOS 15 (#4144). Weak-link the whole framework: its macOS 26
+    // classes resolve to null on older systems and capture falls back to
+    // the macOS 15 path.
+    println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
+    compile_swift_bridge("translate_apple", "HEXTranslateBridge", &[], None);
+    compile_swift_bridge("translate_speech", "HEXTranslateSpeechBridge", &[], None);
+    println!("cargo:rustc-link-lib=framework=Translation");
+    println!("cargo:rustc-link-lib=framework=NaturalLanguage");
+    println!("cargo:rustc-link-lib=framework=AVFAudio");
     // Labs › Clean up what I say runs Hex's cleanup tagger through Core ML,
     // on the CPU.
     compile_swift_bridge("cleanup_tagger", "HEXCleanupTaggerBridge", &[], None);
@@ -118,11 +141,6 @@ fn main() {
     }
 }
 
-/// The version Hex reports (`HEX_BUILD_VERSION`): the crate version, which
-/// the Release workflow stamps (scripts/set-crate-version.sh), else, for any
-/// other build of the unstamped `0.0.0`, `0.0.0-dev-local-<commit>` with
-/// `-dirty` for uncommitted changes (`0.0.0-dev-local` without git, as in Nix).
-/// It counts as a dev build, so it follows the dev channel's current release.
 /// Fails every OS's build when Cargo.lock puts gpu-allocator and wgpu-hal on
 /// different `windows` crates. wgpu-hal passes D3D12 types into
 /// gpu-allocator, so the split only breaks the Windows build, and
@@ -155,22 +173,48 @@ fn check_windows_split() {
 }
 
 /// `HEX_X86_BASELINE=ivybridge` builds ggml for Ivy Bridge (2012: SSE4.2, AVX,
-/// F16C) instead of the releases' x86-64-v3, for source builds below the release
-/// floor (docs/linux.md, docs/windows.md). Unset, empty, and `v3` keep the
-/// release baseline exactly as CI builds it; any other target ignores the switch.
+/// F16C) and `HEX_X86_BASELINE=westmere` for Westmere/Nehalem (2008-2010:
+/// SSE4.2 only) instead of the releases' x86-64-v3, for source builds below the
+/// release floor (docs/linux.md, docs/windows.md). Unset, empty, and `v3` keep
+/// the release baseline exactly as CI builds it; any other target ignores the
+/// switch.
+///
+/// Both baselines set `hex_x86_ivybridge`, which means "below the release
+/// floor" (no published artifact would start, so the updater stays off);
+/// `westmere` also sets `hex_x86_westmere`, which lowers the startup CPU floor.
 fn x86_baseline() {
     println!("cargo::rustc-check-cfg=cfg(hex_x86_ivybridge)");
+    println!("cargo::rustc-check-cfg=cfg(hex_x86_westmere)");
     println!("cargo:rerun-if-env-changed=HEX_X86_BASELINE");
     println!("cargo:rerun-if-env-changed=TRANSCRIBE_CMAKE_ARGS");
-    const RECOMMENDED: &str = "-DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_F16C=ON -DGGML_AVX2=OFF -DGGML_BMI2=OFF -DGGML_FMA=OFF";
     let baseline = std::env::var("HEX_X86_BASELINE").ok();
-    match baseline.as_deref() {
+    // Exactly each build's baseline: the OFF flags keep newer instructions out,
+    // and the ON flags stop a stale CMake cache from keeping an old setting.
+    let flags: &[&str] = match baseline.as_deref() {
         None | Some("" | "v3") => return,
-        Some("ivybridge") => {}
+        Some("ivybridge") => &[
+            "-DGGML_NATIVE=OFF",
+            "-DGGML_SSE42=ON",
+            "-DGGML_AVX=ON",
+            "-DGGML_F16C=ON",
+            "-DGGML_AVX2=OFF",
+            "-DGGML_BMI2=OFF",
+            "-DGGML_FMA=OFF",
+        ],
+        Some("westmere") => &[
+            "-DGGML_NATIVE=OFF",
+            "-DGGML_SSE42=ON",
+            "-DGGML_AVX=OFF",
+            "-DGGML_F16C=OFF",
+            "-DGGML_AVX2=OFF",
+            "-DGGML_BMI2=OFF",
+            "-DGGML_FMA=OFF",
+        ],
         Some(other) => panic!(
-            "HEX_X86_BASELINE={other} is not a baseline; use `v3` (the release baseline), `ivybridge`, or leave it unset"
+            "HEX_X86_BASELINE={other} is not a baseline; use `v3` (the release baseline), `ivybridge`, `westmere`, or leave it unset"
         ),
-    }
+    };
+    let name = baseline.as_deref().unwrap_or_default();
     if !matches!(
         std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
         Ok("linux" | "windows")
@@ -180,28 +224,27 @@ fn x86_baseline() {
     }
     let cmake = std::env::var("TRANSCRIBE_CMAKE_ARGS").unwrap_or_default();
     let arguments = cmake.split_whitespace().collect::<Vec<_>>();
-    // Exactly this build's baseline: no AVX2, BMI2, or FMA (the OFF flags), and
-    // no stale CMake cache leaving AVX or F16C off (the ON flags).
-    for flag in [
-        "-DGGML_NATIVE=OFF",
-        "-DGGML_SSE42=ON",
-        "-DGGML_AVX=ON",
-        "-DGGML_F16C=ON",
-        "-DGGML_AVX2=OFF",
-        "-DGGML_BMI2=OFF",
-        "-DGGML_FMA=OFF",
-    ] {
+    let recommended = flags.join(" ");
+    for flag in flags {
         assert!(
-            arguments.contains(&flag),
-            "HEX_X86_BASELINE=ivybridge needs `{flag}` in TRANSCRIBE_CMAKE_ARGS, or ggml keeps \
+            arguments.contains(flag),
+            "HEX_X86_BASELINE={name} needs `{flag}` in TRANSCRIBE_CMAKE_ARGS, or ggml keeps \
              its previous CPU baseline: Hex would crash on the processor this build is for, or \
              crawl on it.\n\
-             Set TRANSCRIBE_CMAKE_ARGS=\"{RECOMMENDED}\""
+             Set TRANSCRIBE_CMAKE_ARGS=\"{recommended}\""
         );
     }
     println!("cargo::rustc-cfg=hex_x86_ivybridge");
+    if name == "westmere" {
+        println!("cargo::rustc-cfg=hex_x86_westmere");
+    }
 }
 
+/// The version Hex reports (`HEX_BUILD_VERSION`): the crate version, which
+/// the Release workflow stamps (scripts/set-crate-version.sh), else, for any
+/// other build of the unstamped `0.0.0`, `0.0.0-dev-local-<commit>` with
+/// `-dirty` for uncommitted changes (`0.0.0-dev-local` without git, as in Nix).
+/// It counts as a dev build, so it follows the dev channel's current release.
 fn build_version() -> String {
     println!("cargo:rerun-if-env-changed=HEX_VERSION");
     let version = std::env::var("CARGO_PKG_VERSION").unwrap();
@@ -425,6 +468,39 @@ BEGIN
 END
 "#,
         icon = icon.display().to_string().replace('\\', "/"),
+    );
+    let manifest = output_dir.join("hex.exe.manifest");
+    std::fs::write(
+        &manifest,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="Anomaly.Hex" version="1.0.0.0" processorArchitecture="*"/>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>
+"#,
+    )
+    .expect("write the Windows application manifest");
+    let script = format!(
+        "{script}1 24 \"{manifest}\"\n",
+        manifest = manifest.display().to_string().replace('\\', "/"),
     );
     let resource = output_dir.join("hex.rc");
     std::fs::write(&resource, script).expect("write the Windows resource script");

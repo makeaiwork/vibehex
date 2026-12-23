@@ -354,6 +354,15 @@ pub(crate) fn notes_instructions(short: &str) -> String {
     format!("{prompt}\n\n{NOTES_FORM}")
 }
 
+/// Whether the notes run on a prompt the person edited, whose language is
+/// theirs to choose.
+pub(crate) fn prompt_edited() -> bool {
+    full_notes()
+        && config().is_some_and(|config| {
+            !crate::app_settings::notes_settings::is_default_prompt(&config.prompt)
+        })
+}
+
 /// How much transcript one notes call may carry: a large window takes the
 /// whole meeting, Apple Intelligence `short`.
 pub(crate) fn excerpt_cap(short: usize) -> usize {

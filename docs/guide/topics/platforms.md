@@ -1,7 +1,7 @@
 ---
 topic: platforms
 title: What differs on macOS, Windows, and Linux
-keys: [transcription_device, enable_on_launch, show_dock_icon, paste_with_shift, share_dictation_shortcut, meetings.enabled, labs.mouse_shortcuts, labs.keep_on_clipboard, labs.copy_only, labs.tap_or_hold, labs.terminal_paste_shortcut]
+keys: [transcription_device, enable_on_launch, show_dock_icon, paste_with_shift, share_dictation_shortcut, meetings.enabled, labs.mouse_shortcuts, labs.keep_on_clipboard, labs.tap_or_hold, labs.terminal_paste_shortcut]
 os: every OS
 ---
 
@@ -60,25 +60,20 @@ on Windows, and nothing to set on a Mac.
 
 Meetings is in the sidebar on macOS, Windows, and Linux; its pane's **Turn
 on Meetings** switches it on. Windows and Linux ask for no permissions and
-have no calendar. Labs › Live chapters is listed there too, but switch it
-in the window: `hex labs` and `hex settings` refuse it off a Mac. Stop when
+have no calendar. Stop when
 the call ends, in Meetings › Settings › When a call starts › Calls, works on
 all three. See the Meetings article.
 
-## Labs that exist on some systems only
+## Features that exist on some systems only
 
-- **Mac only**: Import
-  audio (dev builds), Screenshots, Annotate 15 s replay (dev builds, macOS 27),
-  Clean up with Apple Intelligence (dev builds only), Enhanced cursor context, Files, Listen to the recording, Smart spacing, Mouse shortcuts, Caps Lock dictation, Also pause
+- **Mac only**: Screenshots, Enhanced cursor context, Files, Listen to the recording, Smart spacing, Mouse shortcuts, Caps Lock dictation, Also pause
   the browser, Stop shortcut, Sided modifier chords, Double-tap on a lone
-  modifier, More dictation shortcuts, Microphone key alone, Pause from menu
-  bar, Return to app, Enhanced screen vocabulary, Smaller model files, Upcoming meetings in menu bar,
+  modifier, More dictation shortcuts, Microphone key alone, Return to app, Use names on screen, Upcoming meetings in menu bar,
   Copy recent dictations, Hide menu bar icon, Notch indicator, Add to
   vocabulary from a selection, Cleanup progress, and Lower every app. Meetings'
   calendar reminders, the Built in AI cleanup models, Apple Intelligence
   meeting notes, and `hex dictation start --print` are Mac only too.
-- **Mac and Windows**: Copy dictation only.
-- **Mac and Linux**: Tap or hold and Section key alone.
+- **Mac and Linux**: Tap or hold.
 - **Linux and Windows**: Skip long pauses, Terminal paste shortcut, and
   Special keys alone (a row on Linux; on Windows turn it on with `hex labs on
   special-keys`).

@@ -540,7 +540,7 @@ fn transcribe(
         store::update(&task.record, |record| record.duration_ms = duration_ms)?;
         update_task(task.id, |task| task.stage = Stage::Transcribing);
         let started = Instant::now();
-        let entries = crate::meeting::transcript::transcribe_wav(
+        let transcribed = crate::meeting::transcript::transcribe_wav(
             &wav,
             selection,
             config.files.use_vocabulary,
@@ -550,10 +550,11 @@ fn transcribe(
                 update_task(task.id, |task| task.fraction = fraction.min(1.0));
             },
         )?;
-        Ok((entries, started.elapsed().as_secs()))
+        let missing = transcribed.missing();
+        Ok((transcribed.entries, missing, started.elapsed().as_secs()))
     });
     let _ = std::fs::remove_file(&wav);
-    let (entries, seconds) = match result {
+    let (entries, missing, seconds) = match result {
         Ok(done) => done,
         Err(error) => {
             if !again && !cancel.load(Ordering::Acquire) {
@@ -597,6 +598,8 @@ fn transcribe(
             model: model_name.into(),
             seconds,
             created_ms: store::now_ms(),
+            // The parts the model failed on, a note over the text.
+            failed: missing,
             ..Version::default()
         })
     })?;

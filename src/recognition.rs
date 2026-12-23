@@ -10,7 +10,9 @@ use crate::audio::CaptureInstant;
 use crate::audio::recording_environment::RecordingEnvironmentController;
 use crate::control::{CaptureAction, CaptureKind, CaptureSnapshot, ControlReply, PrintReply};
 use crate::desktop::events::{DictationPhase, EventLog, VoiceEvent, VoiceState, now_ms};
-use crate::dictation::audio::{DictationAudio, DictationAudioEvent, LostCapture};
+use crate::dictation::audio::{
+    DictationAudio, DictationAudioEvent, FinishTail, ListenerQueues, LostCapture,
+};
 use crate::dictation::context::ContextSnapshot;
 use crate::dictation::indicator::{DictationIndicatorEvent, DictationIndicatorSender};
 use crate::dictation::service::{
@@ -33,6 +35,7 @@ mod hotkeys;
 mod output;
 #[cfg(hex_capture)]
 mod paste_picker;
+mod programmatic;
 mod stop_phrase;
 mod vocabulary_add;
 
@@ -44,6 +47,7 @@ use guards::paste_picker_paused;
 use guards::{Release, WarmRelease, capture_boundary, capture_refusal, paste_last_refusal};
 use hotkeys::{Hotkeys, Shortcut};
 use output::{finish_dictation, finish_dictation_with, interrupted_dictation};
+use programmatic::{log_programmatic_ended, programmatic_microphone_lost};
 
 enum FinishResult {
     Discarded,
@@ -102,10 +106,16 @@ pub enum RecognitionControl {
         print: Option<PrintReply>,
         /// Skip processing for the dictation this starts.
         raw: bool,
+        /// The input device the dictation this starts records from, as
+        /// `input_devices` lists it, instead of the selection.
+        microphone: Option<String>,
         reply: SyncSender<ControlReply>,
     },
     /// What is recording, for `hex status`.
     CaptureStatus { reply: SyncSender<CaptureSnapshot> },
+    /// Transitions an actively held hold-to-talk dictation into hands-free
+    /// locked mode (Labs › Liquid Glass HUD, macOS).
+    LockActive,
     /// `hex capture` (the `capture` experiment; see `capture_host`).
     #[cfg(hex_capture)]
     ScrawlCapture {
@@ -199,7 +209,10 @@ pub fn listen(
     // is back, but that capture still owes its start tone.
     let (mut warm_release, mut release) = WarmRelease::start();
     let mut events = events;
-    let input_monitor = InputMonitor::start()?;
+    // Shortcut presses, finished jobs, and recognition audio each ring this
+    // after queuing, so the pass's idle wait ends for whichever comes first.
+    let wake = crate::dictation::listener_wake::ListenerWake::default();
+    let input_monitor = InputMonitor::start(wake.clone())?;
     let mut context = ContextWatch::start(input_monitor.activity.clone());
     let mut hotkeys = Hotkeys::new(
         DictationHotkey::new(
@@ -230,9 +243,10 @@ pub fn listen(
         input_monitor.activity.clone(),
         transformations.clone(),
         history,
+        wake.clone(),
     );
-    // Labs › Paste Last picker follows its switch on every pass, so turning
-    // it on or off applies without a restart.
+    // The Paste Last picker; Labs › Keep cancelled words follows its switch
+    // on every pass, so turning it on or off applies without a restart.
     #[cfg(hex_capture)]
     let mut paste_lab = paste_picker::Lab::new(paste_history, dictation_worker.engine());
     let input = DictationAudio::open(
@@ -240,10 +254,14 @@ pub fn listen(
         microphone_revision,
         microphone.as_deref(),
         recording_environment,
-        input_monitor.pending_events(),
+        ListenerQueues {
+            pending_input: input_monitor.pending_events(),
+            wake,
+        },
         release.press,
         dictation_worker.engine(),
     )?;
+    release = warm_release.reconcile(&input, release);
     #[cfg(hex_capture)]
     let mut capture_host =
         crate::capture_host::CaptureHost::start(dictation_worker.engine(), &capture_environment);
@@ -290,6 +308,10 @@ pub fn listen(
 
     #[cfg(hex_capture)]
     let mut capture_was_recording = false;
+    let mut was_holding = crate::labs::liquid_glass_hud() && hotkeys.any_holding();
+    if was_holding {
+        indicator.send(DictationIndicatorEvent::Holding(true));
+    }
 
     while !shutdown.load(Ordering::Relaxed) {
         release = warm_release.reconcile(&input, release);
@@ -315,7 +337,7 @@ pub fn listen(
             }
         }
         #[cfg(hex_capture)]
-        paste_lab.sync(crate::paste::recent::enabled());
+        paste_lab.sync(crate::labs::keep_cancelled_words());
         let caps_lock_on = crate::labs::caps_lock_dictation();
         caps_lock.set_enabled(caps_lock_on);
         // Turning the lab off mid-capture cancels it, as unbinding the
@@ -324,6 +346,7 @@ pub fn listen(
             handle_hotkey_action(
                 HotkeyAction::Cancel,
                 false,
+                None,
                 None,
                 input.captured_through(),
                 &input,
@@ -388,10 +411,21 @@ pub fn listen(
                             microphone_unavailable: input.is_recovering(),
                         });
                     }
+                    RecognitionControl::LockActive => {
+                        if crate::labs::liquid_glass_hud() && hotkeys.lock_active() {
+                            context.intend();
+                            capture_actions::make_control_capture_intentional(
+                                &input,
+                                release.capture,
+                            )?;
+                            tracing::info!("locked active hold-to-talk dictation from HUD");
+                        }
+                    }
                     RecognitionControl::Capture {
                         action,
                         print,
                         raw,
+                        microphone,
                         reply,
                     } => {
                         let other_recording = programmatic.is_some();
@@ -401,6 +435,7 @@ pub fn listen(
                             action,
                             print,
                             raw,
+                            microphone,
                             other_recording,
                             suspended,
                             &mut hotkeys,
@@ -434,6 +469,7 @@ pub fn listen(
                         match input.start_programmatic(boundary) {
                             Ok(()) => {
                                 hotkeys.disarm_pending_gestures();
+                                crate::translate::interrupt();
                                 tracing::info!(
                                     dictation_id = id,
                                     source,
@@ -730,6 +766,7 @@ pub fn listen(
                 HotkeyAction::Cancel,
                 false,
                 None,
+                None,
                 input.captured_through(),
                 &input,
                 &dictation_worker,
@@ -754,6 +791,7 @@ pub fn listen(
             handle_hotkey_action(
                 HotkeyAction::Cancel,
                 false,
+                None,
                 None,
                 input.captured_through(),
                 &input,
@@ -787,6 +825,7 @@ pub fn listen(
                 action,
                 raw,
                 print,
+                None,
                 at,
                 &input,
                 &dictation_worker,
@@ -823,6 +862,7 @@ pub fn listen(
                 action,
                 raw,
                 print,
+                None,
                 CaptureInstant::now(),
                 &input,
                 &dictation_worker,
@@ -836,11 +876,20 @@ pub fn listen(
                 hotkeys.suspend(shortcut);
             }
         }
-        // The capture shortcut ignores keys while shortcuts are suspended or
-        // a programmatic dictation holds them, so their releases go unseen.
+        // The capture shortcut ignores keys while shortcuts are suspended, a
+        // programmatic dictation holds them, or Annotate is off, so their
+        // releases go unseen. A recording-only host never handles Annotate's
+        // shortcut.
         #[cfg(hex_capture)]
-        if hotkey_capture_suspended || programmatic.is_some() {
-            capture_shortcut.reset();
+        if hotkey_capture_suspended || programmatic.is_some() || !crate::app_settings::capture_on()
+        {
+            let action = capture_shortcut.reset();
+            if action != crate::capture_host::ShortcutAction::None
+                && crate::app_settings::capture_on()
+                && let Some(host) = capture_host.as_mut()
+            {
+                host.shortcut_at(action, CaptureInstant::now(), &input);
+            }
         }
         while let Ok(observed) = input_monitor.events.try_recv() {
             let _acknowledge = input_monitor.acknowledge_after(observed);
@@ -856,10 +905,17 @@ pub fn listen(
                 continue;
             }
             #[cfg(hex_capture)]
-            if let Some(picker) = paste_lab.picker()
-                && let Err(error) = picker.edge(input_event, capture_at, &dictation_worker)
+            if let Err(error) = paste_lab
+                .picker()
+                .edge(input_event, capture_at, &dictation_worker)
             {
                 events.dictation(DictationPhase::Failed(error.into()), "")?;
+            }
+            // Escape dismisses a released Translate result; recording uses normal cancel.
+            if hotkeys
+                .escape_dismisses_translation(input_event, crate::translate::dismiss_if_active)
+            {
+                continue;
             }
             // Labs › YOLO mode: Escape after a release skips that
             // dictation's Return.
@@ -868,26 +924,30 @@ pub fn listen(
             }
             #[cfg(hex_capture)]
             if let Some(host) = capture_host.as_mut() {
-                // Escape while drawing stops drawing, never the recording.
-                if input_event.is_escape_down() && crate::capture_host::exit_drawing() {
-                    continue;
-                }
-                let activity = host.shortcut_activity(capture_at, &input);
-                let action = capture_shortcut.input(
-                    input_event,
-                    crate::app_settings::runtime_hotkeys(),
-                    activity,
-                );
-                let swallow = matches!(
-                    action,
-                    crate::capture_host::ShortcutAction::Cancel
-                        | crate::capture_host::ShortcutAction::ReplayCancel
-                );
-                host.shortcut_at(action, capture_at, &input);
-                if swallow {
-                    // Escape before the shortcut's keys came up (or while
-                    // narrating a replay): nothing else hears it.
-                    continue;
+                if crate::app_settings::capture_on() {
+                    // Escape while drawing stops drawing, never the recording.
+                    if input_event.is_escape_down() && crate::capture_host::exit_drawing() {
+                        continue;
+                    }
+                    let activity = host.shortcut_activity(capture_at, &input);
+                    let action = capture_shortcut.input(
+                        input_event,
+                        crate::app_settings::runtime_hotkeys(),
+                        activity,
+                    );
+                    let swallow = matches!(
+                        action,
+                        crate::capture_host::ShortcutAction::Cancel
+                            | crate::capture_host::ShortcutAction::ReplayCancel
+                    );
+                    host.shortcut_at(action, capture_at, &input);
+                    if swallow {
+                        // Escape before the shortcut's keys came up (or while
+                        // narrating a replay): nothing else hears it.
+                        continue;
+                    }
+                } else {
+                    let _ = capture_shortcut.reset();
                 }
             }
             // Escape closes the capsule's picker or open list (never an
@@ -908,6 +968,7 @@ pub fn listen(
                 // Control requests also use CancelShortcut, but never come here.
                 #[cfg(hex_capture)]
                 if action == HotkeyAction::CancelShortcut
+                    && shortcut != Shortcut::Translate
                     && dictation_worker.started_by_shortcut()
                     && let Some(writer) = paste_lab.writer()
                 {
@@ -926,13 +987,16 @@ pub fn listen(
                 }
                 #[cfg(hex_capture)]
                 if action == HotkeyAction::PasteLast
-                    && let Some(picker) = paste_lab.picker()
                     && let Some(binding) = crate::app_settings::runtime_hotkeys().paste_last
                 {
                     context.cancel();
                     feedback::retract_start();
                     input.cancel()?;
-                    if let Err(error) = picker.press(binding, capture_at, &dictation_worker) {
+                    if let Err(error) =
+                        paste_lab
+                            .picker()
+                            .press(binding, capture_at, &dictation_worker)
+                    {
                         events.dictation(DictationPhase::Failed(error.into()), "")?;
                     }
                     emit_engine_state(&mut events, false, &dictation_worker, &input.device_name())?;
@@ -942,6 +1006,15 @@ pub fn listen(
                     action,
                     raw,
                     print,
+                    match shortcut {
+                        // Labs › Each shortcut picks a mode (macOS: the extra
+                        // shortcuts' own Lab).
+                        #[cfg(target_os = "macos")]
+                        Shortcut::Extra(index) if action == HotkeyAction::Start => {
+                            crate::app_settings::extra_dictation_picked_mode(index)
+                        }
+                        _ => None,
+                    },
                     capture_at,
                     &input,
                     &dictation_worker,
@@ -981,17 +1054,20 @@ pub fn listen(
         if !hotkey_capture_suspended && input_monitor.pending_events().oldest().is_none() {
             hotkeys.break_chords(CaptureInstant::now());
         }
+        let now_holding = crate::labs::liquid_glass_hud() && hotkeys.any_holding();
+        if now_holding != was_holding {
+            was_holding = now_holding;
+            indicator.send(DictationIndicatorEvent::Holding(now_holding));
+        }
         #[cfg(hex_capture)]
-        if let Some(picker) = paste_lab.picker()
-            && let Err(error) = picker.tick(
-                paste_picker_paused(
-                    hotkey_capture_suspended,
-                    programmatic.is_some(),
-                    hotkeys.any_recording(),
-                ),
-                &dictation_worker,
-            )
-        {
+        if let Err(error) = paste_lab.picker().tick(
+            paste_picker_paused(
+                hotkey_capture_suspended,
+                programmatic.is_some(),
+                hotkeys.any_recording(),
+            ),
+            &dictation_worker,
+        ) {
             events.dictation(DictationPhase::Failed(error.into()), "")?;
         }
         let mut received_worker_event = false;
@@ -1044,19 +1120,26 @@ pub fn listen(
         // drawing); otherwise only the capture shortcut's press before it
         // starts, and the capsule's picker.
         #[cfg(hex_capture)]
-        let capture_escape = capture_host.is_some() && capture_shortcut.takes_escape();
+        let capture_escape = capture_host.is_some()
+            && crate::app_settings::capture_on()
+            && capture_shortcut.takes_escape();
         #[cfg(not(hex_capture))]
         let capture_escape = false;
         // A held Hold capture takes Escape once it is past the hold threshold;
         // Toggle's cancel key (and Caps Lock / extra rows' cancel keys) is
-        // Hex's only while its recording runs. During a programmatic capture
-        // the listener ignores every key, so the policy claims nothing.
+        // Hex's only while its recording runs. A YOLO Return waiting out its
+        // window keeps the Escape meant to cancel it away from the app in
+        // front, so that Escape never closes a modal or aborts a turn there.
+        // During a programmatic capture the listener ignores every key, so the
+        // policy claims nothing.
         input_monitor.set_tap_policy(
             TapPolicy::for_listener(
                 programmatic.is_some(),
-                capture_escape,
+                capture_escape || (crate::labs::translate() && crate::translate::wants_escape()),
                 hotkeys.takes_escape(CaptureInstant::now()),
+                crate::dictation::yolo_mode::return_pending(),
                 hotkeys.recording_cancel(),
+                hotkeys.held_cancel(),
             )
             // VibeHex: Labs › Stop shortcut's key while any shortcut's recording runs.
             .with_stop(programmatic.is_none() && hotkeys.any_recording()),
@@ -1124,8 +1207,19 @@ pub fn listen(
                     }
                 }
                 DictationAudioEvent::Reopened => {
+                    let stand_in = crate::audio::take_backup_stand_in();
                     if !input.is_recording() {
                         emit_state(&mut events, false, &input.device_name())?;
+                    } else if let Some((saved, backup)) = stand_in {
+                        // Labs › Backup microphone: the saved microphone was
+                        // silent, so the backup records this dictation.
+                        crate::rune_ui::live_text::show_notice(
+                            crate::desktop::i18n::tr_named(
+                                "{saved} is silent. Using {backup} for this dictation.",
+                                &[("saved", &saved), ("backup", &backup)],
+                            ),
+                            Duration::from_secs(3),
+                        );
                     }
                 }
                 // Labs › Stop phrase: the capture heard its phrase twice and
@@ -1133,6 +1227,17 @@ pub fn listen(
                 DictationAudioEvent::StopPhrase { phrase, .. } => {
                     stop_phrase::finish(
                         phrase,
+                        &mut hotkeys,
+                        &input,
+                        &dictation_worker,
+                        &mut context,
+                        &mut events,
+                        indicator,
+                        release.capture,
+                    )?;
+                }
+                DictationAudioEvent::MaxDuration { .. } => {
+                    stop_phrase::finish_at_limit(
                         &mut hotkeys,
                         &input,
                         &dictation_worker,
@@ -1192,7 +1297,8 @@ pub fn listen(
 
         // Every chunk already queued, not one per pass: a pass can take
         // longer than a chunk lasts, and a backlog that overflows leaves the
-        // meter only stale audio.
+        // meter only stale audio. A press or a finished job ends the wait
+        // early, so a released microphone never delays either.
         for audio in input.recv_ready(Duration::from_millis(20))? {
             if let Some(active) = &mut programmatic {
                 if active.last_level.elapsed() >= Duration::from_millis(30) {
@@ -1239,76 +1345,6 @@ pub fn listen(
     events.flush()?;
     indicator.send(DictationIndicatorEvent::Discarded);
     Ok(())
-}
-
-fn log_programmatic_ended(active: Option<ProgrammaticDictation>, outcome: &str) {
-    if let Some(active) = active {
-        tracing::warn!(
-            dictation_id = active.id,
-            source = active.source,
-            outcome,
-            "programmatic dictation ended"
-        );
-    }
-}
-
-/// Ends a programmatic capture the microphone cut short. The audio delivered
-/// before the loss waits for the owner's `/finish`; without any, `/finish`
-/// answers `microphone-lost`.
-fn programmatic_microphone_lost(
-    active: Option<ProgrammaticDictation>,
-    kept: Option<DictationClip>,
-    outcome: &str,
-    lost: &mut Option<LostProgrammaticDictation>,
-    completions: &mut VecDeque<Completion>,
-) {
-    let Some(active) = active else {
-        return;
-    };
-    let Some(mut clip) = kept else {
-        remember_completion(
-            completions,
-            Completion {
-                id: active.id,
-                owner_token: active.owner_token.clone(),
-                outcome: TerminalOutcome::Finished(Err(MICROPHONE_LOST.into())),
-            },
-        );
-        log_programmatic_ended(Some(active), outcome);
-        return;
-    };
-    // A held clip must not defer background work until the owner finishes.
-    drop(clip.take_capture_marker());
-    tracing::warn!(
-        dictation_id = active.id,
-        source = active.source,
-        outcome,
-        duration_ms = clip.duration_ms(),
-        "programmatic dictation kept its audio after a microphone loss"
-    );
-    let previous = lost.replace(LostProgrammaticDictation {
-        id: active.id,
-        owner_token: active.owner_token,
-        source: active.source,
-        lease_deadline: active.lease_deadline,
-        clip,
-    });
-    if let Some(previous) = previous {
-        tracing::warn!(
-            dictation_id = previous.id,
-            source = previous.source,
-            outcome = "superseded",
-            "programmatic dictation ended"
-        );
-        remember_completion(
-            completions,
-            Completion {
-                id: previous.id,
-                owner_token: previous.owner_token,
-                outcome: TerminalOutcome::Finished(Err(MICROPHONE_LOST.into())),
-            },
-        );
-    }
 }
 
 fn cancel_programmatic_capture(
@@ -1449,8 +1485,10 @@ mod tests {
             dictation: DictationHotkey::new(base, true, option),
             second: Some(DictationHotkey::new(base, true, control)),
             raw: None,
+            translate: None,
             extra: std::array::from_fn(|_| None),
             caps_lock: DictationHotkey::new(base, false, RuntimeHotkey::default()),
+            caps_lock_enabled: false,
             active: None,
             vocabulary_tap: Default::default(), // VibeHex
             suspended: false,
@@ -1499,8 +1537,10 @@ mod tests {
             dictation: DictationHotkey::new(base, true, dictation),
             second: None,
             raw: None,
+            translate: None,
             extra: std::array::from_fn(|_| None),
             caps_lock: DictationHotkey::new(base, false, RuntimeHotkey::default()),
+            caps_lock_enabled: false,
             active: None,
             vocabulary_tap: Default::default(), // VibeHex
             suspended: false,
@@ -1760,8 +1800,10 @@ mod tests {
             dictation: DictationHotkey::new(base, false, dictation),
             second: None,
             raw: None,
+            translate: None,
             extra: std::array::from_fn(|_| None),
             caps_lock,
+            caps_lock_enabled: true,
             active: None,
             vocabulary_tap: Default::default(), // VibeHex
             suspended: false,
@@ -2024,15 +2066,82 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_or_a_held_dictation_claims_escape() {
+    fn a_capture_a_held_dictation_or_a_yolo_return_claims_escape() {
         // The capture picker would otherwise claim Escape that the listener
         // then ignores during a programmatic dictation.
-        assert!(!TapPolicy::for_listener(true, true, false, None).takes_escape());
-        assert!(!TapPolicy::for_listener(true, false, true, None).takes_escape());
-        assert!(TapPolicy::for_listener(false, true, false, None).takes_escape());
-        assert!(TapPolicy::for_listener(false, false, true, None).takes_escape());
+        assert!(!TapPolicy::for_listener(true, true, false, true, None, None).takes_escape());
+        assert!(!TapPolicy::for_listener(true, false, true, false, None, None).takes_escape());
+        assert!(TapPolicy::for_listener(false, true, false, false, None, None).takes_escape());
+        assert!(TapPolicy::for_listener(false, false, true, false, None, None).takes_escape());
+        // A YOLO Return waiting to fire keeps the Escape that would cancel it
+        // away from the app in front.
+        assert!(TapPolicy::for_listener(false, false, false, true, None, None).takes_escape());
         // A hands-free dictation never takes Escape from the app (#786).
-        assert!(!TapPolicy::for_listener(false, false, false, None).takes_escape());
+        assert!(!TapPolicy::for_listener(false, false, false, false, None, None).takes_escape());
+    }
+
+    /// Escape dismisses a pending or visible translation only once its hold
+    /// capture has released; during the hold it stays the machine's normal
+    /// cancel, and a key-up never dismisses anything.
+    #[test]
+    fn escape_dismisses_translation_only_after_the_translate_capture_releases() {
+        let base = CaptureInstant::from_nanos(150_000_000_000);
+        let at = |ms: u64| base + Duration::from_millis(ms);
+        let option = modifier_hotkey(HotkeyModifiers::option());
+        let control = modifier_hotkey(HotkeyModifiers::control());
+        let mut hotkeys = Hotkeys {
+            dictation: DictationHotkey::new(base, true, option),
+            second: None,
+            raw: None,
+            translate: None,
+            extra: std::array::from_fn(|_| None),
+            caps_lock: DictationHotkey::new(base, false, RuntimeHotkey::default()),
+            caps_lock_enabled: false,
+            vocabulary_tap: Default::default(), // VibeHex
+            active: None,
+            suspended: false,
+        };
+        hotkeys.configure_with(
+            crate::app_settings::RuntimeHotkeys {
+                dictation: option,
+                translate: Some(control),
+                ..crate::app_settings::RuntimeHotkeys::default()
+            },
+            base,
+        );
+        assert_eq!(
+            hotkeys.process(InputEvent::Flags(CONTROL_KEY_MASK), at(0)),
+            [(Shortcut::Translate, HotkeyAction::Start)]
+        );
+        let _ = hotkeys.resolve_action(Shortcut::Translate, HotkeyAction::Start);
+        let escape_down = InputEvent::Key {
+            code: 53,
+            down: true,
+            flags: 0,
+        };
+        assert!(
+            !hotkeys.escape_dismisses_translation(escape_down, || -> bool {
+                panic!("recording Escape must use the machine's normal cancel")
+            }),
+            "no dismissal while the Translate capture still records"
+        );
+        assert_eq!(
+            hotkeys.process(InputEvent::Flags(0), at(100)),
+            [(Shortcut::Translate, HotkeyAction::Finish)]
+        );
+        let _ = hotkeys.resolve_action(Shortcut::Translate, HotkeyAction::Finish);
+        assert!(hotkeys.escape_dismisses_translation(escape_down, || true));
+        assert!(!hotkeys.escape_dismisses_translation(escape_down, || false));
+        let escape_up = InputEvent::Key {
+            code: 53,
+            down: false,
+            flags: 0,
+        };
+        assert!(
+            !hotkeys.escape_dismisses_translation(escape_up, || -> bool {
+                panic!("a release is never a dismissal")
+            })
+        );
     }
 
     #[test]
@@ -2217,7 +2326,8 @@ mod tests {
             let finished = finish_dictation_with(
                 &input,
                 released_at,
-                Duration::ZERO,
+                FinishTail::After(Duration::ZERO),
+                true,
                 |clip, salvaged| {
                     submitted.push((clip.duration_ms(), salvaged));
                     Ok(crate::parakeet::DictationJobId::for_test(1))

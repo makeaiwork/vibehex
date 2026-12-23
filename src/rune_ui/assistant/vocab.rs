@@ -188,9 +188,13 @@ pub(super) fn line(ui: &Ui, p: Paint, at: At, index: usize, item: &Item, shown: 
         .child(el().key("term").w(TERM_WIDTH).child(words))
         .child(about);
     if matches!(shown, Row::Open { .. }) {
-        line = line.child(push(p, "edit", tr("Edit"), Look::Ghost, move |ui, _| {
-            edit(ui, at, index)
-        }));
+        line = line.child(push(
+            p,
+            "edit",
+            tr("Edit text"),
+            Look::Ghost,
+            move |ui, _| edit(ui, at, index),
+        ));
     }
     line
 }

@@ -20,7 +20,7 @@ platform.openai.com (Settings › Billing).
   unset. AI cleanup on OpenAI uses the same key.
 - **What goes to OpenAI:** the audio of every dictation, meeting, and file
   transcribed while it is chosen; your Vocabulary terms (as keyword hints, when
-  Vocabulary is in use); with **Enhanced screen vocabulary** on, the names read
+  Vocabulary is in use); with **Use names on screen** on, the names read
   from the window; the recognition prompt when it is on; and the language
   unless it is Auto. Anything shaped like a key or a token is left out.
 - **No live text:** the text arrives after you let go. Live text keeps

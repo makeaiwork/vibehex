@@ -373,7 +373,7 @@ pub(in crate::rune_ui) enum Page {
 }
 
 /// The page the first run shows, for the window tests (Linux only).
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 pub(in crate::rune_ui) fn page(ui: &Ui) -> Option<Page> {
     Some(match ui.first_run.as_ref()?.step() {
         Step::Pick | Step::Started => Page::Download,
@@ -669,7 +669,7 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     // a fixture shows one moment and stays still.
     advance_to(s, now, tx);
     let ready = s.step() == Step::Ready;
-    if live_window {
+    if live_window && ui.is_on_screen() {
         tx.wake_after(FRAME);
     }
     // Hex is ready ends the tour's practice too, so a run quit on it

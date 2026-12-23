@@ -117,7 +117,7 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         match result {
             Ok(id) => {
                 let model = TranscriptionModelId::Custom(id);
-                // Onboarding's pick takes the language chosen there.
+                // VibeHex: onboarding's pick takes the language chosen there.
                 let chosen = ui
                     .tour
                     .as_ref()
@@ -127,7 +127,7 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
                     Some(selection) => super::onboarding::prepare(ui, selection),
                     None => {
                         let language = crate::transcription::models::definition(model)
-                            .language_for(&ui.settings.transcription.language)
+                            .language_for(super::picker::language(ui))
                             .to_owned();
                         ui.send(Request::ChooseModel { model, language });
                     }

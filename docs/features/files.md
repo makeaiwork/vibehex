@@ -1,14 +1,14 @@
-# Files (Labs, macOS)
+# Files
 
-Labs › Files (`labs.files`, off by default, added in VibeHex) adds a Files pane:
+Files (`labs.files`, added in VibeHex, on after install since 2026-12-22) is a pane:
 drop or choose any audio or video file, and VibeHex transcribes it, cleans it up,
 and reworks the text with your own requests. Each result is a tab of the
-file's text. With the lab off, `hex transcribe <file>` (Hex's Transcribe
+file's text. With it off, `hex transcribe <file>` (Hex's Transcribe
 files, out of Labs since Hex 3.4.0) still prints a file's transcript
-([control-cli.md](control-cli.md)). Mockups: [docs/design/files](../design/files/README.md).
+([docs/cli.md](../cli.md)). Mockups: [docs/design/files](../design/files/README.md).
 
 ```ts
-Labs › Files on (macOS)                         // labs::Feature::Files, rune_ui::files
+Files, built in (`labs.files`)                  // labs::Feature::Files, rune_ui::files
 ├── Sidebar  Files joins after Meetings; its header switch is Files | Settings
 ├── Add      FILES-ADD
 │   ├── Drop files on the pane -> each supported one (files::decode::EXTENSIONS:

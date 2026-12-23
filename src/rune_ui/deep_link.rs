@@ -1,7 +1,7 @@
 //! Links that open the window on a page: `hex://labs`,
 //! `hex://labs/<feature>` (`hex labs link <feature>` prints it), and
 //! `hex://settings/<pane>` (`hex-test://` in a test build). A Labs link
-//! opens the store, on Turned on with `?tab=on`, on a chip with
+//! opens the store, on Enabled with `?tab=on`, on a chip with
 //! `?category=<id>`, searching with `?search=<words>`, and on a lab's group
 //! chip when it names one; it never turns a lab on.
 
@@ -73,7 +73,7 @@ impl LabsLink {
 }
 
 /// The main panes a `hex://settings/<pane>` link names.
-const PANES: [(&str, Pane); 7] = [
+const PANES: &[(&str, Pane)] = &[
     ("general", Pane::General),
     ("output", Pane::Output),
     // Only while Labs › Modes editor shows it; otherwise `open` logs and
@@ -81,6 +81,12 @@ const PANES: [(&str, Pane); 7] = [
     ("modes", Pane::Modes),
     ("history", Pane::History),
     ("meetings", Pane::Meetings),
+    #[cfg(hex_capture)]
+    ("capture", Pane::Capture),
+    #[cfg(hex_capture)]
+    ("annotate", Pane::Capture),
+    #[cfg(all(target_os = "macos", hex_capture))]
+    ("screenshots", Pane::Capture),
     ("voice-filter", Pane::VoiceFilter),
     ("assistant", Pane::Assistant),
 ];
@@ -139,6 +145,19 @@ pub(crate) fn open(ui: &mut Ui, target: Target, tx: &mut Tx) {
                 Some(pane) if pane.shown(ui) => {
                     super::show(ui, super::Destination::Settings, tx);
                     ui.select_pane(pane, tx);
+                    #[cfg(hex_capture)]
+                    if pane == Pane::Capture {
+                        super::capture::select_view(ui, super::scrawl::View::Settings, tx);
+                    }
+                }
+                // VibeHex: Capture is off until its Labs card turns it on.
+                #[cfg(hex_capture)]
+                Some(Pane::Capture) if ui.platform.scrawl.is_some() => {
+                    let card = LabsLink {
+                        lab: Some("annotate".into()),
+                        ..LabsLink::default()
+                    };
+                    super::labs::reveal(ui, &card, tx);
                 }
                 _ => {
                     tracing::warn!(pane = %name, "a settings link named no pane this Hex shows");
@@ -251,6 +270,46 @@ mod tests {
             let link = labs_link("hex", feature);
             assert_eq!(read(&link), Some(Ok(lab(feature.name()))), "{link}");
         }
+    }
+
+    #[cfg(hex_capture)]
+    #[test]
+    fn capture_settings_links_open_capture_settings_not_the_list() {
+        use crate::rune_ui::accessibility_tests::runtime;
+        use crate::rune_ui::platform::ScrawlView;
+        use crate::rune_ui::scrawl::View;
+
+        for name in ["capture", "annotate", "screenshots"] {
+            let mut rt = runtime("mac-labs");
+            rt.update(|ui, _| {
+                ui.platform.scrawl = Some(ScrawlView::preview());
+                // VibeHex: off by default, and the pane comes with it.
+                ui.settings.capture.enabled = true;
+                ui.captures.view = View::Annotations;
+            });
+            rt.update(|ui, tx| open(ui, Target::Settings(name.into()), tx));
+            assert_eq!(rt.state.pane, Pane::Capture, "{name}");
+            assert_eq!(rt.state.captures.view, View::Settings, "{name}");
+        }
+    }
+
+    /// VibeHex: with Capture off its links land on the card that turns it on.
+    #[cfg(hex_capture)]
+    #[test]
+    fn a_capture_link_opens_its_labs_card_while_capture_is_off() {
+        use crate::rune_ui::accessibility_tests::runtime;
+        use crate::rune_ui::platform::ScrawlView;
+
+        let mut rt = runtime("mac-settings");
+        rt.update(|ui, _| {
+            ui.platform.scrawl = Some(ScrawlView::preview());
+            ui.settings.capture.enabled = false;
+        });
+        rt.update(|ui, tx| open(ui, Target::Settings("capture".into()), tx));
+        rt.settle_all();
+        rt.frame(0.0);
+        assert!(rt.state.labs_open);
+        assert!(rt.find("lab-card-annotate").is_some());
     }
 
     #[test]

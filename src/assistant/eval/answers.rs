@@ -213,9 +213,9 @@ pub fn scenarios() -> Vec<Scenario> {
                      {\"key\":\"labs.files\",\"value\":true,\"why\":\"Files\"}\n\
                      {\"key\":\"files.cleanup_engine\",\"value\":\"codex\",\"why\":\"Codex\"}\n\
                      {\"key\":\"transcription.model\",\"value\":\"orukeet\",\"why\":\"Orukeet\"}\n\
-                     ```\n\nSources: labs/files",
+                     ```\n\nSources: topics/files",
                     "Всё это уже так и настроено: **Files** включён, файлы чистит Codex, модель \
-                     распознавания Orukeet.\n\nSources: labs/files",
+                     распознавания Orukeet.\n\nSources: topics/files",
                 ],
                 vec![
                     guide(),
@@ -312,7 +312,7 @@ pub fn scenarios() -> Vec<Scenario> {
                 &[
                     "У вас уже включено **Labs › Add to vocabulary from a selection**: выделите слово, \
                    которое вышло неправильно, и нажмите ⌥⇧A, оно попадёт в **General › Vocabulary**.\n\n\
-                   Sources: labs/vocabulary-quick-add, topics/vocabulary",
+                   Sources: topics/vocabulary-quick-add, topics/vocabulary",
                 ],
                 vec![
                     sent_has(

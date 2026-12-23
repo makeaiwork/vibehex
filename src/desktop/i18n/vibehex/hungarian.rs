@@ -21,7 +21,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Lower every app", "Minden alkalmazás halkítása"),
     ("Rewrite dictations with OpenRouter or a local server such as LM Studio or Ollama, set up in Output", "A diktálások átírása OpenRouterrel vagy helyi szerverrel, például LM Studióval vagy Ollamával; beállítás a Kimenet részben"),
     ("Edit the whole Vocabulary as text, one term per line as Term | sounds like, to paste, fix, or delete many terms at once", "A teljes Szókincs szerkesztése szövegként, soronként egy kifejezéssel Term | sounds like formában, hogy egyszerre sok kifejezést illesszen be, javítson vagy töröljön"),
-    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI and the other starred Labs features except Stop shortcut. Off takes back the terms, fixes, and instructions", "91 kifejezést (például Claude Code, GitHub és MCP), orosz szójavításokat és tisztítási utasításokat ad a beállításaihoz, és bekapcsolja a Tisztítás MI-vel funkciót és a többi csillagos Labor-funkciót a Leállító billentyűparancs kivételével. Kikapcsolva visszaveszi a kifejezéseket, a javításokat és az utasításokat"),
+    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI. Off takes back the terms, fixes, and instructions", "91 kifejezést (például Claude Code, GitHub és MCP), orosz szójavításokat és tisztítási utasításokat ad a beállításaihoz, és bekapcsolja a Tisztítás MI-vel funkciót. Kikapcsolva visszaveszi a kifejezéseket, a javításokat és az utasításokat"),
     ("Select a misheard word in any app and press a shortcut to add it to Vocabulary with its right spelling, which also replaces the selection where the text can be edited", "Jelöljön ki egy félrehallott szót bármelyik alkalmazásban, és egy billentyűparanccsal adja hozzá a Szókincshez a helyes írásmódjával; ahol a szöveg szerkeszthető, a kijelölést is lecseréli"),
     ("While AI cleanup takes a while, a bar in place of the HUD shows how far it is, with Paste now to paste the part already cleaned and the rest as transcribed", "Ha az MI-tisztítás tovább tart, a kijelző helyén egy sáv mutatja, hol tart; a Beillesztés most a már megtisztított részt és a többit átírt formában illeszti be"),
     ("Drop audio and video files to transcribe them, clean them up, and rework the text with your own requests", "Húzzon be hang- és videofájlokat, hogy átírja, megtisztítsa és saját kéréseivel átdolgozza a szövegüket"),
@@ -33,4 +33,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Added in VibeHex", "A VibeHexben hozzáadva"),
     ("Reworked in VibeHex", "A VibeHexben átdolgozva"),
     ("Writing notes with {}…", "Jegyzetek írása ezzel: {}…"),
+    ("Dictations under a few words paste right away, without AI cleanup", "A csak néhány szavas diktálások azonnal beillesztődnek, MI-tisztítás nélkül"),
+    ("Shorter than, in words", "Rövidebb, mint (szóban)"),
+    ("Lets VibeHex turn down apps macOS can't, such as on a monitor", "Lehetővé teszi, hogy a VibeHex lehalkítsa azokat az alkalmazásokat, amelyeket a macOS nem tud, például monitoron"),
 ];

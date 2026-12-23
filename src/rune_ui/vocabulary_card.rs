@@ -92,31 +92,26 @@ pub(crate) fn save_word(term: &str, heard: &str, reload: impl Fn()) -> Result<()
 
 /// Adds the card to the app, hidden; `save` writes Vocabulary.
 pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, save: Save) {
-    let spec = OverlaySpec {
-        name: "VibeHex add to vocabulary",
-        size: SIZE,
-        edge: ScreenEdge::Top,
-        margin: MARGIN,
-        align: rune::Align::Center,
-        inset: 0.0,
-        interactive: true,
-        view,
-    }
-    .options(OverlayOptions {
-        placement: Some(OverlayPlacement::Edge {
-            edge: ScreenEdge::Top,
-            margin: MARGIN,
-            align: rune::Align::Center,
-            inset: 0.0,
-        }),
-        // Placed in global points by `place`, from the primary display.
-        display: rune::DisplayTarget::Primary,
-        keys: KeyPolicy::OnDemand,
-        input: OverlayInput::All,
-        ..Default::default()
-    })
-    .on_key(on_key)
-    .on_focus(on_focus);
+    let spec = OverlaySpec::new("VibeHex add to vocabulary", SIZE, view)
+        .edge(ScreenEdge::Top)
+        .margin(MARGIN)
+        .align(rune::Align::Center)
+        .interactive(true)
+        .options(OverlayOptions {
+            placement: Some(OverlayPlacement::Edge {
+                edge: ScreenEdge::Top,
+                margin: MARGIN,
+                align: rune::Align::Center,
+                inset: 0.0,
+            }),
+            // Placed in global points by `place`, from the primary display.
+            display: rune::DisplayTarget::Primary,
+            keys: KeyPolicy::OnDemand,
+            input: OverlayInput::All,
+            ..Default::default()
+        })
+        .on_key(on_key)
+        .on_focus(on_focus);
     let card = Card {
         heard: TextEdit::default(),
         term: TextEdit::default(),

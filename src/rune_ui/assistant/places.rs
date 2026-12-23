@@ -12,8 +12,9 @@
 //! Opening one selects its pane (and its Settings view, or its Labs card),
 //! lights the titles the path names inside it, section and row, the way a
 //! cited passage is lit, and lands the deepest one a third of the way down.
-//! A title folded under Advanced opens the fold. The light stays until
-//! another pane is chosen, and Back to Assistant leads home.
+//! The light stays until another pane is chosen, and Back to Assistant
+//! leads home. The names the settings had before the window of 2026-12-22
+//! ([`MOVED`], [`GONE`]) still find their rows, and read in today's words.
 
 use std::cell::RefCell;
 
@@ -21,10 +22,58 @@ use rune::{El, TextHighlight, Tx};
 
 use super::super::Ui;
 use super::super::controls::Paint;
+use super::super::labs;
 use super::super::sidebar::Pane;
-use super::super::{general, labs};
 use crate::assistant::changes::names::{Home, WHERE};
 use crate::desktop::i18n::{tr, tr_window};
+
+/// General's old section and row titles, and today's: earlier answers, the
+/// release notes and people still say them.
+const MOVED: &[(&str, &str)] = &[
+    ("Application", "App"),
+    ("Audio", "Microphone"),
+    (
+        "Avoid Bluetooth microphones",
+        "Prefer the Mac's mic over AirPods",
+    ),
+    ("Clear history", "Delete all history"),
+    ("Dictation", "Transcription"),
+    ("Dictation HUD", "Recording indicator"),
+    ("Enhanced screen vocabulary", "Use names on screen"),
+    ("History retention", "Keep history for"),
+    ("Interface language", "App language"),
+    ("Language", "Dictation language"),
+    ("Launch at login", "Open VibeHex at login"),
+    ("Learn from corrections", "Learn from your fixes"),
+    ("Pasting", "Shortcut"),
+    ("Retention", "Keep history for"),
+    ("Shortcut mode", "Shortcut behavior"),
+    ("Shortcuts", "Shortcut"),
+    ("Show Dock icon", "Show in Dock"),
+    ("Sound set", "Dictation sounds"),
+    ("Sound volume", "Dictation sounds"),
+    ("Sounds", "Dictation sounds"),
+    ("Turn off the mic when not dictating", "Keep the mic ready"),
+    ("Update channel", "Get Dev builds"),
+    ("Words on screen", "Use names on screen"),
+];
+
+/// General's old groupings that hold nothing now: a path through one goes on
+/// to what it names next.
+const GONE: &[&str] = &["Advanced", "Output"];
+
+/// A title inside `pane` as the window has it today; `None` for a grouping
+/// that is gone.
+fn today(pane: Pane, title: &str) -> Option<&str> {
+    if pane != Pane::General {
+        return Some(title);
+    }
+    if GONE.iter().any(|gone| is(title, gone)) {
+        return None;
+    }
+    let moved = MOVED.iter().find(|(old, _)| is(title, old));
+    Some(moved.map_or(title, |(_, new)| *new))
+}
 
 /// The titles a place link lights in its pane, outermost first, each in
 /// the lowercase forms it may show in; and whether it still has to land.
@@ -110,6 +159,10 @@ impl Known {
                 known.add(name, within(pane, &path));
             }
         }
+        // An old name alone, when it is too long to mean anything else.
+        for (old, _) in MOVED.iter().filter(|(old, _)| old.contains(' ')) {
+            known.add(old, within(Pane::General, &[old]));
+        }
         known
     }
 
@@ -153,6 +206,13 @@ impl Known {
                     .find(|(title, _)| Some(title) == lab.as_ref())
                 {
                     found = lab.clone();
+                } else if let Some(moved) = lab
+                    .as_deref()
+                    .and_then(|title| self.find(title))
+                    .filter(|spot| matches!(spot.to, To::Pane(..)) && !spot.lit.is_empty())
+                {
+                    // A lab that is part of VibeHex now: where its row is.
+                    found = moved.clone();
                 }
             }
             To::Labs(Some(_)) => {}
@@ -169,14 +229,38 @@ impl Known {
     /// the model wrote in English in the window's words, so a Russian
     /// window reads **Основные › Словарь**, not **General › Vocabulary**.
     pub(in super::super) fn shown(&self, name: &str) -> Option<String> {
-        self.resolve(name)?;
+        let spot = self.resolve(name)?;
+        let first = name.split('›').next().unwrap_or_default();
+        let pane = match spot.to {
+            To::Pane(pane, _) => Some(pane),
+            To::Labs(_) => None,
+        };
+        // Named as a lab, and a row of a pane now: the row's own path.
+        if let Some(pane) = pane.filter(|_| is(first, "Labs")) {
+            let parts: Vec<&str> = english_name(pane)
+                .into_iter()
+                .chain(spot.lit.iter().map(String::as_str))
+                .map(tr_window)
+                .collect();
+            return Some(parts.join(" › "));
+        }
+        let whole = !name.contains('›');
         let parts: Vec<String> = name
             .split('›')
-            .map(|part| {
+            .enumerate()
+            .filter_map(|(index, part)| {
                 let words = part.trim();
                 let bare = words.trim_end_matches([':', '.']);
-                let shown = format!("{}{}", tr_window(bare), &words[bare.len()..]);
-                part.replacen(words, &shown, 1)
+                let named = match pane {
+                    // The pane itself keeps its name; what follows it, or
+                    // an old name alone, reads as the row does today.
+                    Some(pane) if index > 0 || (whole && !spot.lit.is_empty()) => {
+                        today(pane, bare)?
+                    }
+                    _ => bare,
+                };
+                let shown = format!("{}{}", tr_window(named), &words[bare.len()..]);
+                Some(part.replacen(words, &shown, 1))
             })
             .collect();
         Some(parts.join("›"))
@@ -200,10 +284,14 @@ fn within(pane: Pane, parts: &[&str]) -> Spot {
         .first()
         .and_then(|first| views.iter().position(|view| is(first, view)));
     let rest = if view.is_some() { &parts[1..] } else { parts };
-    spot(
-        To::Pane(pane, view == Some(1)),
-        rest.iter().map(|part| (*part).to_owned()).collect(),
-    )
+    let mut lit: Vec<String> = rest
+        .iter()
+        .filter_map(|part| today(pane, part))
+        .map(str::to_owned)
+        .collect();
+    // An old name beside its new one names the same row.
+    lit.dedup();
+    spot(To::Pane(pane, view == Some(1)), lit)
 }
 
 /// The panes a place can be in, by their English names.
@@ -220,8 +308,12 @@ fn panes() -> Vec<(Pane, &'static str)> {
         (Pane::WhatsNew, "What's new"),
     ];
     #[cfg(hex_capture)]
-    // Captures is one of Annotate's tabs now: a place named in it opens Annotate.
-    panes.extend([(Pane::Annotate, "Annotate"), (Pane::Annotate, "Captures")]);
+    // Annotate and Captures are parts of Capture now: their names open it.
+    panes.extend([
+        (Pane::Capture, "Capture"),
+        (Pane::Capture, "Annotate"),
+        (Pane::Capture, "Captures"),
+    ]);
     panes
 }
 
@@ -241,7 +333,7 @@ fn pane_of(home: Home) -> Option<Pane> {
         Home::Meetings => Some(Pane::Meetings),
         Home::Files => Some(Pane::Files),
         #[cfg(hex_capture)]
-        Home::Annotate => Some(Pane::Annotate),
+        Home::Annotate => Some(Pane::Capture),
         // Labs' own names come from its rows.
         _ => None,
     }
@@ -336,33 +428,11 @@ fn open_from(ui: &mut Ui, spot: &Spot, from: Option<(u32, f32)>, tx: &mut Tx) {
             .collect(),
         land: true,
     });
-    unfold(ui);
     land(ui, tx);
 }
 
-/// Opens the pane's Advanced fold when what the place lights is under it.
-fn unfold(ui: &mut Ui) {
-    let pane = ui.pane;
-    let Some(deepest) = ui.place.as_ref().map(|lit| lit.titles.len() - 1) else {
-        return;
-    };
-    if ui.labs_open
-        || !matches!(pane, Pane::General | Pane::Meetings)
-        || general::advanced_open(ui, pane)
-    {
-        return;
-    }
-    let folded = probe(ui);
-    if folded == Some(deepest) {
-        return;
-    }
-    ui.advanced.push(pane);
-    if probe(ui) <= folded {
-        ui.advanced.retain(|open| *open != pane);
-    }
-}
-
-/// The deepest title the pane as it is now lights.
+/// The deepest title the pane as it is now lights, for tests.
+#[cfg(test)]
 fn probe(ui: &Ui) -> Option<usize> {
     let titles = ui.place.as_ref()?.titles.clone();
     let mut layer = Vec::new();

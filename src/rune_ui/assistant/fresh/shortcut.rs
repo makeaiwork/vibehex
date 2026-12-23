@@ -59,7 +59,7 @@ pub(super) fn line(
         recorder(
             p,
             "shortcut-keys",
-            (face, listening),
+            (face, listening, None),
             item.shortcut.as_ref(),
             none,
             move |ui: &mut Ui| keys::record(ui, at, index, TARGET),

@@ -64,7 +64,7 @@ pub(super) fn push(
     };
     Button::new(label)
         .variant(variant)
-        .on_press_tx(press)
+        .on_press(press)
         .build_small_push(p.k)
         .key(key)
 }

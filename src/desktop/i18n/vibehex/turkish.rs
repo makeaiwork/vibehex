@@ -21,7 +21,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Lower every app", "Her uygulamanın sesini kıs"),
     ("Rewrite dictations with OpenRouter or a local server such as LM Studio or Ollama, set up in Output", "Dikteleri OpenRouter veya LM Studio ya da Ollama gibi yerel bir sunucuyla yeniden yazın; Çıktı bölümünden ayarlanır"),
     ("Edit the whole Vocabulary as text, one term per line as Term | sounds like, to paste, fix, or delete many terms at once", "Kelime listesinin tamamını metin olarak düzenleyin; her satırda bir terim, Term | sounds like biçiminde. Böylece birçok terimi aynı anda yapıştırabilir, düzeltebilir veya silebilirsiniz"),
-    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI and the other starred Labs features except Stop shortcut. Off takes back the terms, fixes, and instructions", "Ayarlarınıza Claude Code, GitHub ve MCP gibi 91 terim, Rusça kelime düzeltmeleri ve temizleme talimatları ekler; Yapay zekâ ile temizle'yi ve Durdurma kısayolu dışındaki diğer yıldızlı Labs özelliklerini açar. Kapatıldığında terimleri, düzeltmeleri ve talimatları geri alır"),
+    ("Adds 91 terms such as Claude Code, GitHub, and MCP, Russian word fixes, and cleanup instructions to your settings, and turns on Clean up with AI. Off takes back the terms, fixes, and instructions", "Ayarlarınıza Claude Code, GitHub ve MCP gibi 91 terim, Rusça kelime düzeltmeleri ve temizleme talimatları ekler; Yapay zekâ ile temizle'yi açar. Kapatıldığında terimleri, düzeltmeleri ve talimatları geri alır"),
     ("Select a misheard word in any app and press a shortcut to add it to Vocabulary with its right spelling, which also replaces the selection where the text can be edited", "Herhangi bir uygulamada yanlış duyulmuş bir kelimeyi seçip bir kısayola basarak doğru yazımıyla Kelime listesine ekleyin; metin düzenlenebiliyorsa seçim de değiştirilir"),
     ("While AI cleanup takes a while, a bar in place of the HUD shows how far it is, with Paste now to paste the part already cleaned and the rest as transcribed", "Yapay zekâ temizliği uzun sürdüğünde göstergenin yerinde bir çubuk ne kadar ilerlediğini gösterir; Şimdi yapıştır, temizlenen kısmı ve kalanını yazıya döküldüğü gibi yapıştırır"),
     ("Drop audio and video files to transcribe them, clean them up, and rework the text with your own requests", "Ses ve video dosyalarını bırakarak yazıya dökün, temizleyin ve metni kendi isteklerinizle yeniden işleyin"),
@@ -33,4 +33,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Added in VibeHex", "VibeHex'te eklendi"),
     ("Reworked in VibeHex", "VibeHex'te yeniden işlendi"),
     ("Writing notes with {}…", "Notlar {} ile yazılıyor…"),
+    ("Dictations under a few words paste right away, without AI cleanup", "Birkaç kelimeden kısa dikteler, yapay zekâ temizliği olmadan hemen yapıştırılır"),
+    ("Shorter than, in words", "Şundan kısa, kelime olarak"),
+    ("Lets VibeHex turn down apps macOS can't, such as on a monitor", "VibeHex'in, macOS'in kısamadığı uygulamaların sesini kısmasını sağlar, örneğin bir monitörde"),
 ];

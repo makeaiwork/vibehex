@@ -6,10 +6,15 @@ use std::path::Path;
 use color_eyre::eyre::{Result, eyre};
 
 use super::{
-    FINAL_PENDING_FILE, MeetingManifest, MeetingStatus, list_all, meeting_is_active,
-    notes_in_progress, now_ms, os, pending_final_transcripts, read_manifest, root, write_manifest,
+    FINAL_PENDING_FILE, MeetingManifest, MeetingStatus, final_transcript_exists, list_all,
+    meeting_is_active, notes_in_progress, now_ms, os, pending_final_transcripts, read_manifest,
+    root, write_manifest,
 };
 use crate::app_settings::MeetingRetention;
+
+/// VibeHex: the microphone without the speakers' echo, which Listen to the
+/// recording saves beside the tracks (`FILE` in `files/speaker_echo.rs`).
+pub(super) const CLEANED_MICROPHONE: &str = "microphone.echo-cancelled.wav";
 
 /// Every meeting whose final transcript is still owed: one with a
 /// `final.pending` marker, or one the launch recovery will finish while it
@@ -161,15 +166,30 @@ pub fn audio_expired(
 
 /// Moves the WAV tracks of meetings past a separate audio retention to the
 /// Trash, keeping their transcripts, notes, summary, and exported Markdown.
-/// One that is not Complete, has a pending final transcript, is recording,
-/// or is writing notes stays for a later pass. Returns how many lost audio.
+/// One that is not Complete, has a pending or missing final transcript, is
+/// recording, or is writing notes stays for a later pass. Returns how many
+/// lost audio.
 pub fn expire_audio(chosen: Option<MeetingRetention>) -> Result<usize> {
+    let meetings = list_all()?;
+    let root = root()?;
+    // VibeHex: before it knew that file, this left the cleaned microphone of
+    // meetings whose audio it had removed. The recording is gone by the
+    // person's own choice, so the copy goes too, whatever is chosen now.
+    for id in cleaned_microphones_left(&root, &meetings) {
+        match trash_audio_tracks(&root.join(id), notes_in_progress, os::move_to_trash) {
+            Ok(()) => tracing::info!(
+                meeting = id,
+                "moved a leftover microphone copy to the Trash"
+            ),
+            Err(error) => {
+                tracing::info!(%error, meeting = id, "kept a leftover microphone copy for now");
+            }
+        }
+    }
     let Some(chosen) = chosen else {
         return Ok(0);
     };
-    let meetings = list_all()?;
     let pending = awaiting_final_transcript(&meetings);
-    let root = root()?;
     let mut removed = 0;
     for id in audio_expired_meetings(&meetings, chosen, &pending, now_ms()) {
         match trash_audio_tracks(&root.join(id), notes_in_progress, os::move_to_trash) {
@@ -204,8 +224,23 @@ pub(super) fn audio_expired_meetings<'a>(
         .collect()
 }
 
+/// VibeHex: the meetings whose audio was removed while its cleaned
+/// microphone stayed behind.
+pub(super) fn cleaned_microphones_left<'a>(
+    root: &Path,
+    meetings: &'a [MeetingManifest],
+) -> Vec<&'a str> {
+    meetings
+        .iter()
+        .filter(|meeting| meeting.audio_removed_at_ms.is_some())
+        .map(|meeting| meeting.id.as_str())
+        .filter(|id| root.join(id).join(CLEANED_MICROPHONE).exists())
+        .collect()
+}
+
 /// Moves only a finished meeting's WAV tracks to the Trash and records it in
-/// the manifest; its text and Markdown stay.
+/// the manifest; its text and Markdown stay. VibeHex: the cleaned microphone
+/// goes with them, and goes alone when an earlier pass left it behind.
 pub(super) fn trash_audio_tracks(
     directory: &Path,
     notes_busy: impl Fn(&str) -> bool,
@@ -218,11 +253,19 @@ pub(super) fn trash_audio_tracks(
     if directory.join(FINAL_PENDING_FILE).exists() {
         return Err(eyre!("its final transcript is still pending"));
     }
+    // The WAVs are the only way to rebuild a transcript that went missing.
+    if !final_transcript_exists(directory) {
+        return Err(eyre!("its final transcript is missing"));
+    }
     if meeting_is_active(directory) != Some(false) {
         return Err(eyre!("the meeting is recording"));
     }
     if notes_busy(&manifest.id) {
         return Err(eyre!("its notes are being written"));
+    }
+    let cleaned = directory.join(CLEANED_MICROPHONE);
+    if cleaned.exists() {
+        move_to_trash(&cleaned)?;
     }
     if manifest.audio_removed_at_ms.is_some() {
         return Ok(());

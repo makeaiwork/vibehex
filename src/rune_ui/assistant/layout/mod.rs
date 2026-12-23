@@ -23,6 +23,7 @@ pub(super) const RULES: Rules = Rules {
         "list",
         "listbox",
         "assistant-scroll",
+        "assistant-settings-scroll",
         "whats-new-scroll",
     ],
     floats: &[
@@ -48,6 +49,10 @@ pub(super) const RULES: Rules = Rules {
         (
             "dictation-hotkey",
             "General's shortcut recorder, 3 pt wider than its control: a place Assistant opens, not its surface",
+        ),
+        (
+            "paste-last-hotkey",
+            "the same recorder on General's Paste last dictation row",
         ),
     ],
     cuts: &[

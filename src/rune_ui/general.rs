@@ -1,9 +1,7 @@
-//! The General pane: one card of the basics (shortcut, speech model,
-//! language, microphone, launch at login), each row led by an icon, and
-//! every other setting behind the pane's Advanced fold. Also the pieces the
-//! other panes' rows share: the fold, the quiet select, and the shortcut's
-//! keys.
+//! General starts with the shortcut, language and model. Agent prompts follow,
+//! then the microphone and playback controls together in Audio.
 
+use crate::rune_ui::lists::row_button;
 use std::path::Path;
 use std::time::Duration;
 
@@ -13,9 +11,8 @@ use rune_kit::{Placement, Select, SelectAppearance};
 #[cfg(target_os = "macos")]
 use super::controls::icon_button;
 use super::controls::{
-    self, ButtonKind, CardRow, DEVICE_SELECT_WIDTH, KeySize, METRICS, Paint, button, card, folding,
-    icon_described_row, icon_row, icon_toggle_row, key_tray, keycap, note, pressable_row,
-    quiet_button, row_switch, value_button, value_font,
+    self, ButtonKind, CardRow, DEVICE_SELECT_WIDTH, KeySize, Paint, folding, icon_described_row,
+    icon_row, icon_toggle_row, keycap, note, pressable_row, row_switch, value_button, value_font,
 };
 use super::icons::*;
 use super::lists::{PermissionControl, permission_control, slider};
@@ -33,20 +30,26 @@ use crate::transcription::models as transcription_models;
 
 pub(in crate::rune_ui) mod chinese;
 mod model_switch;
+pub(in crate::rune_ui) mod my_languages;
 mod page;
+mod page_v2;
 mod shortcuts;
+pub(in crate::rune_ui) mod vibehex_rows;
 
 /// Labs › More dictation shortcuts (macOS): General's extra shortcut rows.
 #[cfg(target_os = "macos")]
 mod extra_shortcuts;
 
-pub(super) use self::page::pane;
+pub(super) use self::page::{pane, shows_keep_audio};
+pub(super) use self::page_v2::{search_copy, search_group};
 pub(super) use self::shortcuts::shortcut_rows;
 
 // ---------------------------------------------------------------------------
 // The basics
 
-pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
+/// The basics rows, which General spreads over its groups.
+fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
+    use super::platform_settings::{SIDES, picked_side, side_binding};
     let model = transcription_models::definition(ui.settings.transcription.model);
     let mut rows = Vec::<CardRow>::new();
     if ui.records_shortcuts() {
@@ -55,13 +58,31 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
             p,
             "dictation-shortcut",
             &KEYBOARD,
-            tr("Shortcut"),
+            tr("Dictation shortcut"),
             ShortcutTarget::Dictation,
             None,
         ));
         rows.push(super::shortcut_mode::row(ui, p).into());
-        // Toggle has a cancel shortcut; Hold has none.
-        if ui.settings.shortcut_mode == crate::dictation::ShortcutMode::Toggle {
+        if let Some(side) = picked_side(ui, ShortcutTarget::Dictation) {
+            rows.push(page_v2::side_row(
+                ui,
+                p,
+                "dictation-side",
+                side,
+                |ui, index| {
+                    let target = ShortcutTarget::Dictation;
+                    if let Some(candidate) = side_binding(&ui.settings, target, SIDES[index]) {
+                        ui.update(|settings| s::set_binding(settings, target, candidate));
+                    }
+                },
+                layer,
+            ));
+        }
+        // Toggle has a cancel shortcut; the other modes have one only while
+        // Labs › Cancel in any mode is on.
+        if ui.settings.shortcut_mode == crate::dictation::ShortcutMode::Toggle
+            || ui.settings.cancel_in_any_mode()
+        {
             let (_, cancel) = page::cancel_rows(ui, p);
             rows.extend(cancel);
         }
@@ -75,7 +96,7 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
                 &KEYBOARD,
                 tr("Second dictation shortcut"),
                 ShortcutTarget::SecondDictation,
-                Some(tr("Dictates like the shortcut above")),
+                None,
             ));
         }
         // Labs › Model switch shortcut: one key that swaps dictation to the
@@ -100,7 +121,9 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
                 &KEYBOARD,
                 tr("Terminal paste shortcut"),
                 ShortcutTarget::TerminalPaste,
-                Some(tr("Dictates like the shortcut above")),
+                Some(tr(
+                    "Another dictation shortcut that always pastes with Ctrl+Shift+V",
+                )),
             ));
         }
         // Labs › Stop shortcut (macOS): another key finishes what a shortcut started.
@@ -134,11 +157,14 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
             rows.push(row.into());
         }
     }
-    // While none is installed, the one on its way: the first run's pick
-    // downloads before it is the saved model.
+    // VibeHex: while none is installed, the one on its way: the first run's
+    // pick downloads before it is the saved model.
     let named = missing_model(ui)
         .and_then(|_| super::onboarding::awaited_model(ui))
         .map_or_else(|| model.name.clone(), |awaited| awaited.name.clone());
+    rows.push(language_row(ui, p, layer).into());
+    rows.extend(chinese::rows(ui, p, layer));
+    rows.extend(my_languages::rows(ui, p, layer));
     let picker_button = value_button(
         p,
         "transcription-control",
@@ -191,7 +217,7 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
                         .w(120.0),
                 ),
                 None => controls
-                    .child(button(
+                    .child(row_button(
                         p,
                         "transcription-download",
                         tr("Download"),
@@ -222,35 +248,8 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
         )
         .into(),
     );
-    if let Some(row) = language_row(ui, p, layer) {
-        rows.push(row.into());
-    }
-    rows.extend(chinese::rows(ui, p, layer));
     rows.extend(super::picker::cloud::general_rows(ui, p)); // VibeHex: its key and prompt
-    let vocabulary_note = super::vocabulary::unused_note(ui);
-    rows.push(
-        icon_row(
-            p,
-            "vocabulary",
-            &BOOK,
-            tr("Vocabulary"),
-            vocabulary_note.as_deref(),
-            value_button(
-                p,
-                "vocabulary-control",
-                tr("Vocabulary"),
-                &super::vocabulary::summary(ui),
-                &rune_theme_opencode::icons::CHEVRON_RIGHT,
-                super::vocabulary::open,
-            ),
-        )
-        .into(),
-    );
-    rows.extend(microphone_rows(ui, p, layer));
-    let (_, row) = microphone_release_row(ui, p);
-    rows.push(row);
-    rows.extend(launch_at_login_rows(ui, p));
-    (!rows.is_empty()).then(|| card(p, "basics", rows))
+    rows
 }
 
 /// The selected speech model's download, while it is not installed, so
@@ -291,7 +290,7 @@ fn configure_shortcuts_row(ui: &Ui, p: Paint) -> Option<El> {
                 &KEYBOARD,
                 tr("Desktop shortcuts"),
                 Some(tr("Change the keys your desktop gave VibeHex")),
-                button(
+                row_button(
                     p,
                     "configure-shortcuts-control",
                     tr("Open"),
@@ -302,41 +301,20 @@ fn configure_shortcuts_row(ui: &Ui, p: Paint) -> Option<El> {
         })
 }
 
-/// Whether the microphone closes between dictations, beside the microphone
-/// picker: one switch, no confirmation, and a line saying what it means
-/// (issues 61 and #870's copy). The default keeps it ready.
-fn microphone_release_row(ui: &Ui, p: Paint) -> (&'static str, CardRow) {
-    let release = ui.settings.release_microphone_while_idle;
-    let description = if release {
-        tr("The mic opens only while you dictate; the first moment can be clipped")
-    } else {
-        tr("The mic stays ready so dictation starts instantly; your system shows it in use")
-    };
-    (
-        description,
-        icon_toggle_row(
-            p,
-            "microphone-mode",
-            &ZAP,
-            tr("Turn off the mic when not dictating"),
-            description,
-            release,
-            |ui: &mut Ui| {
-                let release = !ui.settings.release_microphone_while_idle;
-                ui.update(|settings| settings.release_microphone_while_idle = release);
-            },
-        )
-        .into(),
-    )
-}
-
-/// Labs › Also pause the browser's permission, under Pause media on macOS:
-/// Hex hears the browser through System Audio Recording, asked for here,
-/// never while you dictate.
-fn pause_browser_rows(ui: &Ui, p: Paint) -> Vec<El> {
-    let on = ui.settings.pause_browser_media;
+/// Also pause the browser, under Pause media on macOS, and its permission:
+/// VibeHex hears the browser through System Audio Recording, asked for here,
+/// never while you dictate. VibeHex: the switch is here, not in Labs.
+fn pause_browser_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
+    use crate::labs::Feature::PauseBrowser;
     let mut rows = Vec::new();
-    if on {
+    rows.extend(vibehex_rows::switch(
+        ui,
+        p,
+        &GLOBE,
+        PauseBrowser,
+        "pause-browser",
+    ));
+    if ui.settings.pause_browser_media {
         let control = if ui.platform.system_audio {
             PermissionControl::Allowed
         } else if ui.platform.asked(PermissionKind::SystemAudio) {
@@ -344,79 +322,63 @@ fn pause_browser_rows(ui: &Ui, p: Paint) -> Vec<El> {
         } else {
             PermissionControl::Allow
         };
-        rows.push(icon_row(
-            p,
-            "pause-browser-audio",
-            &SPEAKER,
-            tr("Screen & System Audio Recording"),
-            Some(tr("Lets VibeHex hear whether a tab is playing")),
-            permission_control(
+        rows.push(
+            icon_row(
                 p,
-                "pause-browser-allow",
-                control,
-                ButtonKind::Secondary,
-                |ui: &mut Ui| ui.ask(PlatformRequest::SystemAudio),
-            ),
-        ));
+                "pause-browser-audio",
+                &SPEAKER,
+                tr("Screen & System Audio Recording"),
+                Some(tr("Lets VibeHex hear whether a tab is playing")),
+                permission_control(
+                    p,
+                    "pause-browser-allow",
+                    control,
+                    ButtonKind::Secondary,
+                    |ui: &mut Ui| ui.ask(PlatformRequest::SystemAudio),
+                ),
+            )
+            .into(),
+        );
     }
     rows
 }
 
-/// The model's languages as a quiet select, or the fallback note when
-/// switching to a single-language model changed the saved language.
-fn language_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
+/// The dictation language, always offered above Speech model so any language
+/// is one pick away even while a single-language model runs.
+fn language_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     let selection = &ui.settings.transcription;
-    let model = transcription_models::definition(selection.model);
-    let current = transcription_models::language_name(&selection.language);
-    let codes = transcription_models::menu_order(&model.language_choices());
+    let codes = super::picker::language_choices(ui);
+    let labels: Vec<&'static str> = codes
+        .iter()
+        .map(|code| transcription_models::language_name(code))
+        .collect();
+    let selected = codes
+        .iter()
+        .position(|code| *code == selection.language)
+        .unwrap_or(0);
+    let control = pick_select(
+        ui,
+        p,
+        "transcription-language",
+        tr("Language"),
+        labels,
+        selected,
+        move |ui, index| {
+            if let Some(code) = codes.get(index).copied() {
+                super::picker::choose_language(ui, code);
+            }
+        },
+        layer,
+    );
     let fallback = super::picker::fallback_note(ui);
-    if codes.len() <= 1 && fallback.is_none() {
-        return None;
-    }
-    let control = if codes.len() <= 1 {
-        row()
-            .key("transcription-language-control")
-            .h(24.0)
-            .center_y()
-            .child(
-                text(current.to_string())
-                    .key("value")
-                    .font(value_font(p))
-                    .color(p.faint()),
-            )
-    } else {
-        let labels: Vec<&'static str> = codes
-            .iter()
-            .map(|code| transcription_models::language_name(code))
-            .collect();
-        let selected = codes
-            .iter()
-            .position(|code| *code == selection.language)
-            .unwrap_or(0);
-        let menu_codes = codes.clone();
-        pick_select(
-            ui,
-            p,
-            "transcription-language",
-            tr("Language"),
-            labels,
-            selected,
-            move |ui, index| {
-                if let Some(code) = menu_codes.get(index).copied() {
-                    super::picker::choose_language(ui, code);
-                }
-            },
-            layer,
-        )
-    };
-    Some(icon_row(
+    icon_row(
         p,
         "transcription-language",
         &LANGUAGES,
-        tr("Language"),
+        tr("Dictation language"),
         fallback.as_deref(),
         control,
-    ))
+    )
 }
 
 /// The microphone with the input it resolves to, why another input stands
@@ -450,12 +412,18 @@ fn microphone_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
         None => tr_fill("{} is off while the lid is closed", built_in),
     };
     let microphone_note = listed.and_then(|devices| match &settings.microphone {
+        // Linux records through ALSA's default device, which here goes to a
+        // sound card directly, so no listed microphone is reached (#3970).
+        _ if devices.default_bypasses_sound_server => Some(
+            tr("VibeHex is recording from another sound card, not this microphone. Install pipewire-alsa, then restart VibeHex.")
+                .to_owned(),
+        ),
         Some(_) if saved_off.is_some() => saved_off.map(lid_note),
         Some(_) => missing.map(|saved| {
             if mac {
-                tr_fill("{} isn't connected; using your Mac's input", saved)
+                tr_fill("{} isn't connected. Using your Mac's input.", saved)
             } else {
-                tr_fill("{} isn't connected; using the system input", saved)
+                tr_fill("{} isn't connected. Using the system input.", saved)
             }
         }),
         None if devices.default_is_hex_microphone => default_name.map(|name| {
@@ -553,7 +521,7 @@ fn mic_value(ui: &Ui, p: Paint, microphone: &str, detail: Option<&str>, layer: &
         }
         menu = menu.item(item.on_select(move |ui: &mut Ui| (choice.choose)(ui)));
     }
-    menu.build(p.k, layer).mr(-9.0)
+    menu.build(p.k, layer).mr(-super::METRICS.value_bleed)
 }
 
 /// How often the microphone row follows the level while audio arrives.
@@ -734,7 +702,7 @@ fn launch_at_login_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
         .key("login-item-status")
         .font(controls::DESCRIPTION)
         .color(p.muted()),
-        Some(LoginItemStatus::RequiresApproval) => button(
+        Some(LoginItemStatus::RequiresApproval) => row_button(
             p,
             "launch-at-login-approval",
             tr("Open settings"),
@@ -747,7 +715,7 @@ fn launch_at_login_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
         p,
         "launch-at-login",
         &POWER,
-        tr("Launch at login"),
+        tr("Open VibeHex at login"),
         None,
         control,
     );
@@ -767,54 +735,113 @@ fn launch_at_login_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
     rows
 }
 
-// ---------------------------------------------------------------------------
-// Advanced
-
-/// How the shortcut triggers and the microphone's idle release.
-pub(super) fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
-    use super::platform_settings::{SIDES, picked_side, side_binding};
+/// Vocabulary and per-language recognition.
+fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
     let mut rows = Vec::<CardRow>::new();
-    if ui.records_shortcuts()
-        && let Some(side) = picked_side(ui, ShortcutTarget::Dictation)
-    {
-        rows.push(side_row(
-            ui,
+    let vocabulary_note = super::vocabulary::unused_note(ui);
+    let vocabulary_note = vocabulary_note
+        .as_deref()
+        .or(Some(tr("Names and terms VibeHex should spell your way")));
+    rows.push(
+        icon_row(
             p,
-            "dictation-side",
-            side,
-            |ui, index| {
-                let target = ShortcutTarget::Dictation;
-                if let Some(candidate) = side_binding(&ui.settings, target, SIDES[index]) {
-                    ui.update(|settings| s::set_binding(settings, target, candidate));
-                }
-            },
-            layer,
-        ));
-    }
-    // Labs › Switch model with keyboard language: its mappings, while on.
+            "vocabulary",
+            &BOOK,
+            tr("Vocabulary"),
+            vocabulary_note,
+            value_button(
+                p,
+                "vocabulary-control",
+                tr("Vocabulary"),
+                &super::vocabulary::summary(ui),
+                &rune_theme_opencode::icons::CHEVRON_RIGHT,
+                super::vocabulary::open,
+            ),
+        )
+        .into(),
+    );
+    // Labs › Switch model with keyboard language: its mappings, while on,
+    // under a row naming the lab, as Calendars heads the meetings under it.
     if ui.platform.caps.keyboard_model_switching {
         rows.push(folding(
             "input-source-mappings",
             if settings.keyboard_model_switching.enabled {
-                s::input_source_rows(ui, p, layer)
+                let mut mappings = vec![icon_row(
+                    p,
+                    "input-sources",
+                    &KEYBOARD,
+                    tr("Switch model with keyboard language"),
+                    None,
+                    el(),
+                )];
+                mappings.extend(s::input_source_rows(ui, p, layer));
+                mappings
             } else {
                 Vec::new()
             },
         ));
     }
+    if ui.platform.caps.screen_vocabulary {
+        rows.push(
+            icon_toggle_row(
+                p,
+                "screen-vocabulary",
+                &PANEL,
+                tr("Use names on screen"),
+                tr("Spells names from the window you're dictating into. Never saved"),
+                settings.screen_vocabulary,
+                |ui: &mut Ui| {
+                    let enabled = !ui.settings.screen_vocabulary;
+                    ui.update(|settings| settings.screen_vocabulary = enabled);
+                },
+            )
+            .into(),
+        );
+    }
+    if ui.platform.caps.learn_from_corrections {
+        rows.push(
+            icon_toggle_row(
+                p,
+                "learn-from-corrections",
+                &PEN,
+                tr("Learn from your fixes"),
+                tr("When you correct a pasted word, VibeHex adds it to Vocabulary"),
+                settings.learn_from_corrections,
+                |ui: &mut Ui| {
+                    let enabled = !ui.settings.learn_from_corrections;
+                    ui.update(|settings| settings.learn_from_corrections = enabled);
+                },
+            )
+            .into(),
+        );
+    }
+    // macOS runs its models on Metal or Apple's speech engine.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    if ui.platform.caps.os != super::platform::Os::Macos {
+        rows.push(speech_engine_row(ui, p, layer));
+    }
+    rows.push(page_v2::indicator_row(ui, p, layer));
+    rows
+}
+
+/// The input device and what happens to other audio during dictation.
+fn audio(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
+    let settings = &ui.settings;
+    let mut rows = microphone_rows(ui, p, layer);
+    rows.push(page_v2::keep_mic_ready_row(ui, p));
     rows.push(
         icon_toggle_row(
             p,
             "avoid-bluetooth-microphone",
             &BLUETOOTH,
             if ui.platform.caps.os == super::platform::Os::Macos {
-                tr("Use the Mac's microphone instead of Bluetooth")
+                tr("Prefer the Mac's mic over AirPods")
             } else {
-                tr("Use another microphone instead of Bluetooth")
+                tr("Prefer another mic over Bluetooth")
             },
-            tr("Keeps AirPods and other headsets out of call-quality audio"),
-            settings.avoid_bluetooth_microphone,
+            tr("Bluetooth headsets sound worse while their mic is on"),
+            ui.settings.avoid_bluetooth_microphone,
             |ui: &mut Ui| {
                 let enabled = !ui.settings.avoid_bluetooth_microphone;
                 ui.update(|settings| settings.avoid_bluetooth_microphone = enabled);
@@ -822,52 +849,13 @@ pub(super) fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> 
         )
         .into(),
     );
-    // macOS runs its models on Metal or Apple's speech engine.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    if ui.platform.caps.os != super::platform::Os::Macos {
-        rows.push(speech_engine_row(ui, p, layer));
-    }
-    rows
-}
-
-/// Paste last, what happens to other audio while dictating, the HUD, and
-/// terminal paste (Linux and Windows).
-pub(super) fn output(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
-    let settings = &ui.settings;
-    let mut rows = Vec::<CardRow>::new();
-    if ui.records_shortcuts() {
-        rows.extend(shortcut_rows(
-            ui,
-            p,
-            "paste-last",
-            &PASTE,
-            tr("Paste last dictation"),
-            ShortcutTarget::PasteLast,
-            None,
-        ));
-        // VibeHex: Labs › Add to vocabulary from a selection (macOS).
-        #[cfg(target_os = "macos")]
-        if crate::labs::Feature::VocabularyQuickAdd.on(&ui.settings) {
-            rows.extend(shortcut_rows(
-                ui,
-                p,
-                "vocabulary-add",
-                &BOOK,
-                tr("Add selection to vocabulary"),
-                ShortcutTarget::VocabularyAdd,
-                Some(tr(
-                    "Select a misheard word anywhere, then press this shortcut",
-                )),
-            ));
-        }
-    }
     let behaviors = RecordingAudioBehavior::ALL;
     rows.push(pick_row(
         ui,
         p,
         "while-dictating",
         &MUTE,
-        tr("While dictating"),
+        tr("Other audio while dictating"),
         behaviors
             .iter()
             .map(|behavior| tr(behavior.label()))
@@ -880,6 +868,11 @@ pub(super) fn output(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
             let behavior = RecordingAudioBehavior::ALL[index];
             if ui.settings.recording_audio_behavior != behavior {
                 ui.update(|settings| settings.recording_audio_behavior = behavior);
+                // VibeHex: Lower every app turns others down through the
+                // system audio tap, which macOS asks about.
+                if vibehex_rows::lowers_without_permission(ui) {
+                    ui.ask(PlatformRequest::SystemAudio);
+                }
             }
         },
         layer,
@@ -917,32 +910,41 @@ pub(super) fn output(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     if ui.platform.caps.os == super::platform::Os::Macos
         && settings.recording_audio_behavior == RecordingAudioBehavior::PauseMedia
     {
-        rows.extend(pause_browser_rows(ui, p).into_iter().map(CardRow::from));
+        rows.extend(pause_browser_rows(ui, p));
     }
-    rows.push(pick_row(
-        ui,
-        p,
-        "indicator",
-        &PANEL,
-        tr("Dictation HUD"),
-        vec![tr("Top"), tr("Bottom"), tr("Off")],
-        match settings.indicator_position {
-            IndicatorPosition::Top => 0,
-            IndicatorPosition::Bottom => 1,
-            IndicatorPosition::Hidden => 2,
-        },
-        |ui, index| {
-            let position = [
-                IndicatorPosition::Top,
-                IndicatorPosition::Bottom,
-                IndicatorPosition::Hidden,
-            ][index];
-            if ui.settings.indicator_position != position {
-                ui.update(|settings| settings.indicator_position = position);
-            }
-        },
-        layer,
-    ));
+    rows
+}
+
+/// Paste last and terminal paste (Linux and Windows).
+fn pasting(ui: &Ui, p: Paint) -> Vec<CardRow> {
+    let settings = &ui.settings;
+    let mut rows = Vec::<CardRow>::new();
+    if ui.records_shortcuts() {
+        rows.extend(shortcut_rows(
+            ui,
+            p,
+            "paste-last",
+            &PASTE,
+            tr("Paste last dictation"),
+            ShortcutTarget::PasteLast,
+            None,
+        ));
+        // VibeHex: Add to vocabulary from a selection (macOS).
+        #[cfg(target_os = "macos")]
+        if crate::labs::Feature::VocabularyQuickAdd.on(&ui.settings) {
+            rows.extend(shortcut_rows(
+                ui,
+                p,
+                "vocabulary-add",
+                &BOOK,
+                tr("Add selection to vocabulary"),
+                ShortcutTarget::VocabularyAdd,
+                Some(tr(
+                    "Select a misheard word anywhere, then press this shortcut",
+                )),
+            ));
+        }
+    }
     if ui.platform.caps.terminal_paste {
         rows.push(
             icon_toggle_row(
@@ -976,18 +978,18 @@ fn clipboard_note_shown(ui: &Ui) -> bool {
         && !crate::labs::Feature::GnomeClipboardRestore.on(&ui.settings)
 }
 
-/// Enable on launch (Linux and Windows), the Dock icon, sounds, the
+/// Login and launch, the Dock icon, sounds, the
 /// interface language, and the update channel.
 pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
-    let mut rows = Vec::<CardRow>::new();
+    let mut rows = launch_at_login_rows(ui, p);
     if ui.platform.caps.listener_control {
         rows.push(
             icon_toggle_row(
                 p,
                 "enable-on-launch",
                 &PLAY,
-                tr("Enable on launch"),
+                tr("Start listening when VibeHex opens"),
                 None,
                 settings.enable_on_launch,
                 |ui: &mut Ui| {
@@ -1004,8 +1006,8 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
                 p,
                 "dock-icon",
                 &DOCK,
-                tr("Show Dock icon"),
-                None,
+                tr("Show in Dock"),
+                tr("VibeHex always stays in the menu bar"),
                 settings.show_dock_icon,
                 |ui: &mut Ui| {
                     let show = !ui.settings.show_dock_icon;
@@ -1019,7 +1021,10 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
         format!(
             // VibeHex: no middle dot between words.
             "{} ({:.0}%)",
-            tr(settings.sound_theme.name()),
+            tr(settings
+                .sound_theme
+                .playing(crate::labs::Feature::RiseAndFallSounds.on(settings))
+                .name()),
             s::sound_volume(settings) * 100.0
         )
     } else {
@@ -1030,8 +1035,8 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
             p,
             "sound-set",
             &VOLUME,
-            tr("Sounds"),
-            None,
+            tr("Dictation sounds"),
+            Some(tr("Play when dictation starts and stops")),
             value_button(
                 p,
                 "sound-set-control",
@@ -1049,7 +1054,7 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
         p,
         "interface-language",
         &GLOBE,
-        tr("Interface language"),
+        tr("App language"),
         languages.iter().map(|(_, name)| tr(name)).collect(),
         languages
             .iter()
@@ -1064,81 +1069,17 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
         layer,
     ));
     if s::updates_itself(ui) {
-        let shown = settings
-            .updates
-            .channel
-            .unwrap_or_else(crate::updater::build_channel);
-        rows.push(pick_row(
-            ui,
-            p,
-            "update-channel",
-            &REFRESH,
-            tr("Update channel"),
-            UpdateChannel::ALL
-                .iter()
-                .map(|channel| tr(channel.label()))
-                .collect(),
-            UpdateChannel::ALL
-                .iter()
-                .position(|item| *item == shown)
-                .unwrap_or(0),
-            |ui, index| {
-                // Choosing the channel already in effect saves nothing, so an
-                // unset channel keeps following the build.
-                let channel = UpdateChannel::ALL[index];
-                let shown = ui
-                    .settings
-                    .updates
-                    .channel
-                    .unwrap_or_else(crate::updater::build_channel);
-                if channel != shown
-                    && ui.update(|settings| settings.updates.channel = Some(channel))
-                {
-                    ui.send(Request::Desktop(DesktopAction::CheckForUpdates));
-                }
-            },
-            layer,
-        ));
+        rows.push(page_v2::dev_builds_row(ui, p));
     }
     rows
-}
-
-/// Left, Either, or Right for a modifier-only shortcut (macOS); sides that
-/// would collide with another shortcut are left out.
-pub(super) fn side_row(
-    ui: &Ui,
-    p: Paint,
-    key: &'static str,
-    side: crate::app_settings::ModifierSide,
-    pick: fn(&mut Ui, usize),
-    layer: &mut Vec<El>,
-) -> CardRow {
-    use super::platform_settings::SIDES;
-    pick_row(
-        ui,
-        p,
-        key,
-        &SIDE,
-        tr("Shortcut side"),
-        vec![tr("Left"), tr("Either"), tr("Right")],
-        SIDES.iter().position(|s| *s == side).unwrap_or(1),
-        pick,
-        layer,
-    )
 }
 
 // ---------------------------------------------------------------------------
 // Shared pieces
 
-/// Each pane's Advanced fold is closed until pressed.
+/// The optional details at the foot of a pane start closed.
 pub(super) fn advanced_open(ui: &Ui, pane: Pane) -> bool {
     ui.advanced.contains(&pane)
-}
-
-/// The disclosure for a pane's settings most people never change, which
-/// follow it.
-pub(super) fn advanced_toggle(ui: &Ui, p: Paint, pane: Pane) -> El {
-    disclosure_toggle(ui, p, pane, tr("Advanced"))
 }
 
 pub(super) fn disclosure_toggle(ui: &Ui, p: Paint, pane: Pane, label: &str) -> El {
@@ -1172,10 +1113,11 @@ pub(super) fn disclosure_link(
         .role("button")
         .label(label)
         .expanded(open)
-        .h(18.0)
-        .px(6.0)
-        .ml(METRICS.row_px - 6.0)
-        .gap(2.0)
+        .min_h(super::METRICS.row_h_compact)
+        .px(8.0)
+        // Bleed the fill past the heading, keeping the words above the rows.
+        .ml(tune!(p, heading_pad, super::METRICS.row_px) - 8.0)
+        .gap(4.0)
         .center_y()
         .self_start()
         .radius(p.k.radius.md)
@@ -1187,20 +1129,21 @@ pub(super) fn disclosure_link(
         .child(
             text(label)
                 .key("title")
-                .font(p.k.ty.ui.lh(16.0))
-                .color(c.text_muted),
+                .font(tune!(p, heading_font, heading_type, p.strong()))
+                .color(tune!(p, heading_ink, heading_color, c.text_muted)),
         )
         .child(
+            // The chevrons Labs' groups fold with.
             rune::icon(
                 if open {
-                    p.k.glyph.triangle_down
+                    &super::list_detail::UNFOLDED
                 } else {
-                    p.k.glyph.triangle_right
+                    &super::list_detail::FOLDED
                 },
                 14.0,
             )
             .key("arrow")
-            .color(c.icon_weaker),
+            .color(c.icon_muted),
         )
 }
 
@@ -1295,7 +1238,8 @@ fn speech_engine_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> CardRow {
     icon_row(
         p,
         "speech-engine",
-        &WAVE,
+        // Its own icon: the wave is Speech model's, a card above.
+        &ZAP,
         tr("Speech engine"),
         note.as_deref(),
         control,
@@ -1378,7 +1322,7 @@ pub(super) fn quiet_select(
             }
         })
         .build(p.k, layer)
-        .on_press_tx(super::controls::revealing_press(
+        .on_press(super::controls::revealing_press(
             open,
             format!("{key}-content"),
             Some(format!("option{selected}")),
@@ -1388,6 +1332,9 @@ pub(super) fn quiet_select(
         .a11y_value(current)
         .mr(-8.0)
 }
+
+/// The inset of an unbound shortcut's "Off" inside its button.
+const OFF_PX: f32 = 8.0;
 
 /// A shortcut's keys, pressed to record a new one; while recording, the
 /// recorder's prompt in their place.
@@ -1399,50 +1346,51 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
     recorder(
         p,
         s::hotkey_key(target),
-        (s::face(ui, target), listening),
+        (
+            s::face(ui, target),
+            listening,
+            s::can_turn_off(target).then_some(target),
+        ),
         s::binding(&ui.settings, target),
         tr("Off"),
         move |ui: &mut Ui| s::begin_capture(ui, target),
     )
 }
 
-/// A shortcut's keys in their tray, or `none` when it has none.
+/// A shortcut's keys, or `none` when it has none.
 pub(super) fn keys_tray(p: Paint, binding: Option<&HotkeyBinding>, none: &str) -> El {
     match binding {
-        Some(binding) => {
-            let caps = s::shortcut_caps(binding, false);
-            key_tray(
-                p,
-                "keys",
-                KeySize::Small,
-                caps.iter()
-                    .enumerate()
-                    .map(|(index, cap)| keycap(p, index, cap, KeySize::Small, false)),
-            )
-        }
-        None => row().key("off").h(24.0).px(8.0).center().child(
-            text(none.to_owned())
-                .key("label")
-                .font(value_font(p))
-                .color(p.faint()),
-        ),
+        Some(binding) => page_v2::shortcut_keys(p, &s::shortcut_caps(binding, false)),
+        None => row()
+            .key("off")
+            .h(s::RECORDER_HEIGHT)
+            .px(OFF_PX)
+            .center()
+            .child(
+                text(none.to_owned())
+                    .key("label")
+                    .font(value_font(p))
+                    .color(p.faint()),
+            ),
     }
 }
 
-/// The recorder keyed `key`: `binding`'s keys, pressed to record anew, or
-/// while `listening` the recorder's prompt (`face`). General's rows and
-/// Assistant's shortcuts card both draw it.
+/// VibeHex: the recorder keyed `key`: `binding`'s keys, pressed to record
+/// anew, or while `listening` the recorder's prompt (`face`), which offers
+/// to turn `erasable` off. General's rows and Assistant's shortcuts card
+/// (where nothing is erased) both draw it.
 pub(super) fn recorder(
     p: Paint,
     key: &str,
-    (face, listening): (Face, bool),
+    (face, listening, erasable): (Face, bool, Option<ShortcutTarget>),
     binding: Option<&HotkeyBinding>,
     none: &str,
     press: impl Fn(&mut Ui) + 'static,
 ) -> El {
     let c = &p.k.c;
+    let unbound = matches!(face, Face::Shortcut { .. }) && binding.is_none();
     let content = match face {
-        Face::Listening(_) => s::recorder_face(p, face, true).key("face"),
+        Face::Listening(_) => s::recorder_face(p, face, true, erasable).key("face"),
         Face::Shortcut { saved } => row()
             .key("face")
             .gap(4.0)
@@ -1460,7 +1408,9 @@ pub(super) fn recorder(
         .label(s::face_label(face))
         .center_y()
         .padding(2.0)
-        .mr(-3.0)
+        // A key tray ends on the control rail; "Off" has no tray, so its
+        // word does, and the hover fill hangs past it.
+        .mr(if unbound { -3.0 - OFF_PX } else { -3.0 })
         .radius(p.k.radius.md)
         // While listening, keys reach the recorder rather than pressing it again.
         .focusable(!listening)
@@ -1468,7 +1418,7 @@ pub(super) fn recorder(
         .on_press(press)
         .child(col().key("content").child(content));
     if listening {
-        button = button.fill(c.bg_button_neutral);
+        button = button.fill(page_v2::recording_fill(p));
     } else {
         button = button.hover(c.hover).press(c.pressed);
     }

@@ -1,28 +1,26 @@
 //! Assistant in the sidebar: one row at the bottom, and an icon at the
 //! folded rail's bottom. The face stands where the other items have an
-//! icon. It hovers and presses like the items above it, but its open pane
-//! shows without a fill (variant B of the Selected board): the face and the
-//! word turn bright, the word medium, and the pane's title says the rest. A
-//! fill there read as a separate bar apart from the navigation; the items at
-//! the top keep theirs. When something stopped working both carry a dot in
-//! the warning colour until Assistant opens (`suggestions::trouble`). The
-//! dot after an update is What's new's, the row under it (`sidebar`).
+//! tile, white with blue eyes. It hovers, presses and is selected like the
+//! items above it. When something stopped working both carry a dot in the
+//! warning colour until Assistant opens (`suggestions::trouble`). The dot
+//! after an update is What's new's, the newspaper beside the row
+//! (`sidebar::fold::news_button`).
 
 use rune::{El, Tx, col, el, row, text};
 
 use super::super::Ui;
 use super::super::controls::{Paint, status_dot};
-use super::super::sidebar::{NAV_ROW_GAP, Pane};
-use super::face::face;
+use super::super::sidebar::Pane;
+use super::super::sidebar_v2;
+use super::face::white_face;
 use crate::desktop::i18n::tr;
 
 const KEY: &str = "nav-assistant";
-/// The face is larger than the 16 pt icons above it (the Face board's
-/// `.asst`), in a taller row; its outline starts where their icons do and
-/// the word lands 2 pt right of their labels, the nearest a 24 pt face
-/// allows with room around it.
-const FACE: f32 = 24.0;
-const ROW_HEIGHT: f32 = 32.0;
+/// The face is 2 pt wider than the tiles above it, so it starts 1 pt before
+/// them and its centre stands under theirs; the word starts where their
+/// names do.
+const FACE: f32 = 26.0;
+const OVERHANG: f32 = 1.0;
 
 /// Whether its pane shows now.
 fn on(ui: &Ui) -> bool {
@@ -55,16 +53,10 @@ fn marking(ui: &Ui, p: Paint) -> Option<(String, El)> {
 }
 
 /// The face as the sidebar shows it: reading while an answer comes.
-fn glyph(ui: &Ui, p: Paint, on: bool, still: bool) -> El {
-    let c = &p.k.c;
+fn glyph(ui: &Ui, p: Paint, still: bool) -> El {
     let pane = &ui.assistant;
-    face(
-        "face",
-        FACE,
-        if on { c.icon_base } else { c.icon_muted },
-        c.icon_base,
-        pane.face.mood(pane.answering.is_some(), still),
-    )
+    let mood = pane.face.mood(pane.answering.is_some(), still);
+    white_face("face", FACE, p.k.dark, mood)
 }
 
 /// The sidebar row, in its slot: Assistant and its face.
@@ -78,37 +70,36 @@ pub(in super::super) fn item(ui: &Ui, p: Paint, still: bool) -> Option<El> {
         .key(KEY)
         .role("button")
         .label(tr("Assistant"))
-        .h(ROW_HEIGHT)
-        .radius(7.0)
-        // The other items: 6 + a 16 pt icon + 8 to the word, 30. Here the
-        // hexagon draws 3 pt inside its box: 3 + 24 + 5, 32.
-        .px(3.0)
-        .gap(5.0)
+        .h(sidebar_v2::ITEM_H)
+        .radius(sidebar_v2::RADIUS)
+        .px(sidebar_v2::INSET - OVERHANG)
+        .gap(sidebar_v2::LABEL_GAP - OVERHANG)
         .center_y()
         .press(c.pressed)
         .focusable(true)
         .focus_ring(2.0, -2.0, c.border_focus)
         .on_drag(select_on_down)
-        .on_press_tx(open)
+        .on_press(open)
         // The slot's hover, drawn on the item.
         .child(
             el().key("hover")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(7.0)
+                .radius(sidebar_v2::RADIUS)
                 .fill(c.hover)
                 .group_opacity(0.0, 1.0)
                 .a11y_hidden(),
         )
-        .child(glyph(ui, p, on, still))
+        .child(glyph(ui, p, still))
         .child(
             text(tr("Assistant"))
                 .key("label")
-                .font(if on { p.k.ty.ui_medium } else { p.k.ty.ui })
-                .color(if on { c.text_base } else { c.text_muted })
+                .font(p.row_title())
+                .color(p.text())
                 .shrink()
                 .truncate()
                 .a11y_hidden(),
         );
+    let item = if on { item.fill(c.pressed) } else { item };
     // When something stopped working, a dot at the row's end until
     // Assistant opens.
     let item = match marking(ui, p) {
@@ -123,8 +114,6 @@ pub(in super::super) fn item(ui: &Ui, p: Paint, still: bool) -> Option<El> {
             .key(format!("{KEY}-slot"))
             // Assistive technology sees the item alone.
             .role("none")
-            .pt(NAV_ROW_GAP / 2.0)
-            .pb(NAV_ROW_GAP / 2.0)
             .hover_group()
             // Pointing at the row blinks the face once.
             .on_hover_change(|ui: &mut Ui, inside, tx: &mut Tx| {
@@ -133,7 +122,7 @@ pub(in super::super) fn item(ui: &Ui, p: Paint, still: bool) -> Option<El> {
                 }
             })
             .on_drag(select_on_down)
-            .on_press_tx(open)
+            .on_press(open)
             .child(item),
     )
 }
@@ -154,15 +143,15 @@ pub(in super::super) fn rail_item(
         .key(KEY)
         .role("button")
         .label(tr("Assistant"))
-        .size(36.0, ROW_HEIGHT)
+        .size(36.0, sidebar_v2::ITEM_H)
         .center()
-        .radius(7.0)
+        .radius(sidebar_v2::RADIUS)
         .hover(c.hover)
         .press(c.pressed)
         .focusable(true)
         .focus_ring(2.0, -2.0, c.border_focus)
         .on_drag(select_on_down)
-        .on_press_tx(open)
+        .on_press(open)
         .on_hover_change(|ui: &mut Ui, inside, tx: &mut Tx| {
             if inside {
                 ui.assistant.face.blink(tx);
@@ -171,7 +160,8 @@ pub(in super::super) fn rail_item(
                 ui.sidebar_tip = None;
             }
         })
-        .child(glyph(ui, p, on, still));
+        .child(glyph(ui, p, still));
+    let button = if on { button.fill(c.pressed) } else { button };
     let button = match marking(ui, p) {
         Some((why, dot)) => {
             button

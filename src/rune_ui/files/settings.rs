@@ -512,6 +512,7 @@ fn effort_row(
         segmented(
             p,
             &format!("{key}-picker"),
+            tr("Reasoning"),
             &[tr("Low"), tr("Medium"), tr("High")],
             selected,
             move |ui: &mut Ui, index| {

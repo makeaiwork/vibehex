@@ -6,11 +6,13 @@
 //! ([`Pending`]). When the run fails, its entry is recorded with no text,
 //! the failure as its reason (`HistoryRead::untranscribed`), and its audio
 //! in `history-audio/` whether or not Labs › Keep recordings is on; the HUD
-//! notice says the recording is kept. History's Transcribe again runs it
+//! notice says the recording is kept. That audio is written before the
+//! notice shows, not queued for the history worker, since it may be the only
+//! copy of what was said. History's Transcribe again runs it
 //! through the speech model chosen then ([`transcribe`]) and fills in its
 //! text ([`History::fill_in`]), never pasting it; from then on its audio
-//! follows Keep recordings like any entry's. Until then the recordings' byte
-//! cap passes it by, Paste last and the stats skip it (no text), and
+//! follows Keep recordings like any entry's. Until then the recordings'
+//! size and count limits pass it by, Paste last and the stats skip it (no text), and
 //! Assistant never reads it as something said ([`transcribed_snapshot`]).
 //! It leaves History as any entry does: Delete, Clear all, or retention.
 //! Only macOS's dictation runs the cloud model, so only it keeps one.
@@ -75,6 +77,7 @@ impl Pending {
             kind,
             raw_text: String::new(),
             final_text: String::new(),
+            ocr_prompt: None,
             application: self.application,
             processing: None,
             audio_ms: self.audio_ms,
@@ -88,7 +91,16 @@ impl Pending {
             }),
         };
         match history.record(draft) {
-            Ok(Some(_)) => kept(&error),
+            Ok(Some(id)) => {
+                // Its audio is on disk now; its entry goes there too, so a
+                // crash before the history worker's next save loses neither.
+                history.flush();
+                if history.recording_path(id).is_some() {
+                    kept(&error)
+                } else {
+                    error
+                }
+            }
             // History is off: nothing is kept.
             Ok(None) => error,
             Err(failed) => {
@@ -293,7 +305,6 @@ mod tests {
         // Paste last never offers it.
         assert!(history.recent(10).is_empty());
         // Assistant's reads skip it.
-        history.flush();
         let saved = directory.join("history.json");
         assert_eq!(crate::history::read_snapshot(&saved).unwrap().len(), 1);
         assert!(transcribed_snapshot(&saved).unwrap().is_empty());
@@ -312,6 +323,7 @@ mod tests {
         assert!(entry.versions.is_empty(), "no blank version is kept");
         assert!(entry.read.is_none());
         assert!(!entry.has_recording());
+        history.flush();
         assert!(
             !wav.exists(),
             "the audio follows Keep recordings once transcribed"
@@ -319,6 +331,57 @@ mod tests {
         assert_eq!(history.recent(10).len(), 1);
         // An entry with text is never filled in again.
         assert!(!history.fill_in(entry.id, filled, false).unwrap());
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// The history worker's queue drops a clip over its cap; this one is the
+    /// only copy, so it is on disk by the time the notice says it is kept.
+    #[test]
+    fn audio_over_the_history_queues_cap_is_written_at_once() {
+        let (directory, history) = history("over-cap");
+        history.synced().deferred.audio_cap = Some(1);
+        let pending = Pending::of(&cloud(), &[0.1; 16_000], None, 1_000).unwrap();
+        let shown = pending.keep(Some(HistoryKind::Dictation), failure(), Some(&history));
+        assert_eq!(shown, kept(&failure()));
+        let entry = newest(&history);
+        let wav = history.recording_path(entry.id).unwrap();
+        // The WAV's header, and 16-bit samples.
+        assert_eq!(std::fs::metadata(&wav).unwrap().len(), 44 + 32_000);
+        assert_eq!(entry.recording_bytes, 44 + 32_000);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// Recorded straight through the store, with no flush after it.
+    #[test]
+    fn an_untranscribed_recording_never_waits_in_the_queue() {
+        let (directory, history) = history("not-queued");
+        let id = {
+            let mut store = history.synced();
+            store.deferred.audio_cap = Some(1);
+            let draft = HistoryDraft {
+                kind: HistoryKind::Dictation,
+                raw_text: String::new(),
+                final_text: String::new(),
+                ocr_prompt: None,
+                application: None,
+                processing: None,
+                audio_ms: 1_000,
+                inference_ms: 0,
+                total_ms: 0,
+                recording: Some(recordings::Recording::from_samples(vec![0.1; 16_000])),
+                model: None,
+                read: Some(HistoryRead {
+                    untranscribed: Some(failure()),
+                    ..HistoryRead::default()
+                }),
+            };
+            let id = store.record(draft, now_ms()).unwrap().unwrap();
+            assert!(!store.deferred.recording_pending(id));
+            assert!(store.recording_path(id).unwrap().is_file());
+            id
+        };
+        history.flush();
+        assert!(history.recording_path(id).unwrap().is_file());
         let _ = std::fs::remove_dir_all(directory);
     }
 
@@ -375,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn the_recordings_cap_passes_an_untranscribed_entry_by() {
+    fn the_recordings_limits_pass_an_untranscribed_entry_by() {
         let directory = std::env::temp_dir().join(format!(
             "hex-untranscribed-cap-{}-{}",
             std::process::id(),
@@ -392,6 +455,7 @@ mod tests {
             kind: HistoryKind::Dictation,
             raw_text: String::new(),
             final_text: if read.is_some() { "" } else { "kept" }.into(),
+            ocr_prompt: None,
             application: None,
             processing: None,
             audio_ms: 1_000,
@@ -415,6 +479,15 @@ mod tests {
         assert!(store.entry(untranscribed).unwrap().has_recording());
         assert!(!store.entry(first).unwrap().has_recording());
         assert!(store.entry(second).unwrap().has_recording());
+
+        // The count limit (`labs.dictation_audio_max_count`) neither counts
+        // it nor drops it.
+        store.recording_cap = u64::MAX;
+        store.recording_count_cap = || Some(1);
+        let third = store.record(draft(None), now_ms()).unwrap().unwrap();
+        assert!(store.entry(untranscribed).unwrap().has_recording());
+        assert!(!store.entry(second).unwrap().has_recording());
+        assert!(store.entry(third).unwrap().has_recording());
         let _ = std::fs::remove_dir_all(directory);
     }
 }

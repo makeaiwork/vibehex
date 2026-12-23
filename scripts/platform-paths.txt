@@ -1,0 +1,60 @@
+# What the macOS-only fork deletes from upstream's tree (scripts/drop-platforms.py).
+# One path a line; a trailing slash is a folder. `keep` lines stay although a folder above is listed.
+
+# iPhone and Android apps, and the keyboard model only they use
+ios/
+android/
+crates/hex-typing/
+tools/typing-lm/
+scripts/audit-ios-privacy.py
+scripts/audit-ios-privacy.sh
+scripts/test_audit_ios_privacy.py
+
+# Linux and Windows
+nix/
+flake.nix
+flake.lock
+src/linux.rs
+src/linux/
+src/windows.rs
+src/windows/
+crates/capture/src/linux/
+crates/capture/src/win/
+packaging/linux/
+packaging/windows/
+packaging/aur/
+packaging/homebrew/
+packaging/legacy-downloads/
+packaging/hex.service
+packaging/anomaly.hex.desktop
+resources/linux/
+resources/windows/
+docs/linux.md
+docs/nix.md
+docs/windows.md
+docs/windows-signing.md
+scripts/build-linux-release.sh
+scripts/build-linux.sh
+scripts/build-windows-installer.ps1
+scripts/build-windows.sh
+scripts/check-nix-git-pins.py
+scripts/install-linux.sh
+scripts/package-linux.sh
+scripts/release-aur.sh
+scripts/release-homebrew.sh
+scripts/setup-windows.ps1
+scripts/test-check-nix-git-pins.py
+scripts/test-install-linux-release.sh
+scripts/test-linux-dictation.sh
+scripts/test-linux-service.py
+scripts/test-wayland-paste.sh
+scripts/test-windows-installer.ps1
+
+# Hex's website and TypeScript SDK
+site/
+sdk/
+
+# VibeHex's logo (rune_ui/brand.rs) lives in the Linux icon folder
+keep packaging/linux/icons/hicolor/128x128/apps/anomaly.hex.png
+# src/desktop/tray_icon.rs embeds it; Rust modules stay, and the script checks what they embed
+keep resources/windows/tray-32.rgba

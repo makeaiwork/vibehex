@@ -31,7 +31,7 @@ pub fn search_passages(
     rank(meetings, &parsed, true, vocabulary)
         .into_iter()
         .map(|hit| {
-            let passage = &hit.meeting.passages[hit.passage];
+            let passage = &hit.meeting.passages()[hit.passage];
             PassageHit {
                 start_ms: passage.start_ms,
                 notes: passage.kind == PassageKind::Notes,

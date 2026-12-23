@@ -32,6 +32,24 @@ pub(in super::super) static FACE: Icon = Icon {
     body: r#"<path d="M12 1.6 21 6.8v10.4L12 22.4 3 17.2V6.8Z" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9" cy="11.2" r="1.5" fill="currentColor"/><circle cx="15" cy="11.2" r="1.5" fill="currentColor"/>"#,
 };
 
+/// VibeHex: the sidebar's face, white on either theme so it stands out from
+/// the coloured tiles: lit from its top left, and on light with a thin grey
+/// outline round it (the owner's choice of 2026-12-22).
+static WHITE_ON_DARK: Icon = Icon {
+    name: "hex-assistant-white-dark",
+    view: 24.0,
+    body: r##"<defs><linearGradient id="fg" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#cfd4e0"/></linearGradient></defs><path d="M12 1.6 21 6.8v10.4l-9 5.2-9-5.2V6.8z" fill="url(#fg)" stroke="url(#fg)" stroke-width="1.6" stroke-linejoin="round"/>"##,
+};
+static WHITE_ON_LIGHT: Icon = Icon {
+    name: "hex-assistant-white-light",
+    view: 24.0,
+    body: r##"<defs><linearGradient id="fg" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#dfe5f2"/></linearGradient></defs><path d="M12 1.6 21 6.8v10.4l-9 5.2-9-5.2V6.8z" fill="url(#fg)" stroke="#8e99b0" stroke-width="1.6" stroke-linejoin="round"/>"##,
+};
+/// Its eyes: rounded bars, taller than wide.
+const BAR: (f32, f32) = (2.9, 5.0);
+const BARS_X: [f32; 2] = [9.15, 14.85];
+const BARS_Y: f32 = 11.5;
+
 /// The face's grid: the eyes' centres and radius on the hexagon's 24 point
 /// view.
 const EYES_X: [f32; 2] = [9.0, 15.0];
@@ -132,13 +150,38 @@ impl FaceState {
 /// The face `size` points wide: the hexagon in `outline`, the eyes in
 /// `eyes`, doing what `mood` says.
 pub(super) fn face(key: &str, size: f32, outline: Color, eyes: Color, mood: Mood) -> El {
+    let hexagon = icon(&HEXAGON, size).color(outline);
+    let round = (2.0 * EYE_R, 2.0 * EYE_R);
+    drawn(key, size, hexagon, eyes, (round, EYES_X, EYES_Y), mood)
+}
+
+/// The sidebar's white face with blue eyes, `size` points wide.
+pub(super) fn white_face(key: &str, size: f32, dark: bool, mood: Mood) -> El {
+    let hexagon = icon(
+        if dark {
+            &WHITE_ON_DARK
+        } else {
+            &WHITE_ON_LIGHT
+        },
+        size,
+    );
+    let blue = rune_theme_opencode::theme(dark).color("v2-blue-600");
+    drawn(key, size, hexagon, blue, (BAR, BARS_X, BARS_Y), mood)
+}
+
+/// `hexagon` with two eyes over it, `(width, height)` in size and centred at
+/// their xs and y on the 24 point grid.
+fn drawn(
+    key: &str,
+    size: f32,
+    hexagon: El,
+    eyes: Color,
+    ((width, open), xs, y): ((f32, f32), [f32; 2], f32),
+    mood: Mood,
+) -> El {
     let unit = size / 24.0;
-    let diameter = 2.0 * EYE_R * unit;
-    let height = if mood.closed {
-        diameter * CLOSED
-    } else {
-        diameter
-    };
+    let width = width * unit;
+    let height = open * unit * if mood.closed { CLOSED } else { 1.0 };
     let blink = if mood.still {
         Spring::NONE
     } else {
@@ -146,12 +189,12 @@ pub(super) fn face(key: &str, size: f32, outline: Color, eyes: Color, mood: Mood
     };
     let eye = |key: &str, x: f32| {
         el().key(key)
-            .size(diameter, height)
-            .radius(diameter / 2.0)
+            .size(width, height)
+            .radius(width / 2.0)
             .fill(eyes)
             .pin(
-                Some(x * unit - diameter / 2.0),
-                Some(EYES_Y * unit - height / 2.0),
+                Some(x * unit - width / 2.0),
+                Some(y * unit - height / 2.0),
                 None,
                 None,
             )
@@ -180,13 +223,13 @@ pub(super) fn face(key: &str, size: f32, outline: Color, eyes: Color, mood: Mood
         .scale(if mood.squished { SQUISHED } else { 1.0 })
         .scale_motion(squish)
         .motion_intent(MotionIntent::OVERSHOOT)
-        .child(icon(&HEXAGON, size).key("hexagon").color(outline))
+        .child(hexagon.key("hexagon"))
         .child(
             el().key("eyes")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .offset(shift * unit, 0.0)
                 .offset_motion(drift)
-                .child(eye("left", EYES_X[0]))
-                .child(eye("right", EYES_X[1])),
+                .child(eye("left", xs[0]))
+                .child(eye("right", xs[1])),
         )
 }

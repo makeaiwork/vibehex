@@ -50,7 +50,7 @@ fn place(
     Some(match key {
         "dictation_hotkey" => (
             ShortcutTarget::Dictation,
-            tr_window("Shortcut"),
+            tr_window("Dictation shortcut"),
             None,
             &KEYBOARD,
         ),
@@ -377,7 +377,7 @@ fn key_line(
         recorder(
             p,
             "shortcut-keys",
-            (face, listening),
+            (face, listening, None),
             keys.as_ref(),
             tr("Not set"),
             move |ui: &mut Ui| record(ui, at, index, target),
@@ -422,7 +422,7 @@ fn mode_line(
     let now = Trigger::of(&ui.drafted());
     let then = after(ui, card, None);
     let chosen = Trigger::of(&then);
-    let name = tr_window("Shortcut mode");
+    let name = tr_window("Shortcut behavior");
     let mut notes = Vec::new();
     if preset && !changed && open {
         notes.push(already(p));
@@ -943,8 +943,12 @@ mod tests {
     #[test]
     fn the_rows_are_named_in_the_window_s_language() {
         for (language, dictation, paste) in [
-            ("en", "Shortcut", "Paste last dictation"),
-            ("ru", "Сочетание клавиш", "Вставить последнюю диктовку"),
+            ("en", "Dictation shortcut", "Paste last dictation"),
+            (
+                "ru",
+                "Сочетание для диктовки",
+                "Вставить последнюю диктовку",
+            ),
         ] {
             crate::desktop::i18n::apply(Some(language));
             assert_eq!(place("dictation_hotkey").unwrap().1, dictation);

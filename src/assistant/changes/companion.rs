@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(companion.from, json!("30"));
         assert_eq!(*companion.to(), json!("30"));
         assert!(!companion.changed());
-        assert_eq!(companion.options.len(), 4);
+        assert_eq!(companion.options.len(), 5);
         assert!(of(&settings, "labs.unload_idle", &json!(false)).is_none());
         assert!(of(&settings, "labs.smart_spacing", &json!(true)).is_none());
         // Calendar reminders are macOS's: elsewhere the switch has none.

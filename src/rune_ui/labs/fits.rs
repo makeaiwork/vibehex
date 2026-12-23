@@ -245,7 +245,7 @@ pub(super) fn group(ui: &Ui, p: Paint, rows: &[Row], layer: &mut Vec<El>) -> Opt
     let choose = Button::new(tr("Choose with Assistant"))
         .variant(ButtonVariant::Neutral)
         .icon(&FACE)
-        .on_press_tx(|ui: &mut Ui, tx: &mut Tx| super::super::assistant::fresh::from_labs(ui, tx))
+        .on_press(|ui: &mut Ui, tx: &mut Tx| super::super::assistant::fresh::from_labs(ui, tx))
         .build_small_push(p.k)
         .key("fits-choose");
     let c = &p.k.c;

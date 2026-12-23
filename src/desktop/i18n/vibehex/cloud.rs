@@ -4,7 +4,8 @@
 //! OpenAI.
 //! The six columns of [`super::super::TRANSLATIONS`] (Polish, Chinese
 //! (Simplified), Japanese, German, Spanish, Ukrainian), then French,
-//! Brazilian Portuguese, Russian, Hungarian and Turkish.
+//! Brazilian Portuguese, Russian, Hungarian, Turkish
+//! and Italian.
 
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
@@ -153,5 +154,30 @@ pub(in super::super) const TURKISH: &[(&str, &str)] = &[
     ("OpenAI couldn't transcribe it, so {model} did: {reason}", "OpenAI yazıya dökemedi, bu yüzden {model} döktü: {reason}"),
     ("{model}, in place of OpenAI: {reason}", "OpenAI yerine {model}: {reason}"),
     ("OpenAI's models, with your API key", "OpenAI'nin modelleri, API anahtarınızla"),
+    ("OpenAI: {}", "OpenAI: {}"),
+];
+
+#[rustfmt::skip]
+pub(in super::super) const ITALIAN: &[(&str, &str)] = &[
+    ("Not transcribed", "Non trascritta"),
+    ("Runs {model}, the speech model chosen now. The recording is kept until it is transcribed or deleted.", "Usa {model}, il modello vocale scelto ora. La registrazione resta finché non viene trascritta o eliminata."),
+    ("The recording is kept in History.", "La registrazione resta nella Cronologia."),
+    ("your OpenAI account has no credits left, add some at platform.openai.com/settings/organization/billing", "il tuo account OpenAI ha esaurito i crediti, aggiungine su platform.openai.com/settings/organization/billing"),
+    ("Cloud", "Cloud"),
+    ("OpenAI's speech recognition, in the cloud", "Il riconoscimento vocale di OpenAI, nel cloud"),
+    ("{} a minute", "{} al minuto"),
+    ("Text arrives after you let go", "Il testo arriva dopo che rilasci"),
+    ("Your audio goes to OpenAI, with your vocabulary, the names read from the window and the recognition prompt", "L'audio va a OpenAI, insieme al vocabolario, ai nomi letti dalla finestra e al suggerimento di riconoscimento"),
+    ("OpenAI API key", "Chiave API di OpenAI"),
+    ("Save and use", "Salva e usa"),
+    ("Saved in the keychain. AI cleanup on OpenAI uses it too", "Salvata nel portachiavi. La usa anche la pulizia con IA su OpenAI"),
+    ("Required: until it is saved, a downloaded model transcribes", "Obbligatoria: finché non è salvata, trascrive un modello scaricato"),
+    ("Recognition prompt", "Suggerimento di riconoscimento"),
+    ("A short hint about what you talk about and how names are spelled, sent to OpenAI with the audio", "Un breve suggerimento su ciò di cui parli e su come si scrivono i nomi, inviato a OpenAI con l'audio"),
+    ("Russian speech about software; product names in English", "Parlato russo sul software; nomi dei prodotti in inglese"),
+    ("A hint, not instructions: OpenAI writes what it hears", "Un suggerimento, non istruzioni: OpenAI scrive ciò che sente"),
+    ("OpenAI couldn't transcribe it, so {model} did: {reason}", "OpenAI non è riuscita a trascriverla, quindi lo ha fatto {model}: {reason}"),
+    ("{model}, in place of OpenAI: {reason}", "{model}, al posto di OpenAI: {reason}"),
+    ("OpenAI's models, with your API key", "I modelli di OpenAI, con la tua chiave API"),
     ("OpenAI: {}", "OpenAI: {}"),
 ];

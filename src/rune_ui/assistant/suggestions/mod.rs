@@ -600,7 +600,7 @@ fn suggestion_row(p: Paint, index: usize, suggestion: &Suggestion) -> El {
                 .key("chevron")
                 .color(c.icon_muted),
         )
-        .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| press(ui, &pressed, tx));
+        .on_press(move |ui: &mut Ui, tx: &mut Tx| press(ui, &pressed, tx));
     let hidden = suggestion.key();
     let close = row()
         .key("hide")

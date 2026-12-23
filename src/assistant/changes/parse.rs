@@ -398,11 +398,11 @@ mod tests {
     #[test]
     fn a_change_block_leaves_the_body_and_its_lines_become_proposals() {
         let parsed = parse(
-            "Turn on Smart spacing.\n\n```hex-change\n{\"key\":\"labs.smart_spacing\",\"value\":true,\"why\":\"spaces\"}\n{\"key\":\"meetings.notes.writer\",\"options\":[\"\",\"codex\"],\"suggest\":\"codex\",\"why\":\"Russian\"}\n```\n\nSources: labs/smart-spacing",
+            "Turn on Smart spacing.\n\n```hex-change\n{\"key\":\"labs.smart_spacing\",\"value\":true,\"why\":\"spaces\"}\n{\"key\":\"meetings.notes.writer\",\"options\":[\"\",\"codex\"],\"suggest\":\"codex\",\"why\":\"Russian\"}\n```\n\nSources: topics/smart-spacing",
         );
         assert_eq!(
             parsed.body,
-            "Turn on Smart spacing.\n\nSources: labs/smart-spacing"
+            "Turn on Smart spacing.\n\nSources: topics/smart-spacing"
         );
         assert_eq!(
             keys(&parsed),

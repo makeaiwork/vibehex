@@ -102,6 +102,8 @@ pub(in super::super) struct Place {
     /// The cited lines' bytes in the item's text; none: the passage tints
     /// alone.
     at: Option<Range<usize>>,
+    /// The cited words' `recordings::stamp`; 0 when the answer kept none.
+    stamp: u32,
 }
 
 /// How one line of an item shows the places cited in it.
@@ -124,7 +126,19 @@ struct Lit {
     lands: bool,
 }
 
+impl Mark {
+    /// The place scrolled to starts in this line.
+    pub(in super::super) fn lands(&self) -> bool {
+        self.lands
+    }
+}
+
 impl Cited {
+    /// The item the places are in.
+    pub(in super::super) fn id(&self) -> &str {
+        &self.id
+    }
+
     /// How each of an item's lines shows the places in it. `lines`: each
     /// line's start and words, in the item's text one after another with
     /// `gap` bytes between (a meeting's turns, a file's paragraphs). Lines
@@ -154,21 +168,11 @@ impl Cited {
         for (index, place) in self.places.iter().enumerate() {
             let now = Some(index) == self.current;
             let mut landed = false;
-            for (line, ((_, words), start)) in lines.iter().zip(&starts).enumerate() {
-                let Some(at) = &place.at else { break };
-                let from = at.start.max(*start) - start;
-                let to = at.end.min(start + words.len()).saturating_sub(*start);
-                if from >= to || !words.is_char_boundary(from) || !words.is_char_boundary(to) {
-                    continue;
-                }
+            for (line, at) in place.words(lines, &starts) {
                 let lands = now && !landed;
                 landed = true;
                 let mark = mark(&mut marks[line], place.n, now, lands);
-                mark.lit.push(Lit {
-                    at: from..to,
-                    now,
-                    lands,
-                });
+                mark.lit.push(Lit { at, now, lands });
             }
             if !landed && let Some(moment) = place.start_ms {
                 let line = lines.iter().rposition(|(start, _)| *start <= moment);
@@ -178,6 +182,30 @@ impl Cited {
             }
         }
         marks
+    }
+}
+
+impl Place {
+    /// The cited words in each of `lines` that holds some; none when they
+    /// aren't there, or other words stand in their place since the item was
+    /// transcribed again or edited.
+    fn words(&self, lines: &[(u64, &str)], starts: &[usize]) -> Vec<(usize, Range<usize>)> {
+        let Some(at) = &self.at else {
+            return Vec::new();
+        };
+        let mut held = Vec::new();
+        for (line, ((_, words), start)) in lines.iter().zip(starts).enumerate() {
+            let from = at.start.max(*start) - start;
+            let to = at.end.min(start + words.len()).saturating_sub(*start);
+            if from < to && words.is_char_boundary(from) && words.is_char_boundary(to) {
+                held.push((line, from..to));
+            }
+        }
+        let said = held.iter().map(|(line, at)| &lines[*line].1[at.clone()]);
+        if self.stamp != 0 && crate::assistant::recordings::stamp(said) != self.stamp {
+            held.clear();
+        }
+        held
     }
 }
 
@@ -279,7 +307,7 @@ pub(in super::super) fn open_from(
         }
     }
     let lit = !cited.places.is_empty();
-    let lands = landing(&cited);
+    let lands = landing(ui, &cited);
     ui.came_from = Some(CameFrom {
         origin,
         scroll_y,
@@ -334,6 +362,7 @@ fn places(question: &str, refs: &[Ref], target: &Ref, mark: Option<u32>) -> Cite
                 mark: None,
                 start_ms: cited.offset_ms,
                 at: None,
+                stamp: 0,
             });
         }
         places.extend(cited.lines.iter().map(|lines| Place {
@@ -341,6 +370,7 @@ fn places(question: &str, refs: &[Ref], target: &Ref, mark: Option<u32>) -> Cite
             mark: Some(lines.mark),
             start_ms: Some(lines.start_ms),
             at: Some(lines.at.clone()),
+            stamp: lines.stamp,
         }));
     }
     places.sort_by_key(|place| (place.start_ms, place.at.as_ref().map(|at| at.start)));
@@ -359,13 +389,18 @@ fn places(question: &str, refs: &[Ref], target: &Ref, mark: Option<u32>) -> Cite
     }
 }
 
-/// What the scroll lands on for the current place: [`NOW_KEY`], or a
-/// dictation's row.
-fn landing(cited: &Cited) -> Option<String> {
+/// What the scroll lands on for the current place: [`NOW_KEY`] (inside its
+/// turn's row in a meeting, whose rows away from the view aren't built), or
+/// a dictation's row.
+fn landing(ui: &Ui, cited: &Cited) -> Option<String> {
     cited.places.get(cited.current?)?;
     Some(match cited.kind {
         Kind::Dictation => row_key(&cited.id),
-        Kind::Meeting | Kind::File => NOW_KEY.to_owned(),
+        Kind::Meeting => match super::super::meetings::cited_row(ui, cited) {
+            Some(row) => format!("{row}/{NOW_KEY}"),
+            None => NOW_KEY.to_owned(),
+        },
+        Kind::File => NOW_KEY.to_owned(),
     })
 }
 
@@ -412,7 +447,7 @@ pub(in super::super) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     else {
         return false;
     };
-    let key = landing(cited);
+    let key = landing(ui, cited);
     let top = place_top(ui);
     if let Some(from) = ui.came_from.as_mut() {
         from.land = false;
@@ -481,6 +516,7 @@ pub(super) fn scene(
                     mark: Some(0),
                     start_ms: *start_ms,
                     at: at.clone(),
+                    stamp: 0,
                 })
                 .collect(),
             current: Some(current),
@@ -580,7 +616,7 @@ pub(in super::super) fn back_button(ui: &Ui, p: Paint) -> Option<El> {
             .border(p.hair, p.k.alpha(accent, 0.45))
             .hover(p.k.alpha(accent, 0.16))
             .press(p.k.alpha(accent, 0.22))
-            .on_press_tx(back)
+            .on_press(back)
             .child(icon(&CHEVRON_LEFT, 14.0).key("chevron").color(accent))
             .children((!requests).then(|| {
                 face(
@@ -768,7 +804,7 @@ pub(in super::super) fn bar(ui: &Ui, p: Paint, kind: Kind, id: &str) -> Option<E
             .hover(k.alpha(accent, 0.16))
             .press(k.alpha(accent, 0.24))
             .child(icon(glyph, 14.0).color(accent))
-            .on_press_tx(move |ui: &mut Ui, tx: &mut Tx| {
+            .on_press(move |ui: &mut Ui, tx: &mut Tx| {
                 let cited = ui.came_from.as_mut().and_then(|from| from.cited.as_mut());
                 match (by, cited) {
                     (0, _) => {
@@ -778,7 +814,8 @@ pub(in super::super) fn bar(ui: &Ui, p: Paint, kind: Kind, id: &str) -> Option<E
                     }
                     (by, Some(cited)) => {
                         cited.step(by);
-                        if let Some(key) = landing(cited) {
+                        let cited = cited.clone();
+                        if let Some(key) = landing(ui, &cited) {
                             tx.scroll_key_to(key, place_top(ui));
                         }
                     }
@@ -931,6 +968,25 @@ mod tests {
         assert!(places("q", &notes, &notes[0], None).places.is_empty());
     }
 
+    /// Transcribed again, the same bytes hold other words: the passage tints
+    /// by its moment. Words that only changed case or punctuation are the
+    /// same words, and an answer kept from before the stamp trusts its bytes.
+    #[test]
+    fn replaced_words_tint_the_passage_instead_of_lighting_others() {
+        let mut cited = cited(1, "a", Some(8_000), &[(0, 8_000, 8..11)]);
+        cited.lines[0].stamp = crate::assistant::recordings::stamp(["Ef."]);
+        let marks = |refs: &Ref, second| {
+            let lines = [(0, "Ab. Cd."), (8_000, second)];
+            shown(&places("q", std::slice::from_ref(refs), refs, None).marks(&lines, 1))
+        };
+        let words = Some((1, true, lit(0..3)));
+        assert_eq!(marks(&cited, "Ef. Gh."), [None, words.clone()]);
+        assert_eq!(marks(&cited, "ef, Gh."), [None, words.clone()]);
+        assert_eq!(marks(&cited, "Xy. Gh."), [None, Some((1, true, vec![]))]);
+        cited.lines[0].stamp = 0;
+        assert_eq!(marks(&cited, "Xy. Gh."), [None, words]);
+    }
+
     /// The owner's case: [1] the meeting's notes, [2] and [3] lines in its
     /// transcript. Clicking [1] makes neither of the others current: both
     /// stay faintly lit, nothing lands, and the bar counts them unnumbered.
@@ -945,7 +1001,7 @@ mod tests {
         let notes = places("q", &refs, &refs[0], Some(0));
         assert_eq!(notes.places.len(), 2);
         assert_eq!(notes.current, None);
-        assert_eq!(landing(&notes), None);
+        assert_eq!(landing(&Ui::fixture_base(), &notes), None);
         let marks = notes.marks(&lines, 1);
         assert_eq!(
             shown(&marks),
@@ -1020,7 +1076,8 @@ mod tests {
         dictation.kind = Kind::Dictation;
         let places = places("q", std::slice::from_ref(&dictation), &dictation, Some(0));
         assert_eq!(places.places.len(), 1);
-        assert_eq!(landing(&places).as_deref(), Some("history-entry7"));
+        let ui = Ui::fixture_base();
+        assert_eq!(landing(&ui, &places).as_deref(), Some("history-entry7"));
     }
 
     #[test]

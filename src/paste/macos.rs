@@ -20,7 +20,14 @@ use super::settle::PasteSettleGate;
 use crate::continuation::{Continuation, InputActivity};
 use crate::keyboard;
 
+mod audio;
 mod chromium;
+mod promise;
+pub(super) mod this_mac;
+
+pub(crate) fn audio_fits_wav_cap(sample_count: usize) -> bool {
+    audio::fits_wav_cap(sample_count)
+}
 
 /// Every paste into another app since this process started, bumped before
 /// the app is touched. A watch that outlives its paste compares it to tell a
@@ -79,8 +86,9 @@ enum Typing {
     /// Type the text as fast as its events post: Chromium 155 and 156 can drop
     /// a ⌘V that races their own pasteboard change notification.
     Burst,
-    /// Type one character at a time, paced: Microsoft's Windows App reads a
-    /// synthetic shortcut as its bare key (#1048), so it gets typed text.
+    /// Type one character at a time, paced: Windows App and Screen Sharing read
+    /// a synthetic shortcut as its bare key (#1048, #4249); Omnissa Horizon
+    /// gets typed text too with Labs › Type into Omnissa Horizon on.
     Paced,
 }
 
@@ -95,7 +103,6 @@ pub(super) struct ClipboardSnapshot {
 pub(super) struct ClipboardFlavor {
     pub(super) data_type: String,
     pub(super) data: Vec<u8>,
-    pub(super) flags: u32,
 }
 
 type PasteboardRef = *const c_void;
@@ -107,11 +114,17 @@ type CfDataRef = *const c_void;
 
 const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const BAD_PASTEBOARD_FLAVOR: i32 = -25133;
-const DUPLICATE_PASTEBOARD_FLAVOR: i32 = -25134;
 // Microsoft's Windows App (formerly Microsoft Remote Desktop) reads Hex's
 // synthetic ⌘V as a bare "v" (#1048), so Hex types its dictation instead,
-// one paced key at a time.
-const REMOTE_DESKTOP_CLIENTS: &[&str] = &["com.microsoft.rdc.macos", "com.microsoft.windowsapp"];
+// one paced key at a time. Apple Screen Sharing does the same (#4249).
+const REMOTE_DESKTOP_CLIENTS: &[&str] = &[
+    "com.microsoft.rdc.macos",
+    "com.microsoft.windowsapp",
+    "com.apple.ScreenSharing",
+];
+// Omnissa Horizon deployments often disable clipboard redirection (#3601), so
+// Labs › Type into Omnissa Horizon types into its client the same paced way.
+const HORIZON_CLIENT: &str = "com.omnissa.horizon.client.mac";
 const SYSTEM_TRANSLATED_FLAVOR: u32 = 1 << 8;
 /// `kPasteboardFlavorPromised`: the owner provides the data only when asked.
 const PROMISED_FLAVOR: u32 = 1 << 9;
@@ -128,7 +141,6 @@ const FILE_PROMISE_FLAVORS: &[&str] = &[
 unsafe extern "C" {
     fn PasteboardCreate(name: CfStringRef, pasteboard: *mut PasteboardRef) -> i32;
     fn PasteboardSynchronize(pasteboard: PasteboardRef) -> u32;
-    fn PasteboardClear(pasteboard: PasteboardRef) -> i32;
     fn PasteboardGetItemCount(pasteboard: PasteboardRef, count: *mut usize) -> i32;
     fn PasteboardGetItemIdentifier(
         pasteboard: PasteboardRef,
@@ -152,20 +164,12 @@ unsafe extern "C" {
         flavor: CfStringRef,
         data: *mut CfDataRef,
     ) -> i32;
-    fn PasteboardPutItemFlavor(
-        pasteboard: PasteboardRef,
-        item: PasteboardItemId,
-        flavor: CfStringRef,
-        data: CfDataRef,
-        flags: u32,
-    ) -> i32;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFArrayGetCount(array: CfArrayRef) -> isize;
     fn CFArrayGetValueAtIndex(array: CfArrayRef, index: isize) -> *const c_void;
-    fn CFDataCreate(allocator: *const c_void, bytes: *const u8, length: isize) -> CfDataRef;
     fn CFDataGetBytePtr(data: CfDataRef) -> *const u8;
     fn CFDataGetLength(data: CfDataRef) -> isize;
     fn CFStringGetLength(value: CfStringRef) -> isize;
@@ -176,13 +180,6 @@ unsafe extern "C" {
         buffer_size: isize,
         encoding: u32,
     ) -> bool;
-    fn CFStringCreateWithBytes(
-        allocator: *const c_void,
-        bytes: *const u8,
-        length: isize,
-        encoding: u32,
-        is_external_representation: u8,
-    ) -> CfStringRef;
     fn CFRelease(value: CfTypeRef);
 }
 
@@ -243,12 +240,24 @@ impl Paster {
     /// spacing, are part of what the app holds and so of what a watch
     /// compares. Copy-only returns an empty string, as nothing was inserted.
     pub fn paste(&mut self, text: &str, mode: PasteMode) -> Result<String> {
+        self.paste_with_audio(text, mode, None)
+    }
+
+    /// Like [`Self::paste`], optionally attaching 16 kHz mono dictation audio
+    /// when pasting through the clipboard into the OpenCode desktop app
+    /// (Labs › Paste dictation audio). Every other mode and target ignores it.
+    pub fn paste_with_audio(
+        &mut self,
+        text: &str,
+        mode: PasteMode,
+        audio: Option<&[f32]>,
+    ) -> Result<String> {
         if matches!(mode, PasteMode::CopyOnly) {
             self.copy_only(text)?;
             return Ok(String::new());
         }
         if matches!(mode, PasteMode::Send) {
-            let inserted = self.paste(text, PasteMode::Continue)?;
+            let inserted = self.paste_with_audio(text, PasteMode::Continue, audio)?;
             self.continuation.clear();
             return Ok(inserted);
         }
@@ -259,15 +268,20 @@ impl Paster {
             keyboard::post_return_paced(super::pacing::return_gap(bundle_id.as_deref()))?;
             return Ok(String::new());
         }
-        self.insert_text(text, mode, None)
+        self.insert_text(text, mode, None, audio)
     }
 
     /// A selected dictation is text only. The picker has no route, Return,
     /// or copy-only mode, and it never activates another app.
     #[cfg(hex_capture)]
     pub(super) fn insert_recent_text(&mut self, text: &str, target: &recent::Target) -> Result<()> {
-        self.insert_text(text, PasteMode::Continue, Some(&|| target.unchanged()))
-            .map(drop)
+        self.insert_text(
+            text,
+            PasteMode::Continue,
+            Some(&|| target.unchanged()),
+            None,
+        )
+        .map(drop)
     }
 
     fn insert_text(
@@ -275,6 +289,7 @@ impl Paster {
         text: &str,
         mode: PasteMode,
         target: Option<&dyn Fn() -> bool>,
+        audio: Option<&[f32]>,
     ) -> Result<String> {
         // Before the clipboard is touched: macOS 27.3 drops ⌘V silently for a
         // process without the posting grant, which would otherwise look like
@@ -312,7 +327,9 @@ impl Paster {
                 self.type_into_frontmost(&text, joinable, typing, focused)?
             }
             Some(_) => return Err(eyre!("paste target changed")),
-            None => self.paste_through_clipboard(&text, joinable, bundle_id.as_deref(), focused)?,
+            None => {
+                self.paste_through_clipboard(&text, joinable, bundle_id.as_deref(), audio, focused)?
+            }
         }
         self.continuation.record(revision, joinable, text.clone());
         Ok(text)
@@ -340,7 +357,7 @@ impl Paster {
                 keyboard::type_text(text)?;
             }
             Typing::Paced => {
-                tracing::debug!("typing instead of pasting into Windows App");
+                tracing::debug!("typing instead of pasting into a remote desktop client");
                 // Typing a transcript takes seconds, so the app in front is
                 // watched at each character: keys the user meant for another
                 // app never land there, and stopping keeps the text for Paste
@@ -348,7 +365,9 @@ impl Paster {
                 keyboard::type_text_paced(text, || {
                     let in_front = remote_desktop_client_in_front() && focused();
                     if !in_front {
-                        tracing::warn!("stopped typing into Windows App: another app is in front");
+                        tracing::warn!(
+                            "stopped typing into a remote desktop client: another app is in front"
+                        );
                     }
                     in_front
                 })?;
@@ -359,7 +378,7 @@ impl Paster {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .keep();
-            if let Err(error) = write_clipboard_text(&self.clipboard, text, false) {
+            if let Err(error) = write_clipboard_text(&self.clipboard, text, TextEntry::Kept) {
                 tracing::warn!(%error, "could not leave the dictation on the clipboard");
             }
         }
@@ -377,7 +396,7 @@ impl Paster {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .keep();
-        write_clipboard_text(&self.clipboard, text, false)
+        write_clipboard_text(&self.clipboard, text, TextEntry::Kept)
     }
 
     fn paste_through_clipboard(
@@ -385,6 +404,7 @@ impl Paster {
         text: &str,
         joinable: bool,
         bundle_id: Option<&str>,
+        audio: Option<&[f32]>,
         focused: impl Fn() -> bool,
     ) -> Result<()> {
         let generation = {
@@ -430,57 +450,131 @@ impl Paster {
             }
             // Read as the paste commits, so the toggle applies at once.
             let keep = crate::labs::keep_on_clipboard();
-            if let Err(error) = write_clipboard_text(&self.clipboard, text, !keep) {
-                // Without a snapshot the clipboard held Hex's own transcript:
-                // the pending restore's original comes back now instead.
-                let previous = previous.or_else(|| restore.take_pending(|_| true));
-                if let Some(previous) = &previous
-                    && let Err(restore_error) = restore_clipboard(&self.clipboard, previous)
-                {
-                    tracing::error!(%restore_error, "could not recover the clipboard after a failed write");
+            let audio_wav = audio::prepare_for_paste(bundle_id, audio);
+            // A restored paste is offered lazily whenever AppKit can serve the
+            // read, so its restore can wait for the target to ask for it.
+            // Audio+text pastes are always written eagerly.
+            let written = if let Some(wav) = &audio_wav {
+                audio::write_clipboard_audio_and_text(&self.clipboard, text, wav).map(|()| None)
+            } else if !keep && promise::reads_can_be_served() {
+                promise::offer_lazily(&self.clipboard, text).map(Some)
+            } else {
+                let entry = if keep {
+                    TextEntry::Kept
+                } else {
+                    TextEntry::Paste
+                };
+                write_clipboard_text(&self.clipboard, text, entry).map(|()| None)
+            };
+            let lazy = match written {
+                Ok(lazy) => lazy,
+                Err(error) => {
+                    // Without a snapshot the clipboard held Hex's own transcript:
+                    // the pending restore's original comes back now instead.
+                    let previous = previous.or_else(|| restore.take_pending(|_| true));
+                    if let Some(previous) = &previous
+                        && let Err(restore_error) = restore_clipboard(&self.clipboard, previous)
+                    {
+                        tracing::error!(%restore_error, "could not recover the clipboard after a failed write");
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
+            };
             if keep {
                 restore.keep();
-                None
+                if audio_wav.is_some() {
+                    let inserted_change_count = self.clipboard.changeCount();
+                    let text_only = audio::text_only_snapshot(text);
+                    Some((
+                        restore.register(
+                            Some(text_only),
+                            previous_change_count,
+                            inserted_change_count,
+                        ),
+                        None,
+                    ))
+                } else {
+                    None
+                }
             } else {
                 let inserted_change_count = self.clipboard.changeCount();
-                Some(restore.register(previous, previous_change_count, inserted_change_count))
+                // A lazy paste nobody reads is written out as the text itself,
+                // so the restore thread keeps its own copy.
+                Some((
+                    restore.register(previous, previous_change_count, inserted_change_count),
+                    lazy.map(|lazy| (lazy, text.to_owned())),
+                ))
             }
         };
 
         let clipboard_restore = self.clipboard_restore.clone();
-        let gap = super::pacing::shortcut_gap(bundle_id);
+        let timing = super::pacing::paste_timing(bundle_id, CLIPBOARD_RESTORE_DELAY);
         complete_paste(
             &mut self.settle,
             || {
+                thread::sleep(timing.wait);
                 if focused() {
-                    keyboard::post_command_paced('v', gap)
+                    keyboard::post_command_paced('v', timing.gap)
                 } else {
                     Err(eyre!("paste target changed"))
                 }
             },
-            move || {
-                let Some(generation) = generation else {
+            move |posted| {
+                let Some((generation, lazy)) = generation else {
                     return;
                 };
+                let deadline = Instant::now() + promise::PASTE_READ_DEADLINE;
                 thread::spawn(move || {
-                    thread::sleep(CLIPBOARD_RESTORE_DELAY);
+                    thread::sleep(timing.restore);
+                    let after = after_paste(posted, lazy.is_some(), || {
+                        lazy.as_ref().is_some_and(|(paste, _)| {
+                            promise::await_read(
+                                &paste.asked,
+                                deadline,
+                                promise::reads_can_be_served,
+                            )
+                        })
+                    });
                     let mut restore = clipboard_restore
                         .lock()
                         .unwrap_or_else(|error| error.into_inner());
                     let mut clipboard = None;
-                    if let RestoreDecision::Restore(previous) =
-                        restore.decide_restore(generation, |&count| {
-                            let pb = clipboard.get_or_insert_with(NSPasteboard::generalPasteboard);
-                            pb.changeCount() == count
-                        })
-                    {
-                        let pb = clipboard.unwrap_or_else(NSPasteboard::generalPasteboard);
-                        if let Err(error) = restore_clipboard(&pb, &previous) {
-                            tracing::warn!(%error, "could not restore clipboard after paste");
+                    let decision = restore.decide_restore(generation, |&count| {
+                        let pb = clipboard.get_or_insert_with(NSPasteboard::generalPasteboard);
+                        pb.changeCount() == count
+                    });
+                    let ours_is_gone = match decision {
+                        RestoreDecision::Restore(previous) => {
+                            let pb = clipboard.unwrap_or_else(NSPasteboard::generalPasteboard);
+                            match (after, &lazy) {
+                                (AfterPaste::KeepDictation, Some((_, text))) => {
+                                    // Written out, not left lazy: the text then
+                                    // outlives Hex, and the next paste snapshots
+                                    // it without asking Hex's main thread.
+                                    tracing::warn!(
+                                        "nothing read the paste; left the dictation on the clipboard"
+                                    );
+                                    if let Err(error) =
+                                        write_clipboard_text(&pb, text, TextEntry::Unread)
+                                    {
+                                        tracing::warn!(%error, "could not leave the dictation on the clipboard");
+                                    }
+                                }
+                                _ => {
+                                    if let Err(error) = restore_clipboard(&pb, &previous) {
+                                        tracing::warn!(%error, "could not restore clipboard after paste");
+                                    }
+                                }
+                            }
+                            true
                         }
+                        RestoreDecision::ChangedExternally => true,
+                        // A newer paste or capture owns the clipboard now; a
+                        // newer lazy paste replaces this supplier itself.
+                        RestoreDecision::Superseded | RestoreDecision::NothingToRestore => false,
+                    };
+                    if ours_is_gone && let Some((paste, _)) = &lazy {
+                        paste.release();
                     }
                 });
             },
@@ -544,7 +638,7 @@ pub fn paste_over_selection(text: &str) -> Result<()> {
     }
     let clipboard = NSPasteboard::generalPasteboard();
     let previous = capture_clipboard(&clipboard)?;
-    write_clipboard_text(&clipboard, text, true)?;
+    write_clipboard_text(&clipboard, text, TextEntry::Paste)?;
     let staged = clipboard.changeCount();
     let pasted = keyboard::post_command('v');
     thread::sleep(SELECTION_PASTE_SETTLE);
@@ -564,7 +658,7 @@ const SELECTION_PASTE_SETTLE: std::time::Duration = std::time::Duration::from_mi
 /// bundle identifier decides first, so a remote desktop client never pays for
 /// the Chromium check; every other app keeps it.
 fn typing_for_frontmost(bundle_id: Option<&str>) -> Option<Typing> {
-    if bundle_id.is_some_and(is_remote_desktop_client) {
+    if bundle_id.is_some_and(|id| gets_typed_text(id, crate::labs::horizon_typing())) {
         return Some(Typing::Paced);
     }
     chromium::frontmost_has_clipboard_race().then_some(Typing::Burst)
@@ -574,7 +668,15 @@ fn typing_for_frontmost(bundle_id: Option<&str>) -> Option<Typing> {
 fn remote_desktop_client_in_front() -> bool {
     crate::dictation::context::frontmost_bundle_id()
         .as_deref()
-        .is_some_and(is_remote_desktop_client)
+        .is_some_and(|id| gets_typed_text(id, crate::labs::horizon_typing()))
+}
+
+/// Whether the app `bundle_id` names gets its dictation typed: a remote
+/// desktop client always, and Omnissa Horizon's client while
+/// `horizon_typing` (Labs › Type into Omnissa Horizon) is on.
+fn gets_typed_text(bundle_id: &str, horizon_typing: bool) -> bool {
+    is_remote_desktop_client(bundle_id)
+        || (horizon_typing && HORIZON_CLIENT.eq_ignore_ascii_case(bundle_id))
 }
 
 fn is_remote_desktop_client(bundle_id: &str) -> bool {
@@ -596,17 +698,39 @@ pub(super) fn ensure_keystroke_access() -> Result<()> {
     Ok(())
 }
 
+/// What a paste's restore does once the paste is over.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum AfterPaste {
+    /// Put the user's previous clipboard back.
+    Restore,
+    /// Nothing read the dictation: keep it on the clipboard instead.
+    KeepDictation,
+}
+
+/// A failed ⌘V or a plainly written paste restores on the timer, without
+/// waiting for a read. A lazily offered paste whose ⌘V went restores only if
+/// `read` hears the target ask for it, and otherwise keeps the dictation, so
+/// a late reader never gets the old clipboard.
+fn after_paste(posted: bool, lazy: bool, read: impl FnOnce() -> bool) -> AfterPaste {
+    if !posted || !lazy || read() {
+        AfterPaste::Restore
+    } else {
+        AfterPaste::KeepDictation
+    }
+}
+
 /// Posts ⌘V and schedules the restore, returning as soon as the key went.
 /// The settle window starts once the post returns, even a failed one, since a
 /// key that went may still be read: the next paste waits out what is left.
+/// `schedule_restore` learns whether the key went.
 fn complete_paste(
     settle: &mut PasteSettleGate,
     post_paste: impl FnOnce() -> Result<()>,
-    schedule_restore: impl FnOnce(),
+    schedule_restore: impl FnOnce(bool),
 ) -> Result<()> {
     let posted = post_paste();
     settle.posted(Instant::now());
-    schedule_restore();
+    schedule_restore(posted.is_ok());
     posted
 }
 
@@ -695,7 +819,6 @@ pub(super) fn capture_clipboard(clipboard: &NSPasteboard) -> Result<ClipboardSna
                         Ok(Some(ClipboardFlavor {
                             data_type,
                             data: bytes?,
-                            flags: flags & 0x0f,
                         }))
                     })
                     .collect::<Result<Vec<_>>>()
@@ -732,19 +855,33 @@ fn is_unfulfilled_file_promise(flags: u32, data_type: &str) -> bool {
 
 /// nspasteboard.org markers asking clipboard managers not to record a write.
 /// The transcript is only on the clipboard for the duration of the paste,
-/// unless Labs › Keep dictation on clipboard leaves it there (`transient`
-/// false), when it is an ordinary clipboard entry.
+/// unless Labs › Keep dictation on clipboard leaves it there, when it is an
+/// ordinary clipboard entry.
 pub(super) const CLIPBOARD_MANAGER_MARKERS: [&str; 2] = [
     "org.nspasteboard.TransientType",
     "org.nspasteboard.AutoGeneratedType",
 ];
 
-fn write_clipboard_text(clipboard: &NSPasteboard, text: &str, transient: bool) -> Result<()> {
+/// How a dictation's text lands on the clipboard.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TextEntry {
+    /// The paste itself: marked for clipboard managers and kept on this Mac,
+    /// so Universal Clipboard never offers it to another device (#4087).
+    Paste,
+    /// Nothing read the paste, so the dictation stays: still marked, but an
+    /// ordinary entry, as it outlives the paste.
+    Unread,
+    /// Labs › Keep dictation on clipboard and Labs › Copy dictation only: an
+    /// ordinary clipboard entry.
+    Kept,
+}
+
+fn write_clipboard_text(clipboard: &NSPasteboard, text: &str, entry: TextEntry) -> Result<()> {
     // One item carrying the text and its markers, published by a single write,
     // so a polling clipboard manager never observes the text without them.
     let item = NSPasteboardItem::new();
     let marker_data = NSData::new();
-    let markers_written = !transient
+    let markers_written = entry == TextEntry::Kept
         || CLIPBOARD_MANAGER_MARKERS
             .iter()
             .all(|marker| item.setData_forType(&marker_data, &NSString::from_str(marker)));
@@ -753,50 +890,23 @@ fn write_clipboard_text(clipboard: &NSPasteboard, text: &str, transient: bool) -
     if !(markers_written && text_written) {
         return Err(eyre!("could not prepare the transcript for the clipboard"));
     }
-    clipboard.clearContents();
+    if entry == TextEntry::Paste {
+        this_mac::claim(clipboard);
+    } else {
+        clipboard.clearContents();
+    }
     write_items(clipboard, &[item])
 }
 
+/// Puts a snapshot back on the clipboard. A copy Universal Clipboard brought
+/// from another device stays on this Mac, so the Mac never offers that device
+/// its own copy back; everything else is an ordinary entry. Written through
+/// AppKit, as Carbon can't write after a this-Mac-only claim.
 pub(super) fn restore_clipboard(
     clipboard: &NSPasteboard,
     snapshot: &ClipboardSnapshot,
 ) -> Result<()> {
-    let pasteboard = create_pasteboard(&clipboard.name())?;
-    unsafe { PasteboardSynchronize(pasteboard.0) };
-    check_status(
-        unsafe { PasteboardClear(pasteboard.0) },
-        "clear the clipboard",
-    )?;
-    for (item_index, item) in snapshot.items.iter().enumerate() {
-        let item_id = (item_index + 1) as PasteboardItemId;
-        for flavor in item {
-            let data_type = cf_string_create(&flavor.data_type)?;
-            let data = unsafe {
-                CFDataCreate(
-                    ptr::null(),
-                    flavor.data.as_ptr(),
-                    flavor.data.len() as isize,
-                )
-            };
-            if data.is_null() {
-                unsafe { CFRelease(data_type) };
-                return Err(eyre!("could not encode a clipboard format"));
-            }
-            let status = unsafe {
-                PasteboardPutItemFlavor(pasteboard.0, item_id, data_type, data, flavor.flags)
-            };
-            unsafe {
-                CFRelease(data);
-                CFRelease(data_type);
-            }
-            if status == DUPLICATE_PASTEBOARD_FLAVOR {
-                tracing::debug!(data_type = %flavor.data_type, "skipping synthesized clipboard format");
-                continue;
-            }
-            check_status(status, "restore clipboard format")?;
-        }
-    }
-    Ok(())
+    this_mac::restore(clipboard, snapshot)
 }
 
 pub(super) fn write_items(
@@ -829,21 +939,6 @@ fn check_status(status: i32, action: &str) -> Result<()> {
     (status == 0)
         .then_some(())
         .ok_or_else(|| eyre!("could not {action} (status {status})"))
-}
-
-fn cf_string_create(value: &str) -> Result<CfStringRef> {
-    let value = unsafe {
-        CFStringCreateWithBytes(
-            ptr::null(),
-            value.as_ptr(),
-            value.len() as isize,
-            CF_STRING_ENCODING_UTF8,
-            0,
-        )
-    };
-    (!value.is_null())
-        .then_some(value)
-        .ok_or_else(|| eyre!("could not encode a clipboard format name"))
 }
 
 fn cf_string(value: CfStringRef) -> Result<String> {
@@ -937,7 +1032,7 @@ mod tests {
     use super::super::settle::PASTE_SETTLE;
     use super::*;
 
-    static PASTEBOARD_TEST: Mutex<()> = Mutex::new(());
+    pub(super) static PASTEBOARD_TEST: Mutex<()> = Mutex::new(());
 
     fn continuation_of(revision: u64, inserted: &str) -> Continuation {
         let mut continuation = Continuation::default();
@@ -977,7 +1072,10 @@ mod tests {
                     steps.borrow_mut().push("post");
                     Ok(())
                 },
-                || steps.borrow_mut().push("restore"),
+                |posted| {
+                    assert!(posted, "the ⌘V went");
+                    steps.borrow_mut().push("restore");
+                },
             )
             .map(|()| waited)
         };
@@ -996,6 +1094,27 @@ mod tests {
     }
 
     #[test]
+    fn only_a_posted_lazy_paste_nothing_read_keeps_the_dictation() {
+        assert_eq!(
+            after_paste(true, true, || true),
+            AfterPaste::Restore,
+            "read"
+        );
+        assert_eq!(
+            after_paste(true, true, || false),
+            AfterPaste::KeepDictation,
+            "unread"
+        );
+        for (posted, lazy) in [(false, true), (true, false), (false, false)] {
+            assert_eq!(
+                after_paste(posted, lazy, || panic!("no read to wait for")),
+                AfterPaste::Restore,
+                "posted {posted}, lazy {lazy}"
+            );
+        }
+    }
+
+    #[test]
     fn restoration_is_scheduled_after_a_stalled_post_completes() {
         let mut settle = PasteSettleGate::default();
         let posted = Cell::new(false);
@@ -1007,7 +1126,7 @@ mod tests {
                 posted.set(true);
                 Ok(())
             },
-            || restore_after_post.set(posted.get()),
+            |went| restore_after_post.set(went && posted.get()),
         )
         .unwrap();
 
@@ -1025,7 +1144,10 @@ mod tests {
                 steps.borrow_mut().push("post");
                 Err(eyre!("post failed"))
             },
-            || steps.borrow_mut().push("restore"),
+            |posted| {
+                assert!(!posted, "a failed ⌘V is reported as not posted");
+                steps.borrow_mut().push("restore");
+            },
         );
 
         assert_eq!(result.unwrap_err().to_string(), "post failed");
@@ -1060,7 +1182,7 @@ mod tests {
     fn a_clipboard_holding_hexs_own_paste_is_not_snapshotted_again() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
         let clipboard = NSPasteboard::pasteboardWithUniqueName();
-        write_clipboard_text(&clipboard, "first dictation", true).unwrap();
+        write_clipboard_text(&clipboard, "first dictation", TextEntry::Paste).unwrap();
         let mut paster = Paster {
             clipboard: clipboard.clone(),
             activity: InputActivity::default(),
@@ -1073,7 +1195,6 @@ mod tests {
             items: vec![vec![ClipboardFlavor {
                 data_type: "public.utf8-plain-text".into(),
                 data: b"the user's copy".to_vec(),
-                flags: 0,
             }]],
         };
         let held = clipboard.changeCount();
@@ -1090,7 +1211,7 @@ mod tests {
         );
 
         // Once the user copies something new, it is snapshotted as usual.
-        write_clipboard_text(&clipboard, "a new copy", false).unwrap();
+        write_clipboard_text(&clipboard, "a new copy", TextEntry::Kept).unwrap();
         paster.prepare();
         assert!(paster.prepared_clipboard.is_some());
         assert_eq!(
@@ -1104,19 +1225,37 @@ mod tests {
         );
     }
 
-    /// Microsoft's Windows App and the Remote Desktop client it replaced are
-    /// the apps whose dictation is typed instead of pasted (#1048).
+    /// Microsoft's Windows App, the Remote Desktop client it replaced (#1048),
+    /// and Apple Screen Sharing (#4249) get their dictation typed.
     #[test]
     fn recognises_the_remote_desktop_clients_by_bundle_identifier() {
         assert!(is_remote_desktop_client("com.microsoft.rdc.macos"));
         assert!(is_remote_desktop_client("com.microsoft.windowsapp"));
         assert!(is_remote_desktop_client("COM.MICROSOFT.WINDOWSAPP"));
+        assert!(is_remote_desktop_client("com.apple.ScreenSharing"));
         for other in [
+            "com.apple.ScreenSharing.beta",
             "com.apple.Safari",
             "com.microsoft.Word",
             "com.microsoft.rdc.macos.beta",
         ] {
             assert!(!is_remote_desktop_client(other), "{other}");
+        }
+    }
+
+    /// Omnissa Horizon's client gets typed text only while Labs › Type into
+    /// Omnissa Horizon is on (#3601); off, it keeps the clipboard paste.
+    #[test]
+    fn types_into_omnissa_horizon_only_with_its_lab_on() {
+        assert!(!gets_typed_text("com.omnissa.horizon.client.mac", false));
+        assert!(gets_typed_text("com.omnissa.horizon.client.mac", true));
+        assert!(gets_typed_text("COM.OMNISSA.HORIZON.CLIENT.MAC", true));
+        for client in ["com.microsoft.rdc.macos", "com.microsoft.windowsapp"] {
+            assert!(gets_typed_text(client, false), "{client}");
+            assert!(gets_typed_text(client, true), "{client}");
+        }
+        for other in ["com.apple.Safari", "com.apple.TextEdit"] {
+            assert!(!gets_typed_text(other, true), "{other}");
         }
     }
 
@@ -1143,14 +1282,12 @@ mod tests {
             items: vec![vec![ClipboardFlavor {
                 data_type: "public.png".into(),
                 data: vec![1, 2, 3],
-                flags: 0,
             }]],
         };
         let first_insert = ClipboardSnapshot {
             items: vec![vec![ClipboardFlavor {
                 data_type: "public.utf8-plain-text".into(),
                 data: b"first".to_vec(),
-                flags: 0,
             }]],
         };
 
@@ -1175,7 +1312,6 @@ mod tests {
             items: vec![vec![ClipboardFlavor {
                 data_type: "public.utf8-plain-text".into(),
                 data: b"before".to_vec(),
-                flags: 0,
             }]],
         };
         let pending = restore.register(Some(original), 10, 12);
@@ -1192,7 +1328,6 @@ mod tests {
             items: vec![vec![ClipboardFlavor {
                 data_type: "public.utf8-plain-text".into(),
                 data: b"kept dictation".to_vec(),
-                flags: 0,
             }]],
         };
         let next = restore.register(Some(now.clone()), 12, 14);
@@ -1207,7 +1342,7 @@ mod tests {
         let _test = PASTEBOARD_TEST.lock().unwrap();
         let clipboard = NSPasteboard::pasteboardWithUniqueName();
 
-        write_clipboard_text(&clipboard, "kept text", false).unwrap();
+        write_clipboard_text(&clipboard, "kept text", TextEntry::Kept).unwrap();
 
         let snapshot = capture_clipboard(&clipboard).unwrap();
         let types = snapshot.items[0]
@@ -1227,10 +1362,43 @@ mod tests {
     }
 
     #[test]
+    fn a_promised_transcript_is_marked_transient_and_reports_its_read() {
+        let _test = PASTEBOARD_TEST.lock().unwrap();
+        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+
+        let lazy = promise::offer_lazily(&clipboard, "the dictation").unwrap();
+
+        let types = clipboard
+            .types()
+            .unwrap()
+            .iter()
+            .map(|data_type| data_type.to_string())
+            .collect::<Vec<_>>();
+        for marker in CLIPBOARD_MANAGER_MARKERS {
+            assert!(types.iter().any(|t| t == marker), "{marker} in {types:?}");
+        }
+        assert!(lazy.asked.try_recv().is_err(), "nothing has read it yet");
+
+        assert_eq!(
+            clipboard
+                .stringForType(unsafe { NSPasteboardTypeString })
+                .unwrap()
+                .to_string(),
+            "the dictation"
+        );
+        assert!(promise::await_read(
+            &lazy.asked,
+            Instant::now() + Duration::from_secs(1),
+            || true
+        ));
+        lazy.release();
+    }
+
+    #[test]
     fn a_copy_only_dictation_is_left_on_the_clipboard_with_nothing_to_restore() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
         let clipboard = NSPasteboard::pasteboardWithUniqueName();
-        write_clipboard_text(&clipboard, "before", false).unwrap();
+        write_clipboard_text(&clipboard, "before", TextEntry::Kept).unwrap();
         let mut paster = Paster {
             clipboard: clipboard.clone(),
             activity: InputActivity::default(),
@@ -1348,7 +1516,7 @@ mod tests {
         let _test = PASTEBOARD_TEST.lock().unwrap();
         let clipboard = NSPasteboard::pasteboardWithUniqueName();
 
-        write_clipboard_text(&clipboard, "dictated text", true).unwrap();
+        write_clipboard_text(&clipboard, "dictated text", TextEntry::Paste).unwrap();
 
         let snapshot = capture_clipboard(&clipboard).unwrap();
         assert_eq!(snapshot.items.len(), 1);

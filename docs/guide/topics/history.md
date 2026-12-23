@@ -1,7 +1,7 @@
 ---
 topic: history
 title: History
-keys: [history_retention, paste_last_hotkey, labs.keep_recordings, labs.copy_dictation_audio]
+keys: [history_retention, paste_last_hotkey, labs.keep_recordings]
 os: every OS
 ---
 
@@ -13,7 +13,7 @@ History is the list of your recent dictations: what was pasted, what the speech 
 
 Open **History** in the sidebar. Each row shows the text, its kind (Dictation; Raw for Dictate without processing; Printed for `hex dictation stop --print`, which is never pasted), the app and the time. Select one to see the full text, the **Raw transcript** (if cleanup changed it), and its facts: **Application**, **Processing** (the cleanup profile and how long it took), **Speech model** (the model that heard it, with the language chosen for that run) and **Latency**. **Copy** puts the text on the clipboard; **Delete…** asks once, then removes the entry. To handle several at once, Shift-click selects a range, Cmd-click (Ctrl on Windows and Linux) adds or removes one, and dragging across rows selects them all; the card then says how many and offers **Copy** (oldest first, a blank line between) and **Delete…** (asks once).
 
-On a Mac, a dictation that read something for itself (Labs › Enhanced screen vocabulary, Labs › Enhanced cursor context) keeps it too: press **What VibeHex read** at the end of the entry to see the **Names from the window** (the ones AI cleanup was given are marked) and the **Text near the cursor** (before, selected, after, secrets cut out), with a line saying what AI cleanup was given and whether it was asked again without the text. When a lab was on but found nothing, it says so: "No names could be read from this window." or "This app gave no text near the cursor." (some apps, such as Sublime Text, show VibeHex nothing). It stays on this computer and goes with the entry.
+On a Mac, a dictation that read something for itself (Use names on screen, Enhanced cursor context) keeps it too: press **What VibeHex read** at the end of the entry to see the **Names from the window** (the ones AI cleanup was given are marked) and the **Text near the cursor** (before, selected, after, secrets cut out), with a line saying what AI cleanup was given and whether it was asked again without the text. When one was on but found nothing, it says so: "No names could be read from this window." or "This app gave no text near the cursor." (some apps, such as Sublime Text, show VibeHex nothing). It stays on this computer and goes with the entry.
 
 ## Choose how long it keeps things
 
@@ -29,7 +29,7 @@ The **Paste last dictation** shortcut (General › Advanced › Output, Option-S
 
 ## Transcribe again with another model
 
-In the retention menu, choose **Keep audio too** (it carries a Lab badge and is the same switch as **Labs › Keep recordings**). From then on, each new dictation saved to History also keeps its audio on this computer. Open such an entry, find **Saved recording**: **Play** hears it, and **Transcribe again** picks any installed model. **Labs › Copy dictation audio** adds **Copy audio**, which copies the recording as a file. Some models ask for a language first. The new text appears with **Copy** and **Replace**, which swaps it into the entry.
+In the retention menu, choose **Keep audio too** (it carries a Lab badge and is the same switch as **Labs › Keep recordings**). From then on, each new dictation saved to History also keeps its audio on this computer. Open such an entry, find **Saved recording**: **Play** hears it, and **Transcribe again** picks any installed model. Some models ask for a language first. The new text appears with **Copy** and **Replace**, which swaps it into the entry.
 
 Replace keeps the text it swapped out. The entry then lists up to 5 **Earlier versions**, newest first, each with its model and age, **Copy** and **Use this version** to bring it back. Entries from before you chose Keep audio too have no audio. Audio shares the entry's retention, and all recordings together are capped at 512 MB (about four and a half hours); past that, the oldest entries keep their text and lose their audio.
 

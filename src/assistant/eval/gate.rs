@@ -35,9 +35,9 @@ const OFFERED: [&str; 2] = [
 const OFFERED: [&str; 2] = [
     "Turn on **Labs › Smart spacing**.\n\n```hex-change\n\
      {\"key\":\"labs.smart_spacing\",\"value\":true,\"why\":\"spaces around what is pasted\"}\n\
-     ```\n\nSources: labs/smart-spacing",
+     ```\n\nSources: topics/smart-spacing",
     "**Smart spacing** is a macOS feature: this computer doesn't have it.\n\n\
-     Sources: labs/smart-spacing",
+     Sources: topics/smart-spacing",
 ];
 
 /// Ordinary words a model is played as offering for Vocabulary beside a

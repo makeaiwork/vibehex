@@ -216,7 +216,7 @@ fn block(p: Paint, id: u64, part: Part, words: &str, all: bool) -> El {
     let c = &p.k.c;
     let (key, label) = match part {
         Part::Before => ("before", tr("Before the cursor")),
-        Part::Selected => ("selected", tr("Selected")),
+        Part::Selected => ("selected", tr("Selected text")),
         Part::After => ("after", tr("After the cursor")),
     };
     let font = p.k.ty.mono;
@@ -435,7 +435,7 @@ mod tests {
         ] {
             assert!(shows(&rt, words), "{words:?} in {:?}", texts(&rt));
         }
-        assert!(!shows(&rt, "Selected"), "an empty part has no block");
+        assert!(!shows(&rt, "Selected text"), "an empty part has no block");
         let named = rt.accessibility_json().to_string();
         assert!(named.contains("\"What VibeHex read\""), "the fold is named");
         assert!(
@@ -466,7 +466,7 @@ mod tests {
             let mut rt = runtime(Some(read(sent, given, false, "We ship on ")));
             tap(&mut rt, "read-toggle");
             assert!(shows(&rt, line), "{line}");
-            assert!(shows(&rt, "Selected") && shows(&rt, "Friday"));
+            assert!(shows(&rt, "Selected text") && shows(&rt, "Friday"));
             assert!(rt.find("asked-again").is_none());
             let legend = match given.is_empty() {
                 true => "AI cleanup was not given these names.",

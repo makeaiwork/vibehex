@@ -67,7 +67,7 @@ pub(in super::super) fn conversation(ui: &mut Ui) {
         turn(
             "Can Zoom calls record by themselves, without asking?",
             "Yes. **Meetings** does it, and it's off in Labs now. Two steps:\n\n1. Turn on **Labs › Meetings**.\n2. In **Meetings › Settings › Detected calls**, set Zoom to **Always record** instead of Ask.\n\nRecordings and notes stay on this Mac. The first time, macOS asks once to allow recording system audio.",
-            &["topics/meetings", "labs/live-chapters"],
+            &["topics/meetings", "topics/live-chapters"],
             1,
         ),
     );
@@ -110,7 +110,7 @@ pub(in super::super) fn web_answer(ui: &mut Ui) {
         Turn {
             seconds: 9.0,
             web: Web {
-                guide: vec!["topics/ai-cleanup".into(), "labs/ai-cleanup-server".into()],
+                guide: vec!["topics/ai-cleanup".into(), "topics/ai-cleanup-server".into()],
                 searches: vec!["LM Studio start local server".into()],
                 pages: vec![
                     "https://lmstudio.ai/docs/developer/core/server".into(),
@@ -123,7 +123,7 @@ pub(in super::super) fn web_answer(ui: &mut Ui) {
             ..turn(
                 LM_STUDIO,
                 "Со стороны VibeHex всё есть, нужен только адрес сервера: **Output › AI cleanup › Your server**. Со стороны LM Studio, по [его документации](https://lmstudio.ai/docs/developer/core/server):\n\n1. Откройте вкладку **Developer** и включите **Start server**.\n2. Загрузите модель, например Qwen3 4B Instruct.\n3. Сервер будет слушать `localhost:1234`.",
-                &["topics/ai-cleanup", "labs/ai-cleanup-server"],
+                &["topics/ai-cleanup", "topics/ai-cleanup-server"],
                 1,
             )
         },
@@ -158,7 +158,7 @@ pub(in super::super) fn web_held(ui: &mut Ui) {
             ..turn(
                 LM_STUDIO,
                 "Со стороны VibeHex нужен только адрес сервера: **Output › AI cleanup › Your server**. Как запустить сервер в самом LM Studio, руководство не говорит.",
-                &["topics/ai-cleanup", "labs/ai-cleanup-server"],
+                &["topics/ai-cleanup", "topics/ai-cleanup-server"],
                 1,
             )
         },
@@ -204,8 +204,8 @@ pub(in super::super) fn places(ui: &mut Ui) {
         id,
         turn(
             question,
-            "Add the word in **General › Vocabulary**: press **Add**, type it as it should be written, and how it sounds.\n\n1. To add a word from any app, turn on **Labs › Add to vocabulary from a selection**.\n2. To fix whole sentences as well, set **Output › AI cleanup** to **Codex**.\n\nMeetings read your words too, when **Meetings › Settings** asks the notes to. **Nothing leaves this Mac** unless you choose a cloud engine.",
-            &["topics/vocabulary", "labs/vocabulary-quick-add"],
+            "Add the word in **General › Vocabulary**: press **Add**, type it as it should be written, and how it sounds.\n\n1. To add a word from any app, turn on **General › Spelling › Add to vocabulary from a selection**.\n2. To say punctuation out loud, turn on **Labs › Spoken symbols**.\n3. To fix whole sentences as well, set **Output › AI cleanup** to **Codex**.\n\nMeetings read your words too, when **Meetings › Settings** asks the notes to. **Nothing leaves this Mac** unless you choose a cloud engine.",
+            &["topics/vocabulary", "topics/vocabulary-quick-add"],
             1,
         ),
     );
@@ -219,11 +219,10 @@ pub(in super::super) fn place_opened(ui: &mut Ui) {
     super::places::scene(ui, "General › Vocabulary");
 }
 
-/// Labs opened from the answer's Labs › Add to vocabulary from a
-/// selection: its card lit whole, and Back to Assistant before the title.
+/// Labs opened from the answer's Labs › Spoken symbols: its card lit whole, and Back to Assistant before the title.
 pub(in super::super) fn lab_opened(ui: &mut Ui) {
     places(ui);
-    super::places::scene(ui, "Labs › Add to vocabulary from a selection");
+    super::places::scene(ui, "Labs › Spoken symbols");
 }
 
 /// A new conversation: the greeting and the example questions.
@@ -273,13 +272,9 @@ pub(in super::super) fn consent(ui: &mut Ui) {
 /// The articles the app laid out for an answer, as its trace starts.
 fn laid_out() -> Did {
     Did::Articles {
-        ids: [
-            "topics/meetings",
-            "labs/live-chapters",
-            "labs/meeting-import",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
+        ids: ["topics/meetings", "topics/live-chapters", "topics/files"]
+            .map(str::to_owned)
+            .to_vec(),
         app: true,
     }
 }
@@ -647,11 +642,12 @@ pub(in super::super) fn meeting_cited_long(ui: &mut Ui) {
     ui.meetings.tab = Some(super::super::meeting_tabs::MeetingTab::Transcript);
     if let Some(meeting) =
         (ui.meetings.meetings.iter_mut()).find(|meeting| meeting.id == "preview-notes")
-        && let super::super::meetings::Transcript::Loaded(turns) = &mut meeting.transcript
+        && let mut turns = meeting.turns().to_vec()
         && let Some(turn) = turns.get_mut(4)
     {
         turn.text = MONOLOGUE.into();
         turn.words = Vec::new();
+        meeting.transcript = super::super::meetings::Transcript::loaded(turns);
     }
     let text = turns_text(ui);
     ui.came_from = Some(super::jump::scene(

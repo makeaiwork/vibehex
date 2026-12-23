@@ -14,16 +14,14 @@ the text without AI cleanup (your word fixes still apply), so a dictation is nev
 
 ## Where cleanup can run
 
-Without Labs, cleanup runs through OpenCode, a separate app that must already
-be running on the computer. Turn on **Labs › Clean up on your own server** to
-choose in **Output › AI cleanup › Runs on**:
+Choose in **Output › AI cleanup › Runs on**:
 
 - **Codex**: your ChatGPT plan, no API key. Install Codex
   (`brew install codex` on a Mac), then press **Sign in with ChatGPT**. Pick
   the Model and Reasoning (Low, Medium, High); **Wait for Codex** sets how
   long a dictation waits. Plan usage shows how much of the limit is spent;
   when it runs out, dictations paste without AI cleanup. Codex gets the dictation,
-  your instructions and Vocabulary, and what the Mac Labs features below add.
+  your instructions and Vocabulary, and what the Mac features below add.
 - **OpenRouter**: hundreds of models with one API key.
 - **OpenAI API**: OpenAI's own models with your OpenAI API key, the same key the
   cloud speech model uses (one key for both). The model is gpt-6-luna,
@@ -35,11 +33,11 @@ choose in **Output › AI cleanup › Runs on**:
 - **Built in** (macOS): a model downloaded into VibeHex, works offline.
   Gemma 4 E2B is fastest, Gemma 4 E4B writes best, Qwen3 4B is in between.
   Several GB each.
-- **OpenCode**: as without the Labs switch.
+- **OpenCode**: a separate app that must already be running on the computer.
 
-On a Mac, two Labs features give cleanup more to go on, on any engine: **Enhanced
+On a Mac, two features give cleanup more to go on, on any engine: **Enhanced
 cursor context** (the text around your cursor, keys and tokens cut out)
-and Enhanced screen vocabulary's **Also give them to AI cleanup** (names in the
+and Use names on screen's **Also give them to AI cleanup** (names in the
 window). A cloud engine receives that too; cleanup on this Mac keeps it here.
 
 API keys are kept in the macOS keychain or Windows Credential Manager, not in

@@ -105,7 +105,7 @@ pub(in super::super) fn cards(ui: &mut Ui) {
     let answer = turn(
         question,
         "Two things help most. **Smart spacing** puts in the space you keep typing by hand, and AI cleanup on **Codex** fixes punctuation on your ChatGPT plan.",
-        &["labs/smart-spacing", "topics/ai-cleanup"],
+        &["topics/smart-spacing", "topics/ai-cleanup"],
         1,
     );
     let cards = vec![
@@ -334,7 +334,7 @@ pub(in super::super) fn applied(ui: &mut Ui) {
         turn(
             question,
             "Да. Это делает раздел **Meetings**, сейчас он выключен в Labs. Нужны два шага:\n\n1. Включить Meetings в Labs.\n2. Для Zoom поставить **Always record** вместо Ask.\n\nЗаписи и заметки остаются на этом Mac. При первой записи macOS один раз спросит разрешение на запись системного звука.",
-            &["topics/meetings", "labs/live-chapters"],
+            &["topics/meetings", "topics/live-chapters"],
             1,
         ),
         vec![
@@ -375,7 +375,7 @@ pub(in super::super) fn change_both(ui: &mut Ui) {
         turn(
             question,
             "Со стороны VibeHex всё есть, нужен только адрес сервера. Со стороны LM Studio:\n\n1. Откройте вкладку **Developer** и включите **Start server**.\n2. Загрузите модель, например Qwen3 4B Instruct.\n3. Сервер будет слушать `localhost:1234`.",
-            &["topics/ai-cleanup", "labs/ai-cleanup-server"],
+            &["topics/ai-cleanup", "topics/ai-cleanup-server"],
             1,
         ),
         vec![card],
@@ -393,7 +393,7 @@ pub(in super::super) fn change_coming(ui: &mut Ui) {
     ui.assistant.answering = Some(Answering {
         conversation: id,
         question: question.into(),
-        draft: "Yes. **Smart spacing** in Labs adds a space when you dictate right after a word, so it doesn't stick to it.".into(),
+        draft: "Yes. **Smart spacing** in Output adds a space when you dictate right after a word, so it doesn't stick to it.".into(),
         started: Instant::now(),
         steps: Vec::new(),
         searching: false,

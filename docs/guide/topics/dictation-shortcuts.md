@@ -1,7 +1,7 @@
 ---
 topic: dictation-shortcuts
 title: Dictation shortcut, HUD, and pasting
-keys: [dictation_hotkey, shortcut_mode, double_tap_lock, double_tap_only, cancel_hotkey, paste_last_hotkey, indicator_position, labs.keep_on_clipboard, labs.copy_only, labs.terminal_paste_shortcut, terminal_paste_hotkey, labs.caps_lock_dictation, labs.second_dictation_shortcut, second_dictation_hotkey, labs.more_dictation_shortcuts, labs.double_tap_modifiers, sound_effects, sound_effect_volume, sound_theme, recording_audio_behavior, recording_duck_volume]
+keys: [dictation_hotkey, shortcut_mode, double_tap_lock, double_tap_only, cancel_hotkey, paste_last_hotkey, indicator_position, labs.keep_on_clipboard, labs.terminal_paste_shortcut, terminal_paste_hotkey, labs.caps_lock_dictation, labs.cancel_any_mode, labs.more_dictation_shortcuts, labs.double_tap_modifiers, sound_effects, sound_effect_volume, sound_theme, recording_audio_behavior, recording_duck_volume]
 os: every OS
 ---
 
@@ -51,13 +51,14 @@ drops the dictation, so your normal keyboard shortcut still works. On a Mac,
 Return pressed after that first third of a second goes to the app and the
 dictation goes on.
 
-Labs › Second dictation shortcut adds a key that follows this mode; on a Mac,
-Labs › More dictation shortcuts adds up to four, each with its own mode.
+On a Mac, Labs › More dictation shortcuts adds up to four, each with its own mode.
 
 ## Cancel a dictation
 
-In Tap mode a Cancel row appears under Shortcut mode, Escape by default; it
-discards the recording, pasting and saving nothing. On a Mac, Escape
+The Cancel row in General › Shortcut holds the key, Escape by default; it
+discards the recording, pasting and saving nothing. **Cancel in any mode**
+(`labs.cancel_any_mode`, on from the start) makes it work in every shortcut
+mode, not only in Tap. On a Mac, Escape
 pressed while you still hold the shortcut, past that first third of a
 second, cancels too. Otherwise Escape goes to
 your app and the dictation is pasted. Labs › Caps Lock dictation (Mac) cancels
@@ -91,8 +92,7 @@ half a second later restores what you had copied, unless you copied something
 new meanwhile. On Windows the dictation stays out of Win+V history. Terminals
 need Ctrl+Shift+V: General › Advanced › Output › Terminal paste on Linux, Labs ›
 Terminal paste on Windows. Labs › Keep dictation on clipboard leaves the text
-there (on Windows it then shows in Win+V history); on a Mac or Windows, Labs ›
-Copy dictation only copies without pasting.
+there (on Windows it then shows in Win+V history).
 
 ## A separate shortcut for terminals
 

@@ -16,13 +16,13 @@ use std::time::{Duration, Instant};
 
 use rune::{El, Tx, col, text};
 
+use super::super::Ui;
 use super::super::controls::{
     ButtonKind, DESCRIPTION, Paint, button, card, icon_row, icon_row_tagged,
 };
 use super::super::icons;
 use super::super::lists::{Tone, small_button, tone_tag};
 use super::super::sidebar::Pane;
-use super::super::{Ui, labs};
 use crate::assistant::changes::state::Codex;
 use crate::desktop::i18n::{tr, tr_fill};
 use crate::dictation::cleanup_server::codex::{self, Account};
@@ -311,18 +311,10 @@ pub(super) fn start_sign_in(ui: &mut Ui) {
 }
 
 /// Where an API key, a server, or the built-in model is set up: Output ›
-/// AI cleanup, or its Labs row while that is off. Dictation's Runs on
-/// stays as it is.
+/// AI cleanup, part of the base. Dictation's Runs on stays as it is.
 pub(super) fn open_cleanup(ui: &mut Ui, tx: &mut Tx) {
-    if ui.settings.labs.ai_cleanup_server {
-        ui.select_pane(Pane::Output, tx);
-    } else {
-        let link = labs::LabsLink {
-            lab: Some(crate::labs::Feature::AiCleanupServer.name().into()),
-            ..Default::default()
-        };
-        labs::reveal(ui, &link, tx);
-    }
+    ui.select_pane(Pane::Output, tx);
+    tx.scroll_into_view("ai-cleanup");
 }
 
 /// Setup run to its plan with nothing connected (a scene): round one as

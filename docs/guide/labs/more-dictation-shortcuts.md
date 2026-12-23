@@ -18,7 +18,7 @@ vibehex: false
 
 **Turn it on when.** You have keys to spare, such as on an external keyboard or a macro pad, and want different ways to start a dictation.
 
-**Leave it off when.** One or two shortcuts are enough (Labs › Second dictation shortcut adds one that follows the main shortcut's mode).
+**Leave it off when.** One shortcut is enough.
 
 **Needs.** macOS. While on, General shows a numbered row for each extra shortcut, with its recorder, its mode and Remove, plus Add shortcut while there are fewer than four. A new row starts empty.
 

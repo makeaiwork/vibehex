@@ -87,10 +87,10 @@ mod tests {
         assert_eq!(name(None), "German");
         crate::desktop::i18n::apply(Some("en"));
 
-        // No table for Italian: English words, and the model is told Italian.
-        let italian = speaking("it");
-        assert_eq!(within(&italian, || tr("Not now").to_owned()), "Not now");
-        assert_eq!(name(Some(&italian)), "Italian");
+        // No table for Finnish: English words, and the model is told Finnish.
+        let finnish = speaking("fi");
+        assert_eq!(within(&finnish, || tr("Not now").to_owned()), "Not now");
+        assert_eq!(name(Some(&finnish)), "Finnish");
 
         // A speech model that knows one language speaks it.
         let mut gigaam = speaking("auto");

@@ -506,7 +506,7 @@ fn model_row(p: Paint, index: usize, model: &Row) -> El {
         .center_y()
         .radius(p.k.radius.md)
         .hover(p.k.c.hover)
-        .on_press_tx(select(pick))
+        .on_press(select(pick))
         .child(words)
         .child(trailing)
 }

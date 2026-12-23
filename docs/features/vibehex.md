@@ -1,11 +1,39 @@
 # VibeHex's own features and changes
 
-What VibeHex adds to Hex, and how it changes Hex's features, beside Hex's
-slim maps ([README.md](README.md), [labs.md](labs.md)). Hex's maps hold Hex's
-contracts; this file holds the fork's. Assistant, Files, and About have
-their own maps: [assistant.md](assistant.md), [files.md](files.md),
+What VibeHex adds to Hex, and how it changes Hex's features. Hex dropped its
+own feature maps in December 2026, so for an inherited feature read the code,
+its tests, and `docs/guide/`. Assistant, Files, Meetings, the vocabulary, and
+About have their own maps: [assistant.md](assistant.md), [files.md](files.md),
+[meetings.md](meetings.md), [vocabulary.md](vocabulary.md),
 [about.md](about.md). The owner's standing decisions behind these are in
 [docs/upstream-sync.md](../upstream-sync.md).
+
+## The owner's lab choice
+
+On 2026-12-22 the owner sorted every lab, Hex's and VibeHex's (the three lists
+are in [docs/upstream-sync.md](../upstream-sync.md)):
+
+- **Base:** on after install and out of the Labs pane; those a person may want
+  to turn off have a row in ordinary settings. A one-time migration turned the
+  base on for everyone who updated, saved choices included; after it nobody's
+  choice is touched. `Feature::vibehex_base()` is the list and
+  `app_settings::vibehex_base` the migration; Hex's own default for these
+  switches stays off. The seven without a row
+  (`Feature::vibehex_base_without_row`) get their Labs card back while they are
+  off, which Assistant and `hex settings` can do
+  (`a_part_without_a_row_is_offered_again_once_it_is_off`).
+- **Option:** off, with a card in Labs.
+- **Removed:** hidden, and off in memory even where `settings.json` says on; the
+  file keeps the value.
+
+A new Hex lab is an option until the owner picks. Below, "Labs ›" names a
+feature by its lab, whichever of the three it is.
+
+**Capture** (screenshots, screen recording, Annotate) is off by default. While
+it is off its pane is out of the sidebar, and a Labs card turns it on; a saved
+choice stays; a `hex://settings/capture` link opens that card meanwhile
+(`a_capture_link_opens_its_labs_card_while_capture_is_off`). New installs save to `~/Pictures/VibeHex`; a folder someone chose
+or already used stays where it was.
 
 ## Labs VibeHex added or reworked
 
@@ -23,31 +51,26 @@ give its names to AI cleanup; Enhanced cursor context, which runs on every
 cleanup engine and cuts keys and tokens out) carries the same star, said
 "Reworked in VibeHex" (`rune_ui/labs.rs` `Lab::star`, the owner's request of
 2026-11-17), and the chip keeps it too. Nothing else treats it as VibeHex's:
-Russian vibe coding doesn't turn it on, and Hex's website still lists it
-under Hex's name. Its card line is Hex's, but its title is the fork's
+Its card line is Hex's, but its title is the fork's
 (`Feature::vibehex_renamed` over `Feature::hex_title`): Enhanced screen
 vocabulary for Hex's Words on screen (Screen vocabulary before Hex 3.5), Enhanced cursor context for Hex's
 Rewrite reads nearby text (the owner's request of 2026-11-17; check:
 `a_reworked_lab_has_the_forks_name`); `hex labs` names and settings keys stay
 Hex's. Its guide article says `vibehex: reworked` (check:
 `every_labs_article_says_whose_the_lab_is`; `no_lab_is_both_added_and_reworked`).
-Turning on Russian vibe coding also turns on every
-other VibeHex feature this OS and build have and no organization locks, except
-Stop shortcut (it takes a key, Return, so it is left to the person); turning it
-off leaves them on. (Vocabulary in meeting notes, which it also turned on, left
-Labs: meeting notes always read the vocabulary now.) Check: `it_turns_on_every_starred_lab_this_hex_has`.
+Russian vibe coding touches no other lab: the ones it used to turn on are in the
+base now, so one that is off was turned off by the person. Check:
+`it_leaves_every_other_switch_as_the_person_has_it`.
 The Turned on tab's count sits in a badge after the tabs.
 
-A stable VibeHex build leaves out Hex labs that repeat what VibeHex has or that
-the owner chose not to ship, and Hex labs that run only on OpenCode while
-VibeHex cleans up on its own engines, until they run there too
-(`labs::Feature::vibehex_hides`: Import audio, Release notes link, ⌘Q closes
-Settings, Annotate 15 s replay, Clean up with Apple Intelligence, Voice prompt);
-a dev build keeps them, as Hex keeps its developer tools. Enhanced cursor context left that list once it ran on every cleanup engine. Check:
+A stable VibeHex build leaves out the removed labs
+(`labs::Feature::vibehex_hides`): not listed, refused by `hex settings`, and off
+in memory whatever the file says (`app_settings::vibehex_base::hold_hidden_off`).
+A dev build keeps them, as Hex keeps its developer tools. Two keep running where
+they were on: K-quant models, because a model imported with it would stop working,
+and § key alone while a saved shortcut needs it
+(`vibehex_keeps_saved`, `a_hidden_lab_never_takes_away_a_saved_shortcut`). Check:
 `vibehex_hides_only_hex_labs_and_only_from_a_stable_build`.
-
-VibeHex's own labs stay off Hex's website (`labs::web`'s `on_the_web` leaves
-out every `Feature::vibehex` lab), so `site/src/labs.json` lists Hex's labs only.
 
 The fork's rows, in the shape of Hex's old Labs table:
 
@@ -64,20 +87,15 @@ Feature             Pane  Toggle (settings.json, hex settings)   On: what it doe
 ├── Lower every app no   labs.lower_every_app         (macOS 14.2+) Mute and Lower audio on an output without a volume (a monitor's) play every other app back lower through a system audio tap
 ├── Files           yes   labs.files + files.*          (macOS) Files joins the sidebar: drop audio or video, transcribe, clean up, rework with requests as tabs (files.md)
 ├── Listen to the recording yes labs.playback           (macOS) Play beside the requests' chips unfolds into a player inside the card; the word playing lights up (estimated within its line; a Cleanup follows too), a click on a line plays from there; a meeting's microphone plays with the speakers' echo taken out, cleaned right after the meeting is transcribed (files.md, meetings.md)
-├── Russian vibe coding no labs.russian_vibe_coding     on: writes the Russian preset into settings (the owner's 91 Vocabulary terms from presets/deniskey.json, docs/vocabulary's Global word fixes and cleanup instructions, Clean up with AI on) and turns on every other starred Lab but Stop shortcut; off: takes back what still reads as the preset wrote it
+├── Russian vibe coding no labs.russian_vibe_coding     on: writes the Russian preset into settings (the owner's 91 Vocabulary terms from presets/deniskey.json, docs/vocabulary's Global word fixes and cleanup instructions, Clean up with AI on); off: takes back what still reads as the preset wrote it
 ├── Stop shortcut   no    labs.stop_shortcut + stop_hotkey (macOS, Return by default)
 │                                        another key finishes and pastes a recording a shortcut started, in any mode; General shows its recorder while on
 ├── Collapsible sidebar no labs.collapsible_sidebar + labs.sidebar_collapsed
 │                                        Close sidebar beside the logo folds the sidebar into a 56 pt column of icons (VibeHex's logo on top, turning into Open sidebar under the pointer, each pane, Labs, About, and at the bottom an update to take with a dot, only while there is one, above Assistant, whose face sits as far above the bottom edge as the logo below the top), each named by a tooltip; the choice is kept
 ```
 
-A stable VibeHex leaves some of Hex's labs out (`labs::Feature::vibehex_hides`;
-a dev build keeps them): Import audio and Annotate replay, and the AI features
-that run only through OpenCode until they run on VibeHex's own cleanup engines
-too (Clean up with Apple Intelligence, Voice prompt, Neutral voice, Rewrite as
-a prompt, the Modes editor), Clean up what I say (both versions), and
-Transcribe dropped audio (Files handles drops). Annotate's auto-send with Jev,
-not a lab, is hidden too: it works only through OpenCode.
+Annotate's auto-send with Jev, not a lab, is hidden from a stable build too: it
+works only through OpenCode.
 
 Settings › Labs › Fits you, a VibeHex group at the top of Discover:
 
@@ -319,7 +337,7 @@ field cannot. So for a field that lists it, a read whose pieces of text
 (`AXStaticText`, up to 64 elements below the field) all lack it returns
 nothing, as does a value equal to the field's `AXPlaceholderValue`; a native
 field, a field with no pieces, or one piece that can be edited reads as
-before. Labs › Smart spacing (`char_before_caret`) uses the same check, so an
+before. Output › Smart spacing (`char_before_caret`) uses the same check, so an
 empty field's hint is not a word to put a space after. Enhanced screen vocabulary
 still reads the hint as text on screen. Checks: the tests in that file (the
 decision over the pieces, and the placeholder value). Observed on the owner's
@@ -465,7 +483,7 @@ Idle, or a programmatic dictation -> Return is the app's, untouched
 ```
 
 The stop key comes before Hex's own rules for Return and Escape during a
-held capture ([dictation.md](dictation.md), `dictate.held-return`), which
+held capture (`dictate.held-return`), which
 apply while the toggle is off. With Labs › YOLO mode on, a dictation the stop
 key finishes follows YOLO mode's rule as the shortcut's would: in one of
 its chosen apps, if any, it is pasted and sent with Return (since Hex 3.5
@@ -490,7 +508,7 @@ pressing Return into a chat app; the recorder row has no golden (macOS
 builds only).
 
 ```ts
-Labs > Stop shortcut (macOS, off)   // labs.md
+Labs > Stop shortcut (macOS, off)
   -> General shows "Stop shortcut" under Shortcut (Return by default, restorable)
   -> while a shortcut's recording runs, in any mode: Return -> Finish -> pastes
      (also with the held shortcut's own modifiers down: hold Right ⌥, press Return)
@@ -1014,7 +1032,7 @@ of 2026-12-01)
 
 ### AI cleanup on OpenAI API
 
-Labs › Clean up on your own server › Runs on › OpenAI API (named apart from
+Output › AI cleanup › Runs on › OpenAI API (named apart from
 Codex, which also runs OpenAI's models; the server's name in the step and the
 section label says the same): Chat Completions at
 `https://api.openai.com/v1` with the same key, model
@@ -1027,7 +1045,7 @@ instead of beside them. Scene: `output-ai-cleanup-openai`.
 
 ## The first run's model choice
 
-Default behaviour on every OS, not a Labs switch (AGENTS.md › VibeHex
+Default behaviour, not a Labs switch (AGENTS.md › VibeHex
 rules names the exception): Hex's first run downloaded a guessed model without
 asking. VibeHex's model step opens a run that has no model; Hex's story
 (the demo, the permissions, the practice) follows it.
@@ -1117,10 +1135,44 @@ Launch VibeHex, setup incomplete         // setup.tour
         permissions are ready and the model is here or on its way; closes onboarding
 ```
 
-The model step's rows for files found on this computer are in
-[own-models.md](own-models.md#onboarding-choice) (scenes
-`onboarding-model-found`, `-downloading`, `-recommended`, `-back`); the step
-itself is [rune_ui/onboarding_kit/choice.rs](../../src/rune_ui/onboarding_kit/choice.rs)
+Files found on this computer, as rows of the model step (scenes
+`onboarding-model-found`, `-downloading`, `-recommended`, `-back`):
+
+```ts
+Onboarding opens with no model -> the model step, and a scan  // setup.found-choice
+├── The step never waits for the scan and downloads nothing by itself
+│   (setup.model-choice, above): the language, the picker's
+│   first three models for it (four for Russian, with Orukeet), one main
+│   button, All models…, Continue without a model
+└── Something compatible found -> rows after the offers, for the files that
+    speak the chosen language (a catalog model by its languages, another
+    file by its header's; Auto keeps every such file)
+    ├── An offered model whose exact file (same SHA-256) is in the cache ->
+    │   its own row says "On this computer" in place of its size (one row,
+    │   never two), and the button says Use this model
+    ├── Then each other found file -> its name and "On this computer"; a file
+    │   that is no catalog model says "Not tested by VibeHex" under its name; no
+    │   hashes, repositories, revisions, or compression. Only what this build
+    │   offers (Hex's rule): a Parakeet Ultra file with its Labs switch off is
+    │   never a row and never an offer
+    ├── Selecting a row starts nothing. Use this model checks the file in
+    │   place ("Checking…" on its row) and the story goes on with no download
+    │   pill; Download on one of ours shows "Downloading… 42%" on its row and
+    │   the pill on top. A later press on another row supersedes one still
+    │   preparing
+    ├── A pick that fails says so on its row, and the button tries again.
+    │   Hex's rule for a pick that can't run (an import that is gone, a model
+    │   its Labs switch hides): it never reads as a download; the tour marks
+    │   it failed and the pick clears (tour.flow.model_failed,
+    │   Flow::pick_failed, Flow::pick_replaced)
+    ├── Back on the pages after it returns to the list to change the pick,
+    │   even with the model ready
+    └── Five rows at most (Russian's four offers leave room for one found
+        file; scene `onboarding-choice-russian-found`); the rest are in All
+        models… › Found on this computer
+```
+
+The step itself is [rune_ui/onboarding_kit/choice.rs](../../src/rune_ui/onboarding_kit/choice.rs)
 over `desktop::onboarding::ModelChoice`
 ([model_choice.rs](../../src/desktop/onboarding/model_choice.rs)), with the
 scenes `onboarding`, `mac-onboarding`, `onboarding-choice-russian`,
@@ -1256,3 +1308,31 @@ updates and Release notes are in About ([about.md](about.md)).
   model, then each answer is lined up with its transcript and a term the heard
   words don't support is undone (pure, no model, counts-only logging;
   [vocabulary.md](vocabulary.md)).
+- Annotate's Auto-send with Jev: a stable build never shows the card and never
+  asks Jev, even with the switch left on by Hex in the shared settings
+  (`capture_host::routing::jev_shipped`): Jev works only through OpenCode.
+- Labs › Signature adds "Sent from VibeHex" by default (`labs.signature_text`).
+- Agents get instructions from the app, not from Hex's website: `hex skill`
+  prints `skills/hex/SKILL.md`, and General's agent card says to run it.
+
+**Fixed November 10, 2026 (VibeHex, macOS):** Mute and Lower audio set the
+default output's volume, and an output macOS has no volume for (a DisplayPort
+or HDMI display, many USB interfaces) left both doing nothing, with nothing
+logged; only Pause media worked. On such an output both now set the playing
+Music's or Spotify's own volume over AppleScript, ramped and restored like an
+output's channels (Mute ramps to zero); other apps and the browser stay as
+loud. With Labs › Lower every app on, every other app is turned down through
+a system audio tap first (Labs above). Checks: `volumes_parse_as_fractions_and_a_quit_player_fails_the_read`
+and `scripts_tell_only_the_named_players_and_never_launch_one` in
+[audio/recording_environment/players.rs](../../src/audio/recording_environment/players.rs)
+(constructed replies; the script was run against Music, not the ramp on a
+display).
+
+**Fixed November 10, 2026 (VibeHex):** with Lower audio on, the stop tone
+sounded a second or more late: it waited for the lowered volume to ease back,
+and for a tap to close, even when what was lowered was other apps or the
+players and never Hex's own sound. The tone now waits only for what keeps Hex
+quiet (a muted output, an output's own lowered channels) and plays at once
+otherwise. Check: `a_callback_runs_after_unmuting_and_before_resuming_media` in
+[audio/recording_environment.rs](../../src/audio/recording_environment.rs)
+(an observed environment, not the tap).

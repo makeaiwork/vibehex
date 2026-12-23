@@ -102,10 +102,10 @@ pub(super) fn detail(ui: &Ui, p: Paint, entry: &HistoryEntry) -> Option<El> {
     }
     let mut facts = Vec::new();
     if let Some(application) = &entry.application {
-        facts.push((tr("Application"), application.clone()));
+        facts.push((tr("Application"), application.clone(), None));
     }
     if let Some(model) = &entry.model {
-        facts.push((tr("Speech model"), model.clone()));
+        facts.push((tr("Speech model"), model.clone(), None));
     }
     facts.push((
         tr("Recording"),
@@ -113,6 +113,7 @@ pub(super) fn detail(ui: &Ui, p: Paint, entry: &HistoryEntry) -> Option<El> {
             "{audio} ms audio",
             &[("audio", &entry.audio_ms.to_string())],
         ),
+        None,
     ));
     let body = col()
         .key("detail-body")

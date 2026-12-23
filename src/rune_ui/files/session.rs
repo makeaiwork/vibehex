@@ -271,7 +271,7 @@ fn quiet_icon(
         .hover(c.hover)
         .press(c.pressed)
         .child(icon(glyph, 14.0).key("glyph").color(p.faint()))
-        .on_press_tx(press)
+        .on_press(press)
 }
 
 /// "Today, 11:21", "Yesterday, 18:05", the weekday within the last week

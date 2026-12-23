@@ -4,6 +4,11 @@ use super::TranscriptEntry;
 /// pause form one turn.
 pub(crate) const TURN_GAP_MS: u64 = 3_000;
 
+/// Adjacent same-speaker entries separated by less than this pause abut across
+/// a mid-clause breath, soft valley, or hard-cut seam, so `pause_casing::join`
+/// strips dangling clause-break periods and clip-initial mid-sentence capitals.
+const SEAM_PAUSE_CASING_MS: u64 = 500;
+
 /// Approximate per-turn prefix overhead (`[mm:ss · HH:MM:SS] Them: `) used
 /// when budgeting rendered transcript pages by character count.
 const TURN_PREFIX_CHARS: usize = 26;
@@ -87,10 +92,26 @@ pub(crate) fn coalesce_with_options(
         });
         if can_merge {
             let turn = turns.last_mut().expect("checked above");
+            let gap_ms = entry.start_ms.saturating_sub(turn.end_ms);
+            let recased;
+            let addition = if gap_ms < SEAM_PAUSE_CASING_MS
+                && !turn.text.is_empty()
+                && !trimmed.is_empty()
+                && !turn.text.trim_end().ends_with([')', ']', '}'])
+            {
+                recased =
+                    crate::transcription::engine::pause_casing::join(&mut turn.text, trimmed, &[]);
+                recased.as_str()
+            } else {
+                trimmed
+            };
+            // VibeHex: ranges are measured after the repair, which can take a
+            // period off the lines before.
             let before = turn.text.len();
-            append_text(&mut turn.text, trimmed);
+            shorten(&mut ranges, base + before);
+            append_text(&mut turn.text, addition);
             let after = turn.text.len();
-            ranges.push(base + after - (after - before).min(trimmed.len())..base + after);
+            ranges.push(base + after - (after - before).min(addition.len())..base + after);
             if !trimmed.is_empty() {
                 join_words(turn, before, &entry);
             }
@@ -141,6 +162,14 @@ fn join_words(turn: &mut TranscriptEntry, before: usize, entry: &TranscriptEntry
         .extend(entry.words.iter().skip(usize::from(glued)).copied());
     if word_starts(&turn.text, &turn.words).is_none() {
         turn.words.clear();
+    }
+}
+
+/// VibeHex: cuts the last turn's ranges at `end`, where its text now stops.
+fn shorten(ranges: &mut [std::ops::Range<usize>], end: usize) {
+    for range in ranges.iter_mut().rev().take_while(|range| range.end > end) {
+        range.start = range.start.min(end);
+        range.end = end;
     }
 }
 
@@ -322,13 +351,86 @@ mod tests {
         let entries = [
             timed(0, "Hello", vec![0]),
             timed(500, ", world", vec![500, 600]),
-            timed(1_000, "Again.", vec![1_000]),
+            timed(1_500, "Again.", vec![1_500]),
         ];
         let turns = coalesce_transcript(entries.clone());
         assert_eq!(turns[0].text, "Hello, world Again.");
-        assert_eq!(turns[0].words, vec![0, 600, 1_000]);
+        assert_eq!(turns[0].words, vec![0, 600, 1_500]);
         let ranges = coalesced_ranges(&entries);
         let shown: Vec<&str> = ranges.into_iter().map(|at| &turns[0].text[at]).collect();
         assert_eq!(shown, ["Hello", ", world", "Again."]);
+    }
+
+    /// VibeHex: a period the seam repair takes away shortens its line's
+    /// range, later ranges start where the words now are, and every word
+    /// keeps its time.
+    #[test]
+    fn a_repaired_seam_keeps_word_times_and_ranges() {
+        let timed = |start_ms, end_ms, text: &str, words: Vec<u64>| TranscriptEntry {
+            words,
+            ..entry(MeetingSource::System, start_ms, end_ms, text)
+        };
+        let entries = [
+            timed(0, 1_000, "Finish it because.", vec![0, 300, 600]),
+            timed(1_100, 2_000, "The client waits.", vec![1_100, 1_300, 1_600]),
+            timed(9_000, 9_500, "Next turn.", vec![9_000, 9_200]),
+        ];
+        let turns = coalesce_transcript(entries.clone());
+        assert_eq!(turns[0].text, "Finish it because the client waits.");
+        assert_eq!(turns[0].words, [0, 300, 600, 1_100, 1_300, 1_600]);
+        let text = format!("{}\n{}", turns[0].text, turns[1].text);
+        let shown: Vec<&str> = coalesced_ranges(&entries)
+            .into_iter()
+            .map(|at| &text[at])
+            .collect();
+        assert_eq!(
+            shown,
+            ["Finish it because", "the client waits.", "Next turn."]
+        );
+    }
+
+    #[test]
+    fn repairs_dangling_periods_and_mid_sentence_capitals_across_tight_same_speaker_seams() {
+        let mut speakers = crate::meeting::Speakers::default();
+        let from = crate::meeting::NameSource::CallApp;
+        let priya = Some(speakers.add(
+            crate::meeting::SpeakerName::parse("Priya Nair").unwrap(),
+            from,
+        ));
+        let marcus = Some(speakers.add(
+            crate::meeting::SpeakerName::parse("Marcus Webb").unwrap(),
+            from,
+        ));
+        let said = |speaker: &Option<crate::meeting::SpeakerId>, start_ms, end_ms, text: &str| {
+            TranscriptEntry {
+                speaker: speaker.clone(),
+                ..entry(MeetingSource::System, start_ms, end_ms, text)
+            }
+        };
+
+        // Tight (<500 ms) same-speaker seams drop fake trailing periods on
+        // dangling words and lowercase clip-initial words mid-sentence, while
+        // keeping proper nouns, acronyms, "I", real sentence breaks, >=500 ms
+        // pauses, and speaker switches intact.
+        let turns = coalesce_transcript([
+            said(&priya, 0, 8_000, "We should finish the rollout because."),
+            said(&priya, 8_200, 14_000, "The client needs"),
+            said(
+                &priya,
+                14_000,
+                18_500,
+                "GitHub webhooks by Monday and I'm on call.",
+            ),
+            said(&priya, 18_700, 21_000, "So let's test staging."),
+            said(&priya, 21_700, 24_000, "Also check logs"),
+            said(&priya, 24_600, 26_500, "Before launch."),
+            said(&marcus, 26_600, 28_500, "Sounds good."),
+        ]);
+        assert_eq!(turns.len(), 2);
+        assert_eq!(
+            turns[0].text,
+            "We should finish the rollout because the client needs GitHub webhooks by Monday and I'm on call. So let's test staging. Also check logs Before launch."
+        );
+        assert_eq!(turns[1].text, "Sounds good.");
     }
 }

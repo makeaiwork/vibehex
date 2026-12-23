@@ -84,12 +84,15 @@ fn macos_claim(
 
 /// Linux and Windows: the edge the HUD's window goes on and its margin there,
 /// past the surfaces in its way on the display under the pointer, and
-/// claimed. The plate sits in the middle of the window.
+/// claimed. The plate sits in the middle of the window. On Wayland the HUD
+/// stays clear of a bar reserving its edge while the capsules it clears on
+/// the top edge sit past such a bar, so there it only lands farther down,
+/// never over them.
 #[cfg(not(target_os = "macos"))]
 pub(super) fn edge_margin(
     position: crate::app_settings::IndicatorPosition,
 ) -> (rune::ScreenEdge, f32) {
-    use super::{BOTTOM_OFFSET, PLATE_HEIGHT, TOP_OFFSET, WINDOW};
+    use super::{BOTTOM_OFFSET, TOP_OFFSET, WINDOW, plate_height};
     let (edge, dock_edge, base) = match position {
         crate::app_settings::IndicatorPosition::Bottom => {
             (rune::ScreenEdge::Bottom, Edge::Bottom, BOTTOM_OFFSET)
@@ -103,7 +106,7 @@ pub(super) fn edge_margin(
         dock_edge,
         base,
         WINDOW,
-        PLATE_HEIGHT,
+        plate_height(),
     );
     let shift = overlay_dock::clearance(Surface::Dictation, &natural);
     overlay_dock::claim(

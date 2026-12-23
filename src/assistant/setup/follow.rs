@@ -121,6 +121,13 @@ pub(super) fn askable<'a>(
         (article.is_lab()
             && !article.uses.is_empty()
             && !article.ask.is_empty()
+            // A setting every system has may be a Labs card on one of them
+            // only (Terminal paste): off it, there is nothing to ask.
+            && article
+                .id
+                .strip_prefix("labs/")
+                .and_then(crate::labs::Feature::from_name)
+                .is_none_or(crate::labs::Feature::on_this_os)
             && gate.here(key).is_ok())
         .then_some((article, key))
     })

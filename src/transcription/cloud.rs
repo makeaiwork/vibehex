@@ -73,8 +73,7 @@ pub(crate) fn key_saved() -> bool {
 /// language unless it is Auto.
 pub(crate) fn hints(selection: &TranscriptionSelection) -> Hints {
     let settings = saved();
-    let terms =
-        crate::dictation::vocabulary::transcription_terms(request::MAX_KEYWORDS, usize::MAX);
+    let terms = crate::dictation::vocabulary::transcription_terms(request::MAX_KEYWORDS);
     let model = definition(selection.model);
     Hints::new(
         settings.prompt_on.then_some(settings.prompt.as_str()),

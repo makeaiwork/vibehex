@@ -2042,7 +2042,7 @@ mod tests {
     #[test]
     fn the_preselection_opens_the_choice_and_a_language_changes_the_models() {
         use TranscriptionModelId::{
-            CohereTranscribe, GigaAmV3, ParakeetUnifiedEnglish, ParakeetV3, WhisperLargeV3Turbo,
+            CohereTranscribe2, GigaAmV3, ParakeetUnifiedEnglish, ParakeetV3, WhisperLargeV3Turbo,
         };
         let english = crate::transcription::models::recommended_selection("en");
         let mut flow = Flow::new(Step::Welcome, fresh_status(), true, true).preselect(&english);
@@ -2051,7 +2051,7 @@ mod tests {
             offered(&flow),
             [
                 ParakeetUnifiedEnglish,
-                CohereTranscribe,
+                CohereTranscribe2,
                 WhisperLargeV3Turbo
             ]
         );

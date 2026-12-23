@@ -232,7 +232,7 @@ time.
 ## Command line
 
 `hex transcribe meeting.m4a` prints a recording's transcript, whether or not
-the app is running. It reads WAV, AIFF, CAF, FLAC, MP3, Ogg, WebM, and
+the app is running. It reads WAV, AIFF, CAF, FLAC, MP3, AAC, Ogg, WebM, MKV, and
 MP4/M4A/MOV, including a video's soundtrack. The same `hex` controls the
 running app (`hex status`, `hex dictation`, `hex settings`); see
 [`docs/cli.md`](docs/cli.md).

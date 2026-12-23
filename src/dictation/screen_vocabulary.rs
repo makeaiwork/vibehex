@@ -14,11 +14,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 #[cfg(target_os = "macos")]
 use std::thread;
+use std::time::{Duration, Instant};
 
 // VibeHex: the terms for AI cleanup.
 pub(crate) mod cleanup;
+mod documents;
 // VibeHex: interface labels made of ordinary words are not names.
 pub(crate) mod labels;
+
+#[cfg_attr(not(any(target_os = "macos", test)), allow(unused_imports))]
+pub(crate) use documents::document_basename;
+use documents::document_terms;
 
 /// Most terms one capture adds.
 pub const MAX_TERMS: usize = 24;
@@ -43,8 +49,8 @@ const UNIT_SUFFIXES: [&str; 32] = [
 ];
 
 /// Terms in `text` that look like names or technical terms, most frequent
-/// first and then by first appearance, each once, and never one in `known`
-/// (case-insensitive).
+/// first and then by tier and first appearance, each once, and never one in
+/// `known` (case-insensitive).
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub(crate) fn extract(text: &str, known: &[String]) -> Vec<String> {
     // VibeHex: the same list uncapped, for the window's labels (`labels`).
@@ -61,6 +67,7 @@ pub(crate) fn uncapped(text: &str, known: &[String]) -> Vec<String> {
         right
             .count
             .cmp(&left.count)
+            .then(left.tier.cmp(&right.tier))
             .then(left.first.cmp(&right.first))
     });
     candidates
@@ -69,11 +76,14 @@ pub(crate) fn uncapped(text: &str, known: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// VibeHex: the same terms in the order they first appear, for text read
-/// nearest first (`labels::rank_near`).
+/// VibeHex: the same terms in the order they first appear, the short
+/// technical words after the names, for text read nearest first
+/// (`labels::rank_near`).
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub(crate) fn in_order(text: &str, known: &[String]) -> Vec<String> {
-    candidates(text, known)
+    let mut candidates = candidates(text, known);
+    candidates.sort_by_key(|candidate| candidate.tier);
+    candidates
         .into_iter()
         .map(|candidate| candidate.term)
         .collect()
@@ -82,33 +92,46 @@ pub(crate) fn in_order(text: &str, known: &[String]) -> Vec<String> {
 /// VibeHex: every term of `text` once, in the order it first appears.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 fn candidates(text: &str, known: &[String]) -> Vec<Candidate> {
+    use crate::dictation::short_terms::{is_known_short_tech_term, is_short_english_stopword};
     let known: HashSet<String> = known.iter().map(|term| term.to_lowercase()).collect();
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut slots: HashMap<String, usize> = HashMap::new();
     for (index, token) in tokens(text).into_iter().enumerate() {
+        let char_count = token.text.chars().count();
         let minimum = if acronym(token.text) {
             MIN_ACRONYM_CHARS
         } else {
             MIN_CHARS
         };
-        if !(minimum..=MAX_CHARS).contains(&token.text.chars().count())
+        if !(minimum..=MAX_CHARS).contains(&char_count)
             || is_stopword(token.text)
             || token.negation // VibeHex
-            || !looks_like_a_term(&token)
+            || (char_count <= 4 && is_short_english_stopword(token.text))
         {
             continue;
         }
+        let tier = if looks_like_a_term(&token) {
+            0
+        } else if is_known_short_tech_term(token.text) {
+            1
+        } else {
+            continue;
+        };
         let key = token.text.to_lowercase();
         if known.contains(&key) {
             continue;
         }
         match slots.get(&key) {
-            Some(&slot) => candidates[slot].count += 1,
+            Some(&slot) => {
+                candidates[slot].count += 1;
+                candidates[slot].tier = candidates[slot].tier.min(tier);
+            }
             None => {
-                slots.insert(key.clone(), candidates.len());
+                slots.insert(key, candidates.len());
                 candidates.push(Candidate {
                     term: token.text.into(),
                     count: 1,
+                    tier,
                     first: index,
                 });
             }
@@ -117,19 +140,19 @@ fn candidates(text: &str, known: &[String]) -> Vec<Candidate> {
     candidates
 }
 
-/// The accessible text of the focused window of the application in front,
-/// when Labs › Words on screen is on. Never Hex's own window. Only the
-/// number of terms and the read time are logged, never the text or a term.
+/// The accessible document/filename and text of the focused window of the
+/// application in front, when Labs › Words on screen is on. Never Hex's own
+/// window. Only the number of terms and the read time are logged.
 #[cfg(target_os = "macos")]
 pub(crate) fn from_focused_window() -> Option<Vec<String>> {
     let started = std::time::Instant::now();
     let entries = crate::dictation::vocabulary::entries();
     let terms = crate::dictation::context::frontmost_pid()
-        .and_then(crate::accessibility::focused_window_text)
-        // VibeHex: interface labels made of ordinary words are not names;
-        // upstream's short saved terms still join (`with_short_saved`).
-        .map(|window| {
-            with_short_saved(&window.text, &entries, |known| {
+        .map(|pid| {
+            let documents = crate::accessibility::focused_document_names(pid);
+            let window = crate::accessibility::focused_window_text(pid).unwrap_or_default();
+            // VibeHex: interface labels made of ordinary words are not names.
+            with_documents(&documents, &window.text, &entries, |known| {
                 labels::terms(&window, known)
             })
         })
@@ -142,51 +165,93 @@ pub(crate) fn from_focused_window() -> Option<Vec<String>> {
     (!terms.is_empty()).then_some(terms)
 }
 
-/// Extracts screen terms for a capture, keeping MAX_TERMS slots for terms not
-/// already fully biased by entries, while also recording any 3-4 letter saved
-/// term (without explicit sounds_like) that appears verbatim in the window so
-/// Parakeet knows the active screen corroborates it. VibeHex: the macOS
-/// reader ranks with `labels::terms` inside [`with_short_saved`] instead.
+/// [`with_documents`] for a window with no document name, ranked by
+/// [`extract`].
 #[cfg(test)]
 pub(crate) fn extract_for_entries(
     text: &str,
     entries: &[crate::dictation::vocabulary::VocabularyEntry],
 ) -> Vec<String> {
-    with_short_saved(text, entries, |known| extract(text, known))
+    extract_with_documents(&[], text, entries)
 }
 
-/// [`extract_for_entries`] around any ranking of `text` (VibeHex: the
-/// fork's `labels::terms` ranks a read window): `rank` gets the saved terms
-/// to leave out, and each 3-4 letter saved term with no "sounds like" that
-/// `text` shows is added after its terms.
+#[cfg(test)]
+pub(crate) fn extract_with_documents(
+    documents: &[String],
+    text: &str,
+    entries: &[crate::dictation::vocabulary::VocabularyEntry],
+) -> Vec<String> {
+    with_documents(documents, text, entries, |known| extract(text, known))
+}
+
+/// Extracts screen terms for a capture from sanitized active document names
+/// and window text, promoting active document terms first and keeping
+/// `MAX_TERMS` priority slots even when saved vocabulary overflows. A 3-4
+/// letter saved term with no "sounds like" that the window shows joins them,
+/// so Parakeet knows the screen corroborates it. VibeHex: `rank` gets the
+/// saved terms to leave out and ranks the window's text, so the macOS reader
+/// can rank with `labels::terms`.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-pub(crate) fn with_short_saved(
+pub(crate) fn with_documents(
+    documents: &[String],
     text: &str,
     entries: &[crate::dictation::vocabulary::VocabularyEntry],
     rank: impl FnOnce(&[String]) -> Vec<String>,
 ) -> Vec<String> {
-    let mut known = Vec::with_capacity(entries.len());
+    use crate::dictation::short_terms::{is_known_short_tech_term, is_short_english_stopword};
+    let mut known = Vec::new();
     let mut short_saved: HashMap<String, String> = HashMap::new();
     for entry in entries {
         let letters = entry.term.chars().filter(|ch| ch.is_alphabetic()).count();
         if (3..=4).contains(&letters) && entry.sounds_like.is_empty() {
-            short_saved
-                .entry(entry.term.to_lowercase())
-                .or_insert_with(|| entry.term.clone());
+            if !is_short_english_stopword(&entry.term) {
+                short_saved
+                    .entry(entry.term.to_lowercase())
+                    .or_insert_with(|| entry.term.clone());
+            }
         } else {
             known.push(entry.term.clone());
         }
     }
-    let mut out = rank(&known);
+
+    let known_lower: HashSet<String> = known.iter().map(|term| term.to_lowercase()).collect();
+    let mut out = Vec::with_capacity(MAX_TERMS);
+    let push_unique = |out: &mut Vec<String>, candidate: &str| {
+        if out.len() < MAX_TERMS
+            && !known_lower.contains(&candidate.to_lowercase())
+            && !out.iter().any(|kept| kept.eq_ignore_ascii_case(candidate))
+        {
+            out.push(candidate.to_owned());
+        }
+    };
+
+    for doc in documents {
+        for term in document_terms(doc) {
+            push_unique(&mut out, &term);
+        }
+    }
+    for term in rank(&known) {
+        push_unique(&mut out, &term);
+    }
+
     if !short_saved.is_empty() {
-        for token in tokens(text) {
+        let doc_joined = documents.join(" ");
+        for token in tokens(&doc_joined).into_iter().chain(tokens(text)) {
             let key = token.text.to_lowercase();
-            if let Some(canonical) = short_saved.remove(&key)
-                && !out
-                    .iter()
-                    .any(|existing| existing.eq_ignore_ascii_case(&canonical))
-            {
-                out.push(canonical);
+            if let Some(canonical) = short_saved.remove(&key) {
+                if let Some(slot) = out
+                    .iter_mut()
+                    .find(|existing| existing.eq_ignore_ascii_case(&canonical))
+                {
+                    *slot = canonical;
+                } else if out.len() < MAX_TERMS {
+                    out.push(canonical);
+                } else if let Some(last) = out.last_mut() {
+                    *last = canonical;
+                }
+            }
+            if is_known_short_tech_term(token.text) && short_saved.is_empty() {
+                break;
             }
         }
     }
@@ -196,22 +261,31 @@ pub(crate) fn with_short_saved(
 struct Candidate {
     term: String,
     count: usize,
+    tier: u8,
     first: usize,
 }
 
+/// Longest a new live stream defers opening while this capture's focused-window
+/// read is in flight (just above `accessibility::TEXT_DEADLINE`'s 150 ms soft
+/// budget). Audio keeps buffering losslessly so the stream feeds from sample 0
+/// with the capture's terms instead of opening empty and re-decoding at key-up.
+const STREAM_WAIT_CAP: Duration = Duration::from_millis(200);
+
 /// The recording capture's terms, as soon as its read finds them, for work
-/// that runs before the capture finishes: a long dictation's pause chunks are
-/// decoded with them (`transcription::engine::PauseChunks`). Each read and
-/// each cancel starts a new generation, so a read that lands late never
-/// reaches the next capture.
+/// that runs before the capture finishes: live streams and pause chunks are
+/// decoded with them (`transcription::engine`). Each read and each cancel
+/// starts a new generation, so a read that lands late never reaches the next
+/// capture.
 static LIVE: Mutex<Live> = Mutex::new(Live {
     generation: 0,
     terms: Vec::new(),
+    reading_since: None,
 });
 
 struct Live {
     generation: u64,
     terms: Vec<String>,
+    reading_since: Option<Instant>,
 }
 
 fn live_slot() -> std::sync::MutexGuard<'static, Live> {
@@ -223,7 +297,24 @@ fn renew() -> u64 {
     let mut live = live_slot();
     live.generation += 1;
     live.terms.clear();
+    live.reading_since = None;
     live.generation
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn mark_reading(generation: u64, at: Instant) {
+    let mut live = live_slot();
+    if live.generation == generation {
+        live.reading_since = Some(at);
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn finish_reading(generation: u64) {
+    let mut live = live_slot();
+    if live.generation == generation {
+        live.reading_since = None;
+    }
 }
 
 /// Sets the terms for `generation`, unless a cancel or a newer read
@@ -238,6 +329,23 @@ fn publish(generation: u64, terms: &[String]) {
 /// The recording capture's terms so far: none until its read finishes.
 pub(crate) fn live() -> Vec<String> {
     live_slot().terms.clone()
+}
+
+/// Whether this capture's window read is still running within
+/// [`STREAM_WAIT_CAP`], so opening a live stream should wait for the next
+/// audio chunk to include the terms.
+pub(crate) fn awaiting_read() -> bool {
+    live_slot()
+        .reading_since
+        .is_some_and(|since| since.elapsed() < STREAM_WAIT_CAP)
+}
+
+#[cfg(test)]
+pub(crate) fn set_live_for_test(terms: &[&str]) {
+    let mut live = live_slot();
+    live.generation += 1;
+    live.terms = terms.iter().map(|term| (*term).to_string()).collect();
+    live.reading_since = None;
 }
 
 /// One capture's screen vocabulary read: at most one waiting result and at
@@ -258,9 +366,10 @@ impl ScreenVocabulary {
     #[cfg(target_os = "macos")]
     pub(crate) fn start(&mut self, pending: bool) {
         // VibeHex: AI cleanup may want the terms whatever the speech model.
+        let uses_terms = crate::dictation::vocabulary::uses_terms();
         let reading = reads(
-            crate::labs::screen_vocabulary(),
-            crate::dictation::vocabulary::uses_terms(),
+            crate::app_settings::screen_vocabulary(),
+            uses_terms,
             crate::labs::screen_vocabulary_cleanup(),
         );
         let Some((sender, generation)) = self.begin(pending, reading) else {
@@ -268,16 +377,27 @@ impl ScreenVocabulary {
         };
         let running = self.running.clone();
         running.store(true, Ordering::Release);
+        // VibeHex: a live stream never waits for terms only cleanup uses.
+        if uses_terms {
+            mark_reading(generation, Instant::now());
+        }
         let spawned = thread::Builder::new()
             .name("screen-vocabulary".into())
             .spawn(move || {
-                struct Done(Arc<AtomicBool>);
+                struct Done {
+                    running: Arc<AtomicBool>,
+                    generation: u64,
+                }
                 impl Drop for Done {
                     fn drop(&mut self) {
-                        self.0.store(false, Ordering::Release);
+                        finish_reading(self.generation);
+                        self.running.store(false, Ordering::Release);
                     }
                 }
-                let _done = Done(running);
+                let _done = Done {
+                    running,
+                    generation,
+                };
                 if let Some(terms) = from_focused_window() {
                     publish(generation, &terms);
                     let _ = sender.send(terms);
@@ -285,6 +405,7 @@ impl ScreenVocabulary {
             });
         if let Err(error) = spawned {
             tracing::warn!(%error, "could not start the screen vocabulary reader");
+            finish_reading(generation);
             self.running.store(false, Ordering::Release);
             self.read = None;
         }
@@ -869,6 +990,60 @@ mod tests {
     }
 
     #[test]
+    fn document_basenames_strip_paths_and_promote_active_file_terms() {
+        assert_eq!(
+            document_basename("file:///workspace/project/src/QwenDecoder.tsx?line=12#top")
+                .as_deref(),
+            Some("QwenDecoder.tsx")
+        );
+        assert_eq!(
+            document_basename("/workspace/project/src/My%20Component.wgsl").as_deref(),
+            Some("My Component.wgsl")
+        );
+        assert_eq!(document_basename("   "), None);
+        assert_eq!(document_basename("12345"), None);
+
+        let docs = vec!["QdrantStore.tsx".to_owned(), "Untitled.txt".to_owned()];
+        assert_eq!(
+            extract_with_documents(&docs, " Run the sql migration with ssh. ", &[]),
+            ["QdrantStore", "tsx", "sql", "ssh"]
+        );
+    }
+
+    #[test]
+    fn short_english_stopwords_on_screen_never_extract_even_when_capitalized() {
+        assert!(
+            terms(
+                "Press Key or View Log in the Top Bar, then Run Set and Add New Job to the Map Box."
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            terms("Check NaN handling in tsx, sql, ssh, jwt, mcp, cli, sdk, orm, dom, and ast."),
+            [
+                "NaN", "tsx", "sql", "ssh", "jwt", "mcp", "cli", "sdk", "orm", "dom", "ast"
+            ]
+        );
+    }
+
+    #[test]
+    fn saved_terms_beyond_qwens_limit_do_not_consume_screen_slots() {
+        use crate::dictation::vocabulary::VocabularyEntry;
+        let mut saved: Vec<VocabularyEntry> = (0..140)
+            .map(|i| VocabularyEntry {
+                term: format!("SavedTerm{i}"),
+                sounds_like: Vec::new(),
+            })
+            .collect();
+        saved.push(VocabularyEntry {
+            term: "Abattoir".into(),
+            sounds_like: vec!["a bat war".into()],
+        });
+        let extracted = extract_for_entries("Deploy Abattoir and Qdrant now.", &saved);
+        assert_eq!(extracted, ["Qdrant"]);
+    }
+
+    #[test]
     fn one_term_is_listed_once_in_the_spelling_first_seen() {
         assert_eq!(
             terms("Use Qdrant. Later QDRANT and Qdrant stay."),
@@ -1027,5 +1202,41 @@ mod context_watch {
         assert!(screen.read_now(true, true, &["Qdrant"]));
         screen.cancel();
         assert!(!screen.started());
+    }
+
+    #[test]
+    fn awaiting_read_tracks_in_flight_generation_and_respects_wait_cap() {
+        let mut screen = ScreenVocabulary::default();
+        screen.cancel();
+        assert!(!super::awaiting_read());
+
+        let (_, first) = screen.begin(true, true).expect("read starts");
+        super::mark_reading(first, std::time::Instant::now());
+        assert!(super::awaiting_read());
+
+        // Finishing clears the wait only for the matching generation.
+        super::finish_reading(first.saturating_sub(1));
+        assert!(super::awaiting_read());
+        super::finish_reading(first);
+        assert!(!super::awaiting_read());
+
+        // Cancel clears an active read wait immediately, and a stale reader
+        // cannot re-arm it.
+        screen.cancel();
+        let (_, second) = screen.begin(true, true).expect("second read starts");
+        super::mark_reading(second, std::time::Instant::now());
+        assert!(super::awaiting_read());
+        screen.cancel();
+        assert!(!super::awaiting_read());
+        super::mark_reading(second, std::time::Instant::now());
+        assert!(!super::awaiting_read());
+
+        // An expired read past STREAM_WAIT_CAP stops holding back live stream.
+        let (_, slow) = screen.begin(true, true).expect("slow read starts");
+        if let Some(expired) = std::time::Instant::now().checked_sub(super::STREAM_WAIT_CAP) {
+            super::mark_reading(slow, expired);
+            assert!(!super::awaiting_read());
+        }
+        screen.cancel();
     }
 }

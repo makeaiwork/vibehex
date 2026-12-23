@@ -162,7 +162,7 @@ pub fn scenarios() -> Vec<Scenario> {
                                     .turn
                                     .asks
                                     .iter()
-                                    .any(|ask| ask.id == "labs.filler_words"),
+                                    .any(|ask| ask.id == "labs.spoken_formatting"),
                                 || {
                                     format!(
                                         "{:?}",
@@ -566,7 +566,7 @@ pub fn scenarios() -> Vec<Scenario> {
             steps: vec![stage(
                 plan_stage,
                 &["Вот что подходит.\n\n```hex-plan\n\
-                   {\"key\":\"labs.failure_notices\",\"value\":true,\"why\":\"видно, когда не вышло\"}\n\
+                   {\"key\":\"labs.return_to_app\",\"value\":true,\"why\":\"вставка туда, где начал\"}\n\
                    {\"key\":\"labs.spoken_symbols\",\"value\":true,\"why\":\"знаки голосом\"}\n\
                    {\"key\":\"labs.filler_words\",\"value\":true,\"why\":\"без «эээ»\"}\n\
                    {\"key\":\"labs.history_stats\",\"value\":true,\"why\":\"сколько надиктовано\"}\n\
@@ -587,7 +587,7 @@ pub fn scenarios() -> Vec<Scenario> {
                             .map(|item| item.key.as_str())
                             .filter(|key| {
                                 [
-                                    "labs.failure_notices",
+                                    "labs.return_to_app",
                                     "labs.spoken_symbols",
                                     "labs.filler_words",
                                     "labs.history_stats",

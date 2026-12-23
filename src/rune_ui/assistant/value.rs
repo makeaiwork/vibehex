@@ -27,7 +27,7 @@ const LINES: usize = 3;
 
 /// Which value of which card: its row, and its place in the row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in super::super) struct ValueAt {
+pub(crate) struct ValueAt {
     pub(super) at: At,
     pub(super) row: usize,
     pub(super) slot: Slot,

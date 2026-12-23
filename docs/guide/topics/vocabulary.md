@@ -1,7 +1,7 @@
 ---
 topic: vocabulary
 title: Vocabulary
-keys: [vocabulary_boost, labs.vocabulary_paste_list, labs.vocabulary_quick_add, labs.russian_vibe_coding, labs.screen_vocabulary]
+keys: [vocabulary_boost, labs.vocabulary_paste_list, labs.vocabulary_quick_add, labs.vocabulary_spellings, labs.russian_vibe_coding, screen_vocabulary]
 os: every OS
 ---
 
@@ -30,12 +30,13 @@ edit the same list through the running VibeHex, on macOS, Windows, and Linux.
 - **Parakeet, Orukeet, Parakeet Ultra, Underdog Bark, and Nemotron 3.5** write
   your terms while they transcribe (biasing), with no switch, unless the boost
   is Off (below).
-- **GigaAM, Granite Speech 5.0, SenseVoice, Cohere** don't use it in
-  transcription. The row says so; fix words with AI cleanup or word fixes
-  (Output article).
+- **GigaAM, Granite Speech 5.0, SenseVoice, Cohere, and Apple Speech** take no
+  word list. **General › Spelling › Misheard as for every model**
+  (`labs.vocabulary_spellings`, on from the start) writes your term wherever one
+  of its "sounds like" spellings was heard; a term without one is left to AI cleanup.
 - **Meeting titles and summaries** read its first 30 terms.
 
-On a Mac, **Labs › Enhanced screen vocabulary** adds names seen in the window you
+On a Mac, **General › Spelling › Use names on screen** adds names seen in the window you
 dictate into, for that dictation only. Its **Also give them to AI cleanup**
 switch hands those names to AI cleanup too (a cloud engine then receives them).
 
@@ -81,10 +82,10 @@ leaves transcripts as the model heard them; AI cleanup still reads the list.
 
 ## Add many terms, or one in passing
 
-- **Labs › Vocabulary text view** adds **Text view** to the sheet: the list as
+- **Text view** in the sheet: the list as
   text, one "Term | sounds like, sounds like" per line, to paste or edit. **Save**
   makes the list exactly that text.
-- **Labs › Add to vocabulary from a selection** (macOS): press ⌥⇧A over a
+- **Add to vocabulary from a selection** (macOS): press ⌥⇧A over a
   misheard word in any app, type the right spelling, and it is added and, where the text can be edited, replaces the selection.
 
 ## Terms Assistant offers
@@ -101,10 +102,9 @@ shows and changes its spellings before you add it.
 
 **Labs › Russian vibe coding** adds a starter list of 91 terms (Claude Code, GitHub,
 MCP, Docker, and so on, with how Russian speech models hear them), plus Russian word fixes and
-cleanup instructions, and turns on Clean up with AI and the other VibeHex Labs
-features except Stop shortcut. Meeting titles and summaries use your Vocabulary
+cleanup instructions, and turns on Clean up with AI. Meeting titles and summaries use your Vocabulary
 anyway. Turning it off removes what it added and you
-didn't change; the Labs it turned on stay on.
+didn't change.
 
 **Where.** General › Vocabulary. The boost: `hex settings set vocabulary_boost` with `off`, `light`, `normal` or `strong` (`vocabulary_boost`).
 

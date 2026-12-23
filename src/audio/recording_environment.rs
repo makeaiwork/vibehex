@@ -139,6 +139,8 @@ enum EnvironmentCommand {
     /// Stops, then runs the callback, if any, once Hex's own sound is
     /// audible again.
     Stop(Hold, Option<Callback>),
+    /// Reports whether `Effect::Pause` currently holds paused media.
+    PausedMedia(mpsc::SyncSender<bool>),
     #[cfg(test)]
     Barrier(Sender<()>),
 }
@@ -146,6 +148,8 @@ enum EnvironmentCommand {
 #[derive(Clone)]
 pub struct RecordingEnvironmentController {
     commands: Sender<EnvironmentCommand>,
+    #[cfg(test)]
+    behavior: Option<RecordingAudioBehavior>,
 }
 
 /// Environment threads that may still have output to unmute or media to
@@ -173,7 +177,18 @@ pub fn wait_until_restored(deadline: Duration) -> bool {
 
 impl RecordingEnvironmentController {
     pub fn start() -> Self {
-        Self::restoring(hold_native)
+        let (controller, restorer) = Self::with_environment_and_pause(hold_native, |held| {
+            matches!(
+                held,
+                Held::Audio {
+                    _guard: AudioBehaviorGuard::Paused { .. }
+                }
+            )
+        });
+        let mut restorers = RESTORERS.lock().unwrap_or_else(|error| error.into_inner());
+        restorers.retain(|restorer| !restorer.is_finished());
+        restorers.push(restorer);
+        controller
     }
 
     #[cfg(test)]
@@ -181,6 +196,7 @@ impl RecordingEnvironmentController {
         Self::with_environment(|_, _| ()).0
     }
 
+    #[cfg(test)]
     fn restoring<H: Restorable + 'static>(
         hold: impl Fn(Effect, Option<Sender<CaptureInstant>>) -> H + Send + 'static,
     ) -> Self {
@@ -193,8 +209,16 @@ impl RecordingEnvironmentController {
 
     /// The thread that owns every held effect. `hold` changes the
     /// environment for one effect; dropping what it returns restores it.
-    fn with_environment<H: Restorable + 'static>(
+    #[cfg(test)]
+    pub(crate) fn with_environment<H: Restorable + 'static>(
         hold: impl Fn(Effect, Option<Sender<CaptureInstant>>) -> H + Send + 'static,
+    ) -> (Self, JoinHandle<()>) {
+        Self::with_environment_and_pause(hold, |_| true)
+    }
+
+    fn with_environment_and_pause<H: Restorable + 'static>(
+        hold: impl Fn(Effect, Option<Sender<CaptureInstant>>) -> H + Send + 'static,
+        is_paused: impl Fn(&H) -> bool + Send + 'static,
     ) -> (Self, JoinHandle<()>) {
         let (commands, receiver) = mpsc::channel();
         let restorer = thread::spawn(move || {
@@ -207,6 +231,10 @@ impl RecordingEnvironmentController {
                     // VibeHex: the stop tone waits only for what keeps Hex's
                     // own sound quiet.
                     EnvironmentCommand::Stop(wanted, then) => holds.release_quiet(wanted, then),
+                    EnvironmentCommand::PausedMedia(reply) => {
+                        let paused = holds.held_effect(Effect::Pause).is_some_and(&is_paused);
+                        let _ = reply.send(paused);
+                    }
                     #[cfg(test)]
                     EnvironmentCommand::Barrier(reply) => {
                         let _ = reply.send(());
@@ -214,13 +242,20 @@ impl RecordingEnvironmentController {
                 }
             }
         });
-        (Self { commands }, restorer)
+        (
+            Self {
+                commands,
+                #[cfg(test)]
+                behavior: None,
+            },
+            restorer,
+        )
     }
 
     /// A capture session: applies `audio` ("While dictating") until the
     /// session ends. It is not a dictation, so it neither prevents sleep
     /// nor holds back meeting transcription.
-    #[cfg(any(hex_capture, test))]
+    #[cfg(any(target_os = "macos", hex_capture, test))]
     pub fn begin_capture(&self, audio: RecordingAudioBehavior) -> RecordingEnvironmentSession {
         self.begin_as(Hold::capture(audio), None)
     }
@@ -228,11 +263,25 @@ impl RecordingEnvironmentController {
     /// A dictation session that reports, on `report`, the moment its "While
     /// dictating" effect actually changed the environment. Nothing is
     /// reported when the effect was skipped or changed nothing.
+    #[cfg(test)]
+    pub(crate) fn for_test_behavior<H: Restorable + 'static>(
+        behavior: RecordingAudioBehavior,
+        hold: impl Fn(Effect, Option<Sender<CaptureInstant>>) -> H + Send + 'static,
+        is_paused: impl Fn(&H) -> bool + Send + 'static,
+    ) -> Self {
+        let mut controller = Self::with_environment_and_pause(hold, is_paused).0;
+        controller.behavior = Some(behavior);
+        controller
+    }
+
     pub fn begin_reporting(&self, report: Sender<CaptureInstant>) -> RecordingEnvironmentSession {
-        self.begin_as(
-            Hold::dictation(app_settings::recording_audio_behavior()),
-            Some(report),
-        )
+        #[cfg(test)]
+        let behavior = self
+            .behavior
+            .unwrap_or_else(app_settings::recording_audio_behavior);
+        #[cfg(not(test))]
+        let behavior = app_settings::recording_audio_behavior();
+        self.begin_as(Hold::dictation(behavior), Some(report))
     }
 
     fn begin_as(
@@ -265,6 +314,23 @@ impl RecordingEnvironmentSession {
     pub fn end_then(mut self, then: impl FnOnce() + Send + Sync + 'static) {
         self.then = Some(Box::new(then));
     }
+
+    /// Whether this session asked to pause media and the environment holds
+    /// paused media that ending the session can resume.
+    pub(crate) fn paused_media(&self) -> bool {
+        if !self.hold.wants(Effect::Pause) {
+            return false;
+        }
+        let (reply, response) = mpsc::sync_channel(1);
+        if self
+            .commands
+            .send(EnvironmentCommand::PausedMedia(reply))
+            .is_err()
+        {
+            return false;
+        }
+        response.recv().unwrap_or(false)
+    }
 }
 
 impl Drop for RecordingEnvironmentSession {
@@ -289,31 +355,7 @@ pub fn intentional_recording_active() -> bool {
     INTENTIONAL_RECORDINGS.load(std::sync::atomic::Ordering::Acquire) > 0
 }
 
-static CAPTURES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Marks a dictation capture from its press until its clip is submitted, so
-/// background work such as meeting transcription stops starting new jobs
-/// before the capture can need the model.
-pub struct CaptureMarker(());
-
-impl CaptureMarker {
-    pub fn new() -> Self {
-        CAPTURES.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        Self(())
-    }
-}
-
-impl Drop for CaptureMarker {
-    fn drop(&mut self) {
-        CAPTURES.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-    }
-}
-
-/// Whether a dictation capture has started, intentional or not, and its clip
-/// is not yet submitted.
-pub fn capture_active() -> bool {
-    CAPTURES.load(std::sync::atomic::Ordering::Acquire) > 0
-}
+pub use crate::audio::capture_marker::{CaptureMarker, capture_active};
 
 enum AudioBehaviorGuard {
     Ducked {
@@ -741,7 +783,10 @@ mod tests {
     fn sessions_are_harmless_after_the_environment_worker_disconnects() {
         let (commands, receiver) = mpsc::channel();
         drop(receiver);
-        let controller = RecordingEnvironmentController { commands };
+        let controller = RecordingEnvironmentController {
+            commands,
+            behavior: None,
+        };
         drop(controller.begin_capture(MuteOutput));
         let (ran, called) = mpsc::channel();
         dictation(&controller, MuteOutput).end_then(move || ran.send(()).unwrap());

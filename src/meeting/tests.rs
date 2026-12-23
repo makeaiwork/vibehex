@@ -1,7 +1,8 @@
 use super::delete::{delete_in, delete_meeting};
 use super::finish::discard_if_empty_in;
 use super::retention::{
-    audio_expired_meetings, expired_meetings, trash_audio_tracks, trash_expired,
+    CLEANED_MICROPHONE, audio_expired_meetings, cleaned_microphones_left, expired_meetings,
+    trash_audio_tracks, trash_expired,
 };
 use super::*;
 use hound::WavReader;
@@ -231,6 +232,7 @@ fn capture_failures_are_persisted_instead_of_looking_interrupted() {
         calendar: None,
         title_source: None,
         chapters: Vec::new(),
+        tags: Vec::new(),
         chapters_refined: false,
         retention_applies: false,
         export_sha256: None,
@@ -238,16 +240,26 @@ fn capture_failures_are_persisted_instead_of_looking_interrupted() {
         notes_export_sha256: None,
         notes_export_removed: false,
         audio_removed_at_ms: None,
+        transcript_language: None,
         imported: false,
         speakers: Default::default(),
+        diarizer_version: None,
+        warnings: Vec::new(),
     };
     write_manifest(&directory, &manifest).unwrap();
 
-    persist_meeting_failure(&directory, &eyre!("capture setup failed"));
+    use color_eyre::eyre::WrapErr as _;
+    let err = Err::<(), _>(eyre!("output truncated"))
+        .wrap_err("capture setup failed")
+        .unwrap_err();
+    persist_meeting_failure(&directory, &err);
 
     let manifest = read_manifest(&directory).unwrap();
     assert_eq!(manifest.status, MeetingStatus::Failed);
-    assert_eq!(manifest.error.as_deref(), Some("capture setup failed"));
+    assert_eq!(
+        manifest.error.as_deref(),
+        Some("capture setup failed: output truncated")
+    );
     assert!(manifest.ended_at_ms.is_some());
     assert!(manifest.duration_ms.is_some());
     fs::remove_dir_all(directory).unwrap();
@@ -283,6 +295,7 @@ fn mid_meeting_capture_loss_proceeds_to_transcription_when_audio_was_recorded() 
         calendar: None,
         title_source: None,
         chapters: Vec::new(),
+        tags: Vec::new(),
         chapters_refined: false,
         retention_applies: false,
         export_sha256: None,
@@ -290,8 +303,11 @@ fn mid_meeting_capture_loss_proceeds_to_transcription_when_audio_was_recorded() 
         notes_export_sha256: None,
         notes_export_removed: false,
         audio_removed_at_ms: None,
+        transcript_language: None,
         imported: false,
         speakers: Default::default(),
+        diarizer_version: None,
+        warnings: Vec::new(),
     };
     let (sender, receiver) = mpsc::sync_channel(4);
 
@@ -451,9 +467,9 @@ fn renaming_updates_the_manifest_and_an_unedited_markdown_heading() {
     let renamed = rename_meeting_with(&directory, "  Arcade   planning ", false).unwrap();
     assert_eq!(renamed.title, "Arcade planning");
     assert_eq!(read_manifest(&directory).unwrap().title, "Arcade planning");
-    // Only live chapters read the title's source; with the experiment off
+    // Live chapters read the title's source; with `meetings.live_chapters` off
     // the manifest gains no field.
-    let live_chapters = crate::labs::live_chapters();
+    let live_chapters = crate::app_settings::meeting_live_chapters();
     assert_eq!(
         fs::read_to_string(directory.join("manifest.json"))
             .unwrap()
@@ -626,16 +642,20 @@ fn an_old_twelve_hour_default_title_stays_the_default_on_a_twenty_four_hour_mac(
     );
     assert_eq!(manifest.title_source, None);
 
-    // VibeHex: times follow the Mac's 12/24-hour setting, not the
-    // language, so a Mac switched to 24 hours is what makes today's default
-    // differ from the old title; it still reads as the default.
-    {
-        let _twenty_four = crate::desktop::i18n::pretend_twenty_four_hour(true);
-        assert_ne!(manifest.title, default_title(None, manifest.created_at_ms));
-        assert_eq!(manifest.title_source(), TitleSource::Default);
-    }
+    // An English Mac switched to 24 hours: today's default differs from the
+    // old title, which still reads as the default.
+    crate::desktop::i18n::set_test_hour_cycle(Some(rune::HourCycle::H24));
+    assert_ne!(manifest.title, default_title(None, manifest.created_at_ms));
+    assert_eq!(manifest.title_source(), TitleSource::Default);
+    crate::desktop::i18n::set_test_hour_cycle(None);
     crate::desktop::i18n::apply(Some("de"));
-    assert_eq!(manifest.title, default_title(None, manifest.created_at_ms));
+    assert_ne!(manifest.title, default_title(None, manifest.created_at_ms));
+    assert_eq!(manifest.title_source(), TitleSource::Default);
+    // A 24-hour default title also stays the default when switched to a 12-hour clock.
+    manifest.title = format!("Meeting — {}", started.twenty_four_hour_clock());
+    crate::desktop::i18n::set_test_hour_cycle(Some(rune::HourCycle::H12));
+    assert_eq!(manifest.title_source(), TitleSource::Default);
+    crate::desktop::i18n::set_test_hour_cycle(None);
     crate::desktop::i18n::apply(Some("en"));
     fs::remove_dir_all(base).unwrap();
 }
@@ -723,6 +743,15 @@ fn a_meeting_with_speech_or_a_failure_is_never_discarded() {
     write_final_transcript(&directory, &[]);
     let mut manifest = read_manifest(&directory).unwrap();
     manifest.error = Some("a stale failure".into());
+    write_manifest(&directory, &manifest).unwrap();
+    assert_kept(&base, &manifest);
+    fs::remove_dir_all(base).unwrap();
+
+    // Complete with a skipped-chunk warning stays so recorded audio is never trashed.
+    let (base, directory) = finished_meeting("discard-warning", "Design sync");
+    write_final_transcript(&directory, &[]);
+    let mut manifest = read_manifest(&directory).unwrap();
+    manifest.warnings = vec!["skipped 1 system audio chunk during transcription".into()];
     write_manifest(&directory, &manifest).unwrap();
     assert_kept(&base, &manifest);
     fs::remove_dir_all(base).unwrap();
@@ -889,38 +918,6 @@ fn the_exported_markdown_is_the_reveal_target_only_while_it_exists() {
 }
 
 #[test]
-fn explorer_opens_a_folder_itself_without_the_select_switch() {
-    assert_eq!(
-        explorer_open(Path::new(r"C:\Users\dax\Documents\Hex Meetings")).as_os_str(),
-        std::ffi::OsStr::new(r#""C:\Users\dax\Documents\Hex Meetings""#)
-    );
-    assert_eq!(
-        explorer_open(Path::new(r"D:\Notes,2026")).as_os_str(),
-        std::ffi::OsStr::new(r#""D:\Notes,2026""#)
-    );
-}
-
-#[test]
-fn explorer_selects_the_meeting_file_with_the_switch_outside_the_quotes() {
-    assert_eq!(
-        explorer_select(Path::new(
-            r"C:\Users\dax\Documents\Hex Meetings\Design sync.md"
-        ))
-        .as_os_str(),
-        std::ffi::OsStr::new(r#"/select,"C:\Users\dax\Documents\Hex Meetings\Design sync.md""#)
-    );
-    assert_eq!(
-        explorer_select(Path::new(
-            r"C:\Users\dax\Documents\Hex Meetings\Design sync, notes.md"
-        ))
-        .as_os_str(),
-        std::ffi::OsStr::new(
-            r#"/select,"C:\Users\dax\Documents\Hex Meetings\Design sync, notes.md""#
-        )
-    );
-}
-
-#[test]
 fn separate_audio_expiry_covers_only_finished_meetings_older_than_it() {
     use crate::app_settings::MeetingRetention;
     let day = MeetingRetention::Day.max_age_ms().unwrap();
@@ -1031,6 +1028,54 @@ fn audio_expiry_moves_only_the_wavs_and_records_it() {
     fs::remove_dir_all(base).unwrap();
 }
 
+/// VibeHex: Listen to the recording keeps the microphone without the
+/// speakers' echo beside the tracks; it is the same speech, so it leaves with
+/// them, and a copy an earlier pass left behind leaves on the next one.
+#[test]
+fn audio_expiry_takes_the_cleaned_microphone_and_one_left_behind() {
+    let (base, directory) = finished_meeting("audio-expiry-cleaned", "Design sync");
+    let cleaned = directory.join(CLEANED_MICROPHONE);
+    fs::write(directory.join("system.wav"), b"system").unwrap();
+    fs::write(directory.join("microphone.wav"), b"microphone").unwrap();
+    fs::write(&cleaned, b"cleaned").unwrap();
+    fs::write(directory.join("transcript.ndjson"), b"{}\n").unwrap();
+    fs::write(directory.join("transcript.md"), b"# Design sync\n").unwrap();
+    let remove = |path: &Path| -> Result<()> {
+        fs::remove_file(path)?;
+        Ok(())
+    };
+    trash_audio_tracks(&directory, |_| false, remove).unwrap();
+    for file in ["system.wav", "microphone.wav"] {
+        assert!(!directory.join(file).exists(), "{file}");
+    }
+    assert!(!cleaned.exists());
+
+    // The folder's name is what a pass looks a meeting up by.
+    let mut manifest = read_manifest(&directory).unwrap();
+    let removed_at = manifest.audio_removed_at_ms;
+    assert!(removed_at.is_some());
+    manifest.id = directory.file_name().unwrap().to_str().unwrap().into();
+    let root = directory.parent().unwrap();
+    assert!(cleaned_microphones_left(root, std::slice::from_ref(&manifest)).is_empty());
+    fs::write(&cleaned, b"cleaned").unwrap();
+    assert_eq!(
+        cleaned_microphones_left(root, std::slice::from_ref(&manifest)),
+        [manifest.id.as_str()]
+    );
+    trash_audio_tracks(&directory, |_| false, remove).unwrap();
+    assert!(!cleaned.exists());
+    assert_eq!(
+        read_manifest(&directory).unwrap().audio_removed_at_ms,
+        removed_at
+    );
+
+    // A meeting that still has its recording keeps the copy it plays.
+    manifest.audio_removed_at_ms = None;
+    fs::write(&cleaned, b"cleaned").unwrap();
+    assert!(cleaned_microphones_left(root, &[manifest]).is_empty());
+    fs::remove_dir_all(base).unwrap();
+}
+
 #[test]
 fn audio_expiry_keeps_a_rename_that_lands_while_the_wavs_move() {
     let (base, directory) = finished_meeting("audio-expiry-rename", "Design sync");
@@ -1040,6 +1085,8 @@ fn audio_expiry_keeps_a_rename_that_lands_while_the_wavs_move() {
     write_manifest(&directory, &manifest).unwrap();
     fs::write(directory.join("system.wav"), b"system").unwrap();
     fs::write(directory.join("microphone.wav"), b"microphone").unwrap();
+    fs::write(directory.join("transcript.ndjson"), b"{}\n").unwrap();
+    fs::write(directory.join("transcript.md"), b"# Design sync\n").unwrap();
     let mut renamed = None;
     trash_audio_tracks(
         &directory,
@@ -1073,6 +1120,8 @@ fn audio_expiry_keeps_a_rename_that_lands_while_the_wavs_move() {
 fn audio_expiry_leaves_unfinished_pending_locked_or_annotated_meetings() {
     let (base, directory) = finished_meeting("audio-skip", "Design sync");
     fs::write(directory.join("system.wav"), b"system").unwrap();
+    fs::write(directory.join("transcript.ndjson"), b"{}\n").unwrap();
+    fs::write(directory.join("transcript.md"), b"# Design sync\n").unwrap();
     let mut trashed = Vec::new();
     fn try_audio(directory: &Path, notes_busy: bool, trashed: &mut Vec<PathBuf>) -> Result<()> {
         trash_audio_tracks(
@@ -1115,10 +1164,29 @@ fn audio_expiry_leaves_unfinished_pending_locked_or_annotated_meetings() {
         assert!(trashed.is_empty());
     }
 
-    // Once it is Complete with no pending transcript, only its audio moves.
+    // A Complete meeting whose final transcript is missing keeps its audio,
+    // the only way left to rebuild that transcript.
     let mut manifest = read_manifest(&directory).unwrap();
     manifest.status = MeetingStatus::Complete;
     write_manifest(&directory, &manifest).unwrap();
+    fs::remove_file(directory.join("transcript.md")).unwrap();
+    assert!(
+        try_audio(&directory, false, &mut trashed)
+            .unwrap_err()
+            .to_string()
+            .contains("missing")
+    );
+    assert!(trashed.is_empty());
+    assert!(directory.join("system.wav").exists());
+    assert!(
+        read_manifest(&directory)
+            .unwrap()
+            .audio_removed_at_ms
+            .is_none()
+    );
+
+    // Once it is Complete with its transcript published, only its audio moves.
+    fs::write(directory.join("transcript.md"), b"# Design sync\n").unwrap();
     try_audio(&directory, false, &mut trashed).unwrap();
     assert_eq!(trashed, [directory.join("system.wav")]);
     fs::remove_dir_all(base).unwrap();
@@ -1152,6 +1220,7 @@ fn retention_manifest(
         calendar: None,
         title_source: None,
         chapters: Vec::new(),
+        tags: Vec::new(),
         chapters_refined: false,
         retention_applies: false,
         export_sha256: None,
@@ -1159,8 +1228,11 @@ fn retention_manifest(
         notes_export_sha256: None,
         notes_export_removed: false,
         audio_removed_at_ms: None,
+        transcript_language: None,
         imported: false,
         speakers: Default::default(),
+        diarizer_version: None,
+        warnings: Vec::new(),
     }
 }
 
@@ -1339,7 +1411,7 @@ fn hex_rewriting_its_markdown_keeps_it_hexs_and_a_user_edit_does_not() {
     fs::remove_dir_all(base).unwrap();
 }
 
-fn packet_at(source: MeetingSource, arrival_ms: u64, samples: usize) -> AudioPacket {
+pub(super) fn packet_at(source: MeetingSource, arrival_ms: u64, samples: usize) -> AudioPacket {
     AudioPacket {
         source,
         pts_us: None,
@@ -1347,31 +1419,39 @@ fn packet_at(source: MeetingSource, arrival_ms: u64, samples: usize) -> AudioPac
         position: 0,
         sample_rate: SAMPLE_RATE,
         samples: vec![0.25; samples],
+        resumed: false,
     }
 }
 
 #[test]
 fn contiguous_audio_with_jitter_is_not_padded() {
-    let track = TrackManifest {
-        first_arrival_us: Some(100_000),
-        samples: 16_000,
-        ..TrackManifest::default()
-    };
     // One second of audio held, the next 100 ms packet arrives 300 ms late.
     let late = packet_at(MeetingSource::Microphone, 1_500, 1_600);
-    assert_eq!(missing_samples(&track, &late), 0);
+    assert_eq!(missing_samples(Some(1_000_000), &late), 0);
 }
 
 #[test]
 fn a_source_that_resumes_after_an_outage_is_padded_back_onto_the_timeline() {
-    let track = TrackManifest {
-        first_arrival_us: Some(0),
-        samples: 16_000,
-        ..TrackManifest::default()
-    };
     // The source went silent after one second and resumed at 11.1 s.
     let resumed = packet_at(MeetingSource::System, 11_100, 1_600);
-    assert_eq!(missing_samples(&track, &resumed), 160_000);
+    assert_eq!(missing_samples(Some(1_000_000), &resumed), 160_000);
+}
+
+#[test]
+fn a_restarted_stream_is_padded_for_a_short_break() {
+    // One second held; the input failed and reopened, and its first 100 ms
+    // packet arrives at 1.6 s: 500 ms were lost, which must stay on the
+    // timeline or every later sample sits half a second early (#3926).
+    let mut resumed = packet_at(MeetingSource::Microphone, 1_600, 1_600);
+    resumed.resumed = true;
+    assert_eq!(missing_samples(Some(1_000_000), &resumed), 8_000);
+    // The same arrival from a stream that kept running is only jitter.
+    resumed.resumed = false;
+    assert_eq!(missing_samples(Some(1_000_000), &resumed), 0);
+    // A restart with no real break is not padded.
+    let mut contiguous = packet_at(MeetingSource::System, 1_110, 1_600);
+    contiguous.resumed = true;
+    assert_eq!(missing_samples(Some(1_000_000), &contiguous), 0);
 }
 
 #[test]
@@ -1403,8 +1483,8 @@ fn writer_fills_a_capture_gap_with_silence_and_records_it() {
     assert!(stats.microphone.gaps.is_empty());
     assert_eq!(stats.system.gaps.len(), 1);
     assert_eq!(stats.system.gaps[0].start_ms, 200);
-    assert_eq!(stats.system.gaps[0].duration_ms, 4_900);
-    assert_eq!(stats.system.samples, 3_200 + 78_400 + 1_600);
+    assert_eq!(stats.system.gaps[0].duration_ms, 5_000);
+    assert_eq!(stats.system.samples, 3_200 + 80_000 + 1_600);
     let wav = WavReader::open(directory.join("system.wav")).unwrap();
     assert_eq!(u64::from(wav.len()), stats.system.samples);
     fs::remove_dir_all(directory).unwrap();

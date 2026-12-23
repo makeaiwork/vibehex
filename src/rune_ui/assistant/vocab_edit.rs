@@ -210,18 +210,21 @@ fn spellings(ui: &Ui, p: Paint, place: ValueAt, before: &Term, after: &Term, off
         );
     for (index, spelling) in before.sounds_like.iter().enumerate() {
         let kept = after.sounds_like.iter().any(|now| same(now, spelling));
-        chips = chips.child(value::chip(
-            ui,
-            p,
-            ValueAt {
-                slot: Slot::Was(index),
-                ..place
-            },
-            &format!("was{index}"),
-            spelling,
-            false,
-            !kept || off,
-        ));
+        chips = chips.child(
+            value::chip(
+                ui,
+                p,
+                ValueAt {
+                    slot: Slot::Was(index),
+                    ..place
+                },
+                &format!("was{index}"),
+                spelling,
+                false,
+                !kept || off,
+            )
+            .shrink(),
+        );
     }
     for (index, spelling) in after
         .sounds_like
@@ -229,18 +232,21 @@ fn spellings(ui: &Ui, p: Paint, place: ValueAt, before: &Term, after: &Term, off
         .filter(|now| !before.sounds_like.iter().any(|was| same(was, now)))
         .enumerate()
     {
-        chips = chips.child(value::chip(
-            ui,
-            p,
-            ValueAt {
-                slot: Slot::New(index),
-                ..place
-            },
-            &format!("new{index}"),
-            spelling,
-            !off,
-            off,
-        ));
+        chips = chips.child(
+            value::chip(
+                ui,
+                p,
+                ValueAt {
+                    slot: Slot::New(index),
+                    ..place
+                },
+                &format!("new{index}"),
+                spelling,
+                !off,
+                off,
+            )
+            .shrink(),
+        );
     }
     if before.sounds_like.is_empty() && after.sounds_like.is_empty() {
         chips = chips.child(

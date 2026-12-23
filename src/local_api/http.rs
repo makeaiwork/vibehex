@@ -10,6 +10,8 @@ use super::{HEADER_DEADLINE, MAX_HEADER_BYTES, MAX_HEADERS, MAX_PATH_BYTES};
 pub(super) struct HttpRequest {
     pub(super) method: String,
     pub(super) path: String,
+    /// The `Host` header, for the loopback-origin check before the bearer is read.
+    pub(super) host: Option<String>,
     pub(super) authorization: Option<String>,
     pub(super) dictation_token: Option<String>,
     pub(super) stream_token: Option<String>,
@@ -253,6 +255,7 @@ pub(super) fn read_request_until(
     {
         return Err(RequestReadError::Invalid);
     }
+    let mut host = None;
     let mut authorization = None;
     let mut dictation_token = None;
     let mut stream_token = None;
@@ -263,7 +266,12 @@ pub(super) fn read_request_until(
             return Err(RequestReadError::TooLarge);
         }
         let (name, value) = line.split_once(':').ok_or(RequestReadError::Invalid)?;
-        if name.eq_ignore_ascii_case("authorization") {
+        if name.eq_ignore_ascii_case("host") {
+            if host.is_some() {
+                return Err(RequestReadError::Invalid);
+            }
+            host = Some(value.trim().to_owned());
+        } else if name.eq_ignore_ascii_case("authorization") {
             authorization = Some(value.trim().to_owned());
         } else if name.eq_ignore_ascii_case("x-hex-dictation-token") {
             if dictation_token.is_some() {
@@ -298,6 +306,7 @@ pub(super) fn read_request_until(
     Ok(HttpRequest {
         method: method.into(),
         path: path.into(),
+        host,
         authorization,
         dictation_token,
         stream_token,
@@ -324,4 +333,31 @@ pub(super) fn write_response(
     stream.write_all(b"\r\n")?;
     stream.write_all(&response.body)?;
     stream.flush()
+}
+
+/// VibeHex: takes in the `unread` rest of a small body answered without
+/// reading it. macOS resets a connection closed over unread bytes, and the
+/// client then sees that reset instead of the refusal. A large body (audio)
+/// is still never read.
+pub(super) fn let_the_client_read(stream: &mut TcpStream, unread: usize) {
+    const SMALL: usize = 64 * 1024;
+    const LONGEST: Duration = Duration::from_millis(250);
+    if unread == 0 || unread > SMALL || stream.shutdown(std::net::Shutdown::Write).is_err() {
+        return;
+    }
+    let deadline = Instant::now() + LONGEST;
+    let mut left = unread;
+    let mut buffer = [0_u8; 4096];
+    while left > 0 && Instant::now() < deadline {
+        match stream.read(&mut buffer) {
+            Ok(0) => return,
+            Ok(read) => left = left.saturating_sub(read),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => return,
+        }
+    }
 }

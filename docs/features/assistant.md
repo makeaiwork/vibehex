@@ -58,7 +58,7 @@ Assistant                                        // rune_ui::assistant
 │   │           [n] marks inline, and
 │   │           "From your recordings" chips (title, date, time).
 │   │           A place in the window named in bold (General › Vocabulary,
-│   │           Labs › Smart spacing, Output) reads in the link colour, in
+│   │           Output › Smart spacing, Labs) reads in the link colour, in
 │   │           the window's words (Основные › Словарь in a Russian window,
 │   │           however the model wrote it), and opens it; other bold
 │   │           words are full-brightness text
@@ -327,7 +327,7 @@ Opened from a place link                         // rune_ui::assistant::places
   (`files::rewrite::Engine::resolve`), who writes meeting notes
   (`meeting::generator`'s choice: with `meetings.notes.writer` in use,
   `meetings.summaries` reads as the fallback, not used now; a writer
-  saved while Labs › Clean up on your own server is off isn't the
+  saved while `labs.ai_cleanup_server` is off isn't the
   writer), Codex's sign-in, whether OpenCode runs, the Labs on, each
   shortcut set as its keycaps show it, the Vocabulary (below), and the
   hardware. A fact that couldn't be read is `Fact::Unknown`

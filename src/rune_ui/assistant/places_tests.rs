@@ -71,19 +71,9 @@ fn a_pane_and_a_path_into_it_resolve() {
 #[test]
 fn a_lab_resolves_by_its_title_alone_or_under_labs() {
     let ui = ui();
-    // Remove filler words is a lab on every OS; Smart spacing only on a Mac.
-    let fillers = Some((
-        To::Labs(Some("filler-words")),
-        lit(&["Remove filler words"]),
-    ));
-    assert_eq!(resolve(&ui, "Labs › Remove filler words"), fillers);
-    assert_eq!(resolve(&ui, "remove filler words"), fillers);
-    if cfg!(target_os = "macos") {
-        let smart = Some((To::Labs(Some("smart-spacing")), lit(&["Smart spacing"])));
-        assert_eq!(resolve(&ui, "smart spacing"), smart);
-        let quick = resolve(&ui, "Add to vocabulary from a selection");
-        assert!(matches!(quick, Some((To::Labs(Some(_)), _))), "{quick:?}");
-    }
+    let symbols = Some((To::Labs(Some("spoken-symbols")), lit(&["Spoken symbols"])));
+    assert_eq!(resolve(&ui, "Labs › Spoken symbols"), symbols);
+    assert_eq!(resolve(&ui, "spoken symbols"), symbols);
     // A lab this Hex doesn't have: Labs itself, its deepest known part.
     assert_eq!(
         resolve(&ui, "Labs › No such lab"),
@@ -98,7 +88,7 @@ fn a_rows_long_name_finds_its_section_and_row() {
         resolve(&ui, "Turn off the mic when not dictating"),
         Some((
             To::Pane(Pane::General, false),
-            lit(&["Microphone", "Turn off the mic when not dictating"])
+            lit(&["Microphone", "Keep the mic ready"])
         ))
     );
     assert_eq!(
@@ -153,15 +143,56 @@ fn opening_a_place_selects_its_pane_lights_it_and_leads_back() {
 }
 
 #[test]
-fn a_title_under_advanced_opens_the_fold() {
-    let mut folded = ui();
-    open_named(&mut folded, "General › Application", &mut Tx::default());
-    assert!(general::advanced_open(&folded, Pane::General));
-    assert_eq!(probe(&folded), Some(0));
-    // One that shows without it leaves the fold closed.
+fn a_name_from_before_the_new_window_finds_its_row() {
+    let ui = ui();
+    for (old, new) in [
+        (
+            "General › Advanced › Output › Dictation HUD",
+            "Recording indicator",
+        ),
+        ("General › Shortcut mode", "Shortcut behavior"),
+        ("General › Application › Interface language", "App language"),
+        ("Show Dock icon", "Show in Dock"),
+        ("Labs › Enhanced screen vocabulary", "Use names on screen"),
+    ] {
+        let (to, titles) = resolve(&ui, old).unwrap_or_else(|| panic!("no {old}"));
+        assert_eq!(to, To::Pane(Pane::General, false), "{old}");
+        assert_eq!(titles.last().map(String::as_str), Some(new), "{old}");
+        assert!(!titles.contains(&"Advanced".to_owned()), "{old}");
+    }
+    let known = Known::of(&ui);
+    assert_eq!(
+        known.shown("General › Shortcut mode").as_deref(),
+        Some("General › Shortcut behavior")
+    );
+    assert_eq!(
+        known.shown("General › Vocabulary.").as_deref(),
+        Some("General › Vocabulary.")
+    );
+}
+
+/// A lab that is part of VibeHex now is found where its switch is, by the
+/// path an earlier answer or a release note gave it.
+#[test]
+fn a_lab_of_the_base_opens_its_ordinary_row() {
     let mut ui = ui();
-    open_named(&mut ui, "General › Vocabulary", &mut Tx::default());
-    assert!(!general::advanced_open(&ui, Pane::General));
+    assert_eq!(
+        resolve(&ui, "Labs › Remove filler words"),
+        Some((
+            To::Pane(Pane::Output, false),
+            lit(&["Text", "Remove filler words"])
+        ))
+    );
+    assert_eq!(
+        Known::of(&ui)
+            .shown("Labs › Remove filler words")
+            .as_deref(),
+        Some("Output › Text › Remove filler words")
+    );
+    open_named(&mut ui, "Labs › Remove filler words", &mut Tx::default());
+    assert_eq!(ui.pane, Pane::Output);
+    assert!(!ui.labs_open);
+    assert_eq!(probe(&ui), Some(1), "its row is lit");
 }
 
 #[test]
@@ -179,11 +210,11 @@ fn a_settings_path_opens_that_view() {
 #[test]
 fn a_lab_opens_labs_on_its_card_lit() {
     let mut ui = ui();
-    open_named(&mut ui, "Labs › Remove filler words", &mut Tx::default());
+    open_named(&mut ui, "Labs › Spoken symbols", &mut Tx::default());
     assert!(ui.labs_open);
     assert_eq!(probe(&ui), Some(0), "its card's title is lit");
-    assert!(names(&ui, "Remove filler words"), "its card is lit whole");
-    assert!(!names(&ui, "Smart spacing"), "its neighbours aren't");
+    assert!(names(&ui, "Spoken symbols"), "its card is lit whole");
+    assert!(!names(&ui, "Spoken formatting"), "its neighbours aren't");
     assert!(
         ui.came_from.is_some(),
         "Back to Assistant shows on Labs too"
@@ -195,14 +226,14 @@ fn an_answer_links_its_places_only() {
     let ui = ui();
     let known = Known::of(&ui);
     let (out, names) = super::super::strong::linked(
-        "Open **General › Vocabulary**, press **Add**, then **Labs › Smart spacing**.",
+        "Open **General › Vocabulary**, press **Add**, then **Labs › Spoken symbols**.",
         |name| known.shown(name),
     );
     assert_eq!(
         out,
-        "Open [**General › Vocabulary**](hex-place:0), press **Add**, then [**Labs › Smart spacing**](hex-place:1)."
+        "Open [**General › Vocabulary**](hex-place:0), press **Add**, then [**Labs › Spoken symbols**](hex-place:1)."
     );
-    assert_eq!(names, ["General › Vocabulary", "Labs › Smart spacing"]);
+    assert_eq!(names, ["General › Vocabulary", "Labs › Spoken symbols"]);
 }
 
 /// A place the model names in English reads in the window's words, and

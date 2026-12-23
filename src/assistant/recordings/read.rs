@@ -129,6 +129,7 @@ pub fn meetings_list(
                 query: query.map(str::to_owned),
                 limit,
                 include_in_progress: false,
+                tag: None,
             },
             now_ms,
         )
