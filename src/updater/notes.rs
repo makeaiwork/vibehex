@@ -2,8 +2,9 @@
 //! (`<channel>-notes.json` beside its manifest, which
 //! `scripts/publish-vibehex.sh` keeps) from the offered release back to the
 //! running one, so releases skipped in between are listed too. They show in
-//! the update sheet and under Restart to update. Notes are a nicety: any
-//! failure leaves the update with only its version.
+//! the update sheet and under Restart to update. A line that also comes in
+//! Russian (`title_ru`) shows that way in a Russian window. Notes are a
+//! nicety: any failure leaves the update with only its version.
 
 use std::path::Path;
 use std::time::Duration;
@@ -46,7 +47,10 @@ pub fn fetch(
         .fetch(url, user_agent, scratch, TIMEOUT)
         .inspect_err(|error| tracing::info!(%error, "no notes for the update"))
         .ok()
-        .and_then(|text| parse(&text, running, offered))
+        .and_then(|text| {
+            let russian = crate::desktop::i18n::window_code() == "ru";
+            parse(&text, running, offered, russian)
+        })
         .unwrap_or_else(|| bare(offered))
 }
 
@@ -128,8 +132,9 @@ pub fn release_notes_url(running: &str) -> Option<String> {
 
 /// The releases from `offered` (newest first) back to, not including,
 /// `running`; every listed one up to the cap when `running` is older than
-/// the notes go. `None` when the notes don't list `offered`.
-pub fn parse(text: &str, running: &str, offered: &str) -> Option<UpdateNotes> {
+/// the notes go. `None` when the notes don't list `offered`. Lines are
+/// Russian where a release has them, when `russian`.
+pub fn parse(text: &str, running: &str, offered: &str, russian: bool) -> Option<UpdateNotes> {
     let value: Value = serde_json::from_str(text).ok()?;
     let builds = value.get("builds")?.as_array()?;
     let start = builds
@@ -155,7 +160,11 @@ pub fn parse(text: &str, running: &str, offered: &str) -> Option<UpdateNotes> {
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .filter_map(|item| item.get("title").and_then(Value::as_str));
+            .filter_map(|item| {
+                let line = |key: &str| item.get(key).and_then(Value::as_str);
+                let translated = line("title_ru").filter(|title| russian && !title.is_empty());
+                translated.or_else(|| line("title"))
+            });
         for title in titles.map(clean) {
             if title.is_empty() || changes.contains(&title) || changes.len() == MAX_ITEMS {
                 continue;
@@ -193,7 +202,7 @@ mod tests {
 
     #[test]
     fn lists_every_release_from_the_offered_one_back_to_the_running_one() {
-        let notes = parse(NOTES, "3.3.0-vibe.1", "3.3.0-vibe.4").unwrap();
+        let notes = parse(NOTES, "3.3.0-vibe.1", "3.3.0-vibe.4", false).unwrap();
         assert_eq!(notes.version, "3.3.0-vibe.4");
         assert_eq!(notes.items, ["Fix A", "Fix B", "Fix C"]);
         let versions: Vec<_> = notes.releases.iter().map(|r| r.version.as_str()).collect();
@@ -211,16 +220,31 @@ mod tests {
 
     #[test]
     fn an_install_older_than_the_notes_gets_every_listed_release() {
-        let notes = parse(NOTES, "3.2.0", "3.3.0-vibe.2").unwrap();
+        let notes = parse(NOTES, "3.2.0", "3.3.0-vibe.2", false).unwrap();
         let versions: Vec<_> = notes.releases.iter().map(|r| r.version.as_str()).collect();
         assert_eq!(versions, ["3.3.0-vibe.2", "3.3.0-vibe.1"]);
         assert_eq!(notes.url, PAGE, "a release without its own page");
     }
 
     #[test]
+    fn a_russian_window_reads_the_russian_lines_a_release_has() {
+        let notes = r#"{"schema": 1, "builds": [
+          {"version": "3.9.1-vibe.11", "items": [
+            {"title": "New: One", "title_ru": "Новое: раз"}, {"title": "New: Two", "title_ru": ""}]},
+          {"version": "3.9.1-vibe.10", "items": [{"title": "Older"}]}
+        ]}"#;
+        let lines = |russian| {
+            let notes = parse(notes, "3.5.2-vibe.9", "3.9.1-vibe.11", russian).unwrap();
+            notes.items
+        };
+        assert_eq!(lines(true), ["Новое: раз", "New: Two", "Older"]);
+        assert_eq!(lines(false), ["New: One", "New: Two", "Older"]);
+    }
+
+    #[test]
     fn no_notes_without_the_offered_release() {
-        assert!(parse(NOTES, "3.3.0-vibe.1", "3.3.0-vibe.99").is_none());
-        assert!(parse("not json", "3.3.0-vibe.1", "3.3.0-vibe.4").is_none());
+        assert!(parse(NOTES, "3.3.0-vibe.1", "3.3.0-vibe.99", false).is_none());
+        assert!(parse("not json", "3.3.0-vibe.1", "3.3.0-vibe.4", false).is_none());
         let bare = bare("3.3.0-vibe.99");
         assert_eq!(bare.version, "3.3.0-vibe.99");
         assert!(bare.releases.is_empty() && bare.items.is_empty());

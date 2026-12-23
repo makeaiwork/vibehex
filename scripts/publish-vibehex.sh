@@ -14,7 +14,8 @@ set -eu
 #            docs/releases/<version>.md; the ZIP is checked against the update
 #            requirement, and dist/ gets the manifest (stable.json), the
 #            release notes (that file's lines), every release's notes for the
-#            update sheet (stable-notes.json), and the commit they belong to.
+#            update sheet (stable-notes.json, with docs/releases/ru's lines
+#            beside the English ones), and the commit they belong to.
 #   upload   creates release v<version> with both files, then replaces the
 #            `updates` release's stable-notes.json and stable.json, which
 #            running apps read. It refuses files that no longer match the
@@ -51,6 +52,9 @@ notes_step() {
   fi
   [ -f "$next" ] || { echo "No $next to rename." >&2; exit 1; }
   git -C "$root" mv docs/releases/next.md "docs/releases/$version.md"
+  if [ -f "$root/docs/releases/ru/next.md" ]; then
+    git -C "$root" mv docs/releases/ru/next.md "docs/releases/ru/$version.md"
+  fi
   python3 -I - "$release_notes" "$version" "$(date +%Y-%m-%d)" <<'PY'
 import re, sys
 path, version, day = sys.argv[1:]
@@ -94,6 +98,23 @@ if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
   echo "$tag is already published; pick the next vibe number." >&2
   exit 1
 fi
+
+# A notes file's lines, one per output line.
+release_items() {
+  python3 -I - "$1" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+if text.startswith("---\n"):
+    text = text.split("\n---\n", 1)[-1]
+items = []
+for line in text.splitlines():
+    if line.startswith("- "):
+        items.append(line[2:].strip())
+    elif line.startswith("  ") and items:
+        items[-1] += " " + line.strip()
+print("\n".join(items))
+PY
+}
 
 prepare() {
   : "${HEX_NOTARY_PROFILE:?Set HEX_NOTARY_PROFILE to your notarytool keychain profile}"
@@ -142,19 +163,17 @@ PY
   # The notes are docs/releases/<version>.md's lines, each one item of
   # the update sheet too.
   git -C "$root" show "$commit:docs/releases/$version.md" > "$work/release.md"
-  python3 -I - "$work/release.md" > "$work/items" <<'PY'
-import sys
-text = open(sys.argv[1], encoding="utf-8").read()
-if text.startswith("---\n"):
-    text = text.split("\n---\n", 1)[-1]
-items = []
-for line in text.splitlines():
-    if line.startswith("- "):
-        items.append(line[2:].strip())
-    elif line.startswith("  ") and items:
-        items[-1] += " " + line.strip()
-print("\n".join(items))
-PY
+  release_items "$work/release.md" > "$work/items"
+  # The same lines in Russian, one for one, for a Russian window.
+  : > "$work/items_ru"
+  if git -C "$root" cat-file -e "$commit:docs/releases/ru/$version.md" 2>/dev/null; then
+    git -C "$root" show "$commit:docs/releases/ru/$version.md" > "$work/release_ru.md"
+    release_items "$work/release_ru.md" > "$work/items_ru"
+    if [ "$(wc -l < "$work/items")" -ne "$(wc -l < "$work/items_ru")" ]; then
+      echo "docs/releases/ru/$version.md doesn't have one line for each English one." >&2
+      exit 1
+    fi
+  fi
   {
     echo "VibeHex $version for macOS (Apple silicon). Download the DMG; installed copies update themselves."
     echo
@@ -171,9 +190,9 @@ PY
     earlier=releases
   fi
   python3 -I - "$version" "https://github.com/$repo/releases/tag/$tag" \
-    "$work/items" "$earlier" "$work/earlier.json" > "$history" <<'PY'
+    "$work/items" "$work/items_ru" "$earlier" "$work/earlier.json" > "$history" <<'PY'
 import json, re, sys, time
-version, url, items_path, earlier, earlier_path = sys.argv[1:]
+version, url, items_path, russian_path, earlier, earlier_path = sys.argv[1:]
 def items(lines):
     return [{"title": line.strip()} for line in lines if line.strip()]
 with open(earlier_path) as file:
@@ -201,6 +220,9 @@ with open(items_path) as file:
         "url": url,
         "items": items(file),
     }
+with open(russian_path, encoding="utf-8") as file:
+    for item, line in zip(this["items"], file):
+        item["title_ru"] = line.strip()
 builds = [this] + [build for build in builds if build.get("version") != version]
 print(json.dumps({"schema": 1, "builds": builds[:100]}, indent=2, ensure_ascii=False))
 PY

@@ -25,7 +25,8 @@ VibeHex (stable build, not HEX_LOCAL_BUILD)       // src/updater.rs
 │         other's waiting update; an older .Hex-update-* folder is removed only
 │         when it holds VibeHex.app
 ├── GET …/updates/stable-notes.json: every release's changes, newest first
-│     (src/updater/notes.rs); the update sheet lists the staged release and
+│     (src/updater/notes.rs), a line's Russian (`title_ru`) in a Russian window;
+│     the update sheet lists the staged release and
 │     every one skipped since the running build, and opens by itself once
 │     per staged version, bringing the window up without focus if closed
 └── Restart to update swaps the bundles; a refusal leaves the old app as it was
@@ -78,6 +79,10 @@ and `stable.json` on the `updates` release, notes first. Without a step name the
 `X.Y.Z` follows Hex's version in `Cargo.toml`, and `N` keeps counting
 across Hex's versions: after 3.3.0-vibe.7 comes 3.4.0-vibe.8.
 
+When the window's look changed, `scripts/readme-media.sh` redraws the
+README's pictures and clips from the fixture scenes (it needs ffmpeg); look
+at each before committing it.
+
 `scripts/build-app.sh` copies the binaries from `target/release`; with
 `hex-env.sh`'s `CARGO_TARGET_DIR` elsewhere, link `target/release` to
 `$CARGO_TARGET_DIR/release` for the build, as for `scripts/install-app.sh`.
@@ -113,6 +118,13 @@ highlights:                    # 3 to 6 lines for What's new, English and Russia
 - Changed: …
 - Fixed: …
 ```
+
+The lines also come in Russian: `docs/releases/ru/<version>.md` (and
+`ru/next.md`) holds the same lines in the same order, without front matter.
+`prepare` publishes each beside its English one, and the update sheet of a
+Russian window shows it; builds before 3.9.1-vibe.10 show the English. The
+GitHub release stays in English. A release without that file shows English
+lines, and a test holds the two files to the same number of lines.
 
 Write for someone who uses the app: no commit hashes, PR numbers, or code
 names; each line two lines at most; the file under 1.5k tokens; nothing a

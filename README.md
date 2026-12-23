@@ -55,11 +55,15 @@ separately, so it is not an official Hex release.
   with the playing line lit.
 - **Quiet while you dictate, even on a monitor.** Music and other apps get
   quieter even when macOS can't set your display's volume.
-- **Two of Hex's Labs, reworked.** Enhanced screen vocabulary (Hex's Words
-  on screen) reads names from the field you dictate into and can give them
-  to AI cleanup; Enhanced cursor context (Hex's Rewrite reads nearby text)
-  works with every cleanup engine and cuts keys and tokens out.
-  In Labs, a star marks what VibeHex added or reworked.
+- **Names spelled as on your screen.** Use names on screen (Hex's Words on
+  screen, reworked) reads names from the field you dictate into and can give
+  them to AI cleanup. Enhanced cursor context (Hex's Rewrite reads nearby
+  text, reworked) works with every cleanup engine and cuts keys and tokens
+  out.
+- **Good Russian out of the box.** GigaAM v4, a small model for Russian and
+  English that runs on your Mac, is the one VibeHex recommends for Russian.
+- **Settings you can find.** Search is always in the sidebar, and the most
+  useful features are on from the start instead of waiting in Labs.
 
 ## Assistant
 
@@ -114,9 +118,9 @@ play from there. Works for meetings and files.
   <img alt="In a notes app, the misheard words cloud code are selected and Option+Shift+A opens the Add to vocabulary card; Claude Code is typed and added, the text now reads Claude Code, and the term is in Vocabulary" src="docs/images/readme/quick-add-light.gif">
 </picture>
 
-**Labs › Add to vocabulary from a selection.** Select the misheard words in
-any app and press Option+Shift+A (the default shortcut), type the right
-spelling, then Add.
+**Add to vocabulary from a selection.** Select the misheard words in any app
+and press Option+Shift+A (the default shortcut), type the right spelling,
+then Add. It is on from the start; its shortcut is in General › Spelling.
 
 ## Small things that add up
 
@@ -134,21 +138,42 @@ spelling, then Add.
   <img alt="The sidebar folds into a column of icons, a pane opens from an icon, and the sidebar unfolds again" src="docs/images/readme/sidebar-fold-light.gif">
 </picture>
 
-**The sidebar folds.** Turn on Labs › Collapsible sidebar, and a button by
-the logo folds the sidebar into a column of icons.
+**The sidebar folds.** A button by the logo folds the sidebar into a column
+of icons, and back.
 
-Most of what VibeHex adds lives in Labs, marked with a star (as are the two
-Hex labs it reworked), and stays off until you turn it on. Russian vibe coding turns on most of it in one go.
+Most of what VibeHex adds is part of the app and on from the start. The rest
+waits in Labs, off until you turn it on, with a star on what VibeHex added
+or reworked. Screenshots, screen recording and Annotate are there too.
 
 ## Screenshots
 
 <table>
 <tr>
 <td width="50%" valign="top">
+<a href="docs/images/readme/settings-dark.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/settings-dark.png">
+  <img width="100%" alt="General: settings in flat groups, with search at the top of the sidebar" src="docs/images/readme/settings-light.png">
+</picture>
+</a>
+<br><b>Settings.</b> Flat groups with plain names, and nothing hidden under Advanced.
+</td>
+<td width="50%" valign="top">
+<a href="docs/images/readme/search-dark.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/search-dark.png">
+  <img width="100%" alt="Search in the sidebar: typing mic lists the microphone settings and Labs features" src="docs/images/readme/search-light.png">
+</picture>
+</a>
+<br><b>Search.</b> Cmd+K and a word or two: every setting and every Labs feature that matches.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 <a href="docs/images/readme/cleanup-built-in-dark.png">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/cleanup-built-in-dark.png">
-  <img width="100%" alt="AI cleanup running on a built-in model, with three models to download" src="docs/images/readme/cleanup-built-in-light.png">
+  <img width="100%" alt="AI cleanup running on a built-in model, with models to download" src="docs/images/readme/cleanup-built-in-light.png">
 </picture>
 </a>
 <br><b>AI cleanup, built in.</b> Download a model and VibeHex runs it offline. Each one shows its speed and quality.
@@ -157,10 +182,10 @@ Hex labs it reworked), and stays off until you turn it on. Russian vibe coding t
 <a href="docs/images/readme/cleanup-codex-dark.png">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/cleanup-codex-dark.png">
-  <img width="100%" alt="AI cleanup running on Codex with model, reasoning and plan usage" src="docs/images/readme/cleanup-codex-light.png">
+  <img width="100%" alt="AI cleanup running on Codex, with its model and reasoning" src="docs/images/readme/cleanup-codex-light.png">
 </picture>
 </a>
-<br><b>AI cleanup on Codex.</b> Your ChatGPT plan through the Codex CLI, with the model, reasoning and plan usage in view.
+<br><b>AI cleanup on Codex.</b> Your ChatGPT plan through the Codex CLI, with the model and reasoning you choose.
 </td>
 </tr>
 <tr>
@@ -191,16 +216,16 @@ Hex labs it reworked), and stays off until you turn it on. Russian vibe coding t
   <img width="100%" alt="Vocabulary in Text view: one term per line with how it sounds when misheard" src="docs/images/readme/vocabulary-light.png">
 </picture>
 </a>
-<br><b>Vocabulary.</b> Text view (Labs): one term per line, with how it sounds when misheard.
+<br><b>Vocabulary.</b> As text: one term per line, with how it sounds when misheard.
 </td>
 <td width="50%" valign="top">
 <a href="docs/images/readme/labs-dark.png">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/labs-dark.png">
-  <img width="100%" alt="Labs with VibeHex's starred features" src="docs/images/readme/labs-light.png">
+  <img width="100%" alt="Labs: features to turn on, new ones first, in groups" src="docs/images/readme/labs-light.png">
 </picture>
 </a>
-<br><b>Labs.</b> What VibeHex adds or reworked is marked with a star, and new features are listed first.
+<br><b>Labs.</b> Features to try, off until you turn them on. New ones are listed first.
 </td>
 </tr>
 </table>
@@ -212,7 +237,7 @@ Hex labs it reworked), and stays off until you turn it on. Russian vibe coding t
 - the first run asks which speech model to download; after that nothing leaves your Mac
   unless you choose the cloud speech model or a cloud engine for cleanup
 - experimental features live in Labs, in the sidebar just above About; Assistant
-  sits at the bottom, with What's new under it: each release's highlights and new
+  sits at the bottom, with What's new beside it: each release's highlights and new
   Labs, marked with a dot after an update
 
 ## Download

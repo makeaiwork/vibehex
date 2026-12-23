@@ -615,6 +615,55 @@ pub(in super::super) fn meeting_notes_cited(ui: &mut Ui) {
     super::jump::open(ui, (id, 0), 1, Some(0), &mut rune::Tx::default());
 }
 
+/// What the person promised in a call, each promise citing the line it came
+/// from: the README's clip, which presses [1].
+#[cfg(test)]
+pub(in super::super) fn promised(ui: &mut Ui) {
+    open(ui);
+    let text = turns_text(ui);
+    let place = |n: u32, start_ms: u64, words: &str| {
+        let at = text.find(words).map(|at| at..at + words.len());
+        Ref {
+            n,
+            kind: Kind::Meeting,
+            id: "preview-notes".into(),
+            title: "Arcade launch plan".into(),
+            // The meeting's own time in the list, 11:12.
+            at_ms: AT - 148 * MINUTE,
+            offset_ms: Some(start_ms),
+            lines: vec![Lines {
+                start_ms,
+                at: at.unwrap_or_default(),
+                ..Lines::default()
+            }],
+            notes: false,
+        }
+    };
+    let refs = vec![
+        place(
+            1,
+            95_000,
+            "The build screen looks rough, by the way. We need a proposal for it.",
+        ),
+        place(2, 40_000, "Prototype it in WebGPU, whatever's faster."),
+    ];
+    let question = "What did I promise in the Arcade launch call?";
+    let id = ui.assistant.store.start(question, None, None);
+    ui.assistant.store.push(
+        id,
+        Turn {
+            refs,
+            ..turn(
+                question,
+                "Two things, both from **Arcade launch plan**.\n\n- **A proposal for the build screen.** It looks rough, and you agreed to write the proposal up; it gets reviewed the next day [1].\n- **A gravity well prototype.** The pulse and gravity well for the transitions, prototyped in WebGPU [2].",
+                &[],
+                1,
+            )
+        },
+    );
+    ui.assistant.open = Some(id);
+}
+
 /// A minute and a half of one speaker: the passage citations land in.
 const MONOLOGUE: &str = "Okay, let me walk through the whole plan once, because I think we keep talking past each other on the order of things. \
 The first thing is the shared login, and that one is not negotiable, every game in the arcade signs in the same way or the store makes no sense. \
