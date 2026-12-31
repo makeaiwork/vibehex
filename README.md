@@ -62,6 +62,12 @@ separately, so it is not an official Hex release.
   out.
 - **Good Russian out of the box.** GigaAM v4, a small model for Russian and
   English that runs on your Mac, is the one VibeHex recommends for Russian.
+- **IT terms in Russian speech.** TinyASR, a small speech model from
+  Telegram, comes in a version tuned on Russian with IT terms, a 33 MB
+  download. In our test it wrote 54 of 84 terms, such as Kubernetes, in Latin
+  letters, and 76 once they were in Vocabulary; the other local models we
+  compared wrote 4 to 11. It covers over 70 languages in all. GigaAM v4 still
+  makes fewer mistakes overall.
 - **Settings you can find.** Search is always in the sidebar, and the most
   useful features are on from the start instead of waiting in Labs.
 
@@ -308,6 +314,10 @@ things I kept wishing for: an assistant, cleanup with no server, and files.
 Everything good in the foundation is theirs. VibeHex keeps merging Hex's
 changes, and it is not affiliated with or endorsed by Anomaly. If you want
 the original, [get Hex](https://github.com/anomalyco/hex).
+
+TinyASR is [Telegram's](https://github.com/dkaraush/tinyasr) model;
+its Russian version with IT terms is
+[TinyASR-RU-IT](https://huggingface.co/alesha-pro/TinyASR-RU-IT) by alesha-pro.
 
 ## Contributing
 
