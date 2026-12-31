@@ -181,10 +181,14 @@ fn row_for(
     let choice = &view.choice;
     let (name, blurb, size) = match pick {
         Pick::Model(id) => {
-            let model = models::definition(id);
+            // VibeHex: TinyASR's file, size, and line follow the language.
+            let model = crate::transcription::tinyasr::for_language(
+                models::definition(id),
+                choice.language(),
+            );
             (
                 model.name.to_string(),
-                line(&model),
+                line(&model, choice.language()),
                 picker::size_text(&model),
             )
         }
@@ -243,8 +247,8 @@ fn row_for(
 }
 
 /// A catalog model's one line here: the picker's own, with one exception.
-fn line(model: &models::ModelDefinition) -> &'static str {
-    match (model.id, picker::blurb(model)) {
+fn line(model: &models::ModelDefinition, language: &str) -> &'static str {
+    match (model.id, picker::blurb(model, language)) {
         // The picker's line counts the languages Orukeet's published figures
         // beat Parakeet v3's in. Hex has measured none of them, and the page
         // offers it for one language, so here it says only what the model's

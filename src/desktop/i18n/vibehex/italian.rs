@@ -37,4 +37,5 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Russian and English, with punctuation. A small download", "Russo e inglese, con punteggiatura. Un download leggero"),
     ("Russian, English and 19 more, Kazakh and Uzbek among them", "Russo, inglese e altre 19 lingue, tra cui kazako e uzbeco"),
     ("Over 70 languages in small downloads, and it reads your vocabulary", "Oltre 70 lingue in download piccoli, e legge il tuo vocabolario"),
+    ("Tuned for Russian with IT terms. A small download", "Ottimizzato per il russo con termini IT. Un download leggero"),
 ];

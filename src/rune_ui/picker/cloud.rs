@@ -158,7 +158,7 @@ fn model_row(ui: &Ui, p: Paint) -> El {
         .gap(2.0)
         .child(title)
         .child(
-            text(facts::blurb(&model))
+            text(facts::blurb(&model, &language))
                 .key("blurb")
                 .font(DESCRIPTION)
                 .color(p.muted())
