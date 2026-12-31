@@ -304,12 +304,14 @@ fn usable(model: TranscriptionModelId) -> bool {
 
 /// The speech model for `language`: the one in use while it handles the
 /// language well, else one that does. Code or tech terms in Russian keep
-/// Orukeet or Parakeet v3 (Parakeet v3 if neither), never GigaAM; plain
-/// Russian keeps any GigaAM or Orukeet (GigaAM v4 if neither); English, any
+/// Orukeet, Parakeet v3, or TinyASR (Parakeet v3 if none), never GigaAM; plain
+/// Russian keeps any GigaAM, Orukeet, or TinyASR (GigaAM v4 if none); English, any
 /// English model; their own language, any model that hears it (else the
 /// one VibeHex recommends for it); other or mixed, see [`mixed_model`].
 fn speech_model(language: &str, code: bool, settings: &AppSettings) -> Model {
-    use TranscriptionModelId::{GigaAmMultilingualV2, GigaAmV3, GigaAmV4, Orukeet, ParakeetV3};
+    use TranscriptionModelId::{
+        GigaAmMultilingualV2, GigaAmV3, GigaAmV4, Orukeet, ParakeetV3, TinyAsr,
+    };
     let now = settings.transcription.model;
     let definition = models::definition(now);
     if let Some(theirs) = super::language::code(language) {
@@ -317,17 +319,20 @@ fn speech_model(language: &str, code: bool, settings: &AppSettings) -> Model {
     }
     let (good, model, why) = match language {
         "ru_tech" => (
-            matches!(now, Orukeet | ParakeetV3),
+            matches!(now, Orukeet | ParakeetV3 | TinyAsr),
             ParakeetV3,
             "Hears Russian with English tech terms and reads your Vocabulary",
         ),
         "ru" if code => (
-            matches!(now, Orukeet | ParakeetV3),
+            matches!(now, Orukeet | ParakeetV3 | TinyAsr),
             ParakeetV3,
             "Hears Russian with English tech terms and reads your Vocabulary",
         ),
         "ru" => (
-            matches!(now, GigaAmV3 | GigaAmV4 | GigaAmMultilingualV2 | Orukeet),
+            matches!(
+                now,
+                GigaAmV3 | GigaAmV4 | GigaAmMultilingualV2 | Orukeet | TinyAsr
+            ),
             GigaAmV4,
             "Best accuracy for Russian",
         ),

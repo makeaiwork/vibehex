@@ -27,7 +27,7 @@ edit the same list through the running VibeHex, on macOS, Windows, and Linux.
 - **Whisper, ivrit.ai Whisper, NB-Whisper, Qwen3-ASR, and QwenCleo** read the
   first terms as a hint while transcribing (always on). Their "sounds like"
   spellings are not sent.
-- **Parakeet, Orukeet, Parakeet Ultra, Underdog Bark, and Nemotron 3.5** write
+- **Parakeet, Orukeet, Parakeet Ultra, Underdog Bark, Nemotron 3.5, and TinyASR** write
   your terms while they transcribe (biasing), with no switch, unless the boost
   is Off (below).
 - **GigaAM, Granite Speech 5.0, SenseVoice, Cohere, and Apple Speech** take no
@@ -44,7 +44,7 @@ switch hands those names to AI cleanup too (a cloud engine then receives them).
 
 Unless the boost is Off, a heard word that matches one of your "sounds like"
 spellings exactly is replaced by the term, with no guessing: Parakeet-based
-models do it as they transcribe, Whisper and Qwen3-ASR after a whole recording. Spellings under two characters are ignored. A
+models do it as they transcribe, Whisper, Qwen3-ASR, and TinyASR after a whole recording. Spellings under two characters are ignored. A
 spelling that is also an ordinary word is replaced every time it is heard, so
 keep spellings distinctive. AI cleanup also sees each spelling next to its term.
 
@@ -57,7 +57,7 @@ heard is put back.
 ## Limits
 
 - What the speech model reads while it transcribes: Parakeet-based models
-  take the first 128 terms. Whisper-based models take as many terms as fit in
+  take the first 128 terms, TinyASR the first 1,000 with their "sounds like" spellings counted. Whisper-based models take as many terms as fit in
   about 500 characters, and Qwen3-ASR and QwenCleo up to 24 terms in about
   1,000, counting from
   the top of the list. When the model reads fewer terms than the list holds,
@@ -75,7 +75,7 @@ heard is put back.
 
 ## How strongly it prefers your terms
 
-The boost decides how readily a Parakeet-based model swaps what it heard for
+The boost decides how readily a Parakeet-based model or TinyASR swaps what it heard for
 a term that sounds like it: Off, Light, Normal (the default) or Strong. It has
 no row in the window; change it from the terminal with `hex settings`. Off
 leaves transcripts as the model heard them; AI cleanup still reads the list.

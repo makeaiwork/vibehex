@@ -234,7 +234,7 @@ impl Pump {
                     Ok(request) => request,
                     Err(error) => return Some(error.into()),
                 };
-                let definition = crate::transcription::models::definition(selection.model);
+                let definition = crate::transcription::models::definition_for(&selection);
                 if !crate::transcription::readiness::readiness(&definition, &selection.language)
                     .installed
                 {
@@ -268,7 +268,7 @@ impl Pump {
                 {
                     return Some(error.into());
                 }
-                let definition = crate::transcription::models::definition(selection.model);
+                let definition = crate::transcription::models::definition_for(&selection);
                 if crate::transcription::readiness::readiness(&definition, &selection.language)
                     .installed
                 {
@@ -904,7 +904,7 @@ fn wait_for_model(
     runtime: &RuntimeHandle,
     selection: crate::transcription::models::TranscriptionSelection,
 ) -> Result<ControlReply, ControlError> {
-    let name = crate::transcription::models::definition(selection.model)
+    let name = crate::transcription::models::definition_for(&selection)
         .name
         .to_string();
     // What the runtime runs: the saved selection, or a lost import's fallback.

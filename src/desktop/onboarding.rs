@@ -2073,7 +2073,7 @@ mod tests {
             offered(&flow),
             [
                 GigaAmV4,
-                WhisperLargeV3Turbo,
+                crate::transcription::models::TranscriptionModelId::TinyAsr,
                 ParakeetV3,
                 crate::transcription::models::TranscriptionModelId::Orukeet
             ]

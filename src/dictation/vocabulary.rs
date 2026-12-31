@@ -457,6 +457,63 @@ fn bias_for_with_screen(
     ))
 }
 
+/// VibeHex: how many phrases one TinyASR run listens for. The engine takes
+/// 10,000 (`crates/tinyasr`); a full list ([`MAX_ENTRIES`]) fits here with a
+/// spelling each. On FLEURS Russian, 914 phrases against 64 left the wrong
+/// words at 5.4%, found 89 of 109 hard names against 92, and took a third
+/// longer.
+const TINYASR_PHRASES: usize = 1_000;
+
+/// VibeHex: what TinyASR listens for and how strongly, or `None` while the
+/// boost is off or the list is empty. A term's "sounds like" spellings go with
+/// it: a Russian run hears `Kubernetes` best as `кубернетес`, which
+/// [`correct_heard`] then writes as the term.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn tinyasr_phrases() -> Option<(Vec<String>, f32)> {
+    // On FLEURS Russian with the 40 names the model most often misses listed
+    // (109 places), these found 57, 93, and 97 of them against 9 without; 4.0
+    // costs a little elsewhere. 20 unrelated terms changed nothing.
+    let score = match VocabularyBoost::from_index(BOOST.load(Ordering::Relaxed)) {
+        VocabularyBoost::Off => return None,
+        VocabularyBoost::Light => 1.0,
+        VocabularyBoost::Normal => 2.5,
+        VocabularyBoost::Strong => 4.0,
+    };
+    let entries = transcription_entries();
+    let phrases: Vec<String> = entries[..tinyasr_terms_read(&entries)]
+        .iter()
+        .flat_map(|entry| std::iter::once(&entry.term).chain(&entry.sounds_like))
+        .cloned()
+        .collect();
+    (!phrases.is_empty()).then_some((phrases, score))
+}
+
+/// VibeHex: how many of `entries`, first in list order, fit in one TinyASR run
+/// with their "sounds like" spellings.
+pub(crate) fn tinyasr_terms_read(entries: &[VocabularyEntry]) -> usize {
+    let mut phrases = 0;
+    entries
+        .iter()
+        .take_while(|entry| {
+            phrases += 1 + entry.sounds_like.len();
+            phrases <= TINYASR_PHRASES
+        })
+        .count()
+}
+
+/// VibeHex: what TinyASR heard with the listed spellings written as their
+/// terms, then Labs › Sound-alike vocabulary.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn correct_heard(
+    transcript: &mut crate::transcription::transcript::Transcript,
+    language: &str,
+) {
+    if let Some(corrections) = sounds_like_corrections() {
+        correct_hex(transcript, &corrections);
+    }
+    correct_sound_alikes_in(transcript, language);
+}
+
 /// The whole-word, case-insensitive "sounds like" corrections a prompt-based
 /// transcript needs, while the boost is not Off: each listed spelling
 /// replaced by its term. `None` when the boost is off or the list holds no

@@ -284,10 +284,10 @@ mod tests {
 
     #[test]
     fn russian_also_offers_orukeet_last_and_unbadged() {
-        use TranscriptionModelId::{GigaAmV4, Orukeet, ParakeetV3, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV4, Orukeet, ParakeetV3, TinyAsr};
         let russian = offers("ru");
         let ids: Vec<_> = russian.iter().map(|(model, _)| *model).collect();
-        assert_eq!(ids, [GigaAmV4, WhisperLargeV3Turbo, ParakeetV3, Orukeet]);
+        assert_eq!(ids, [GigaAmV4, TinyAsr, ParakeetV3, Orukeet]);
         assert_eq!(russian[0].1, Some(Recommendation::Recommended));
         assert_eq!(russian[3].1, None, "Orukeet is never badged");
         // The recommendation is still the row a new choice selects.

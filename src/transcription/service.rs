@@ -549,10 +549,9 @@ fn hearing(
     timings: TimestampLevel,
 ) -> Hearing {
     let asks_detector = timings == TimestampLevel::None
-        && matches!(
-            crate::transcription::models::definition(selection.model).runtime,
-            crate::transcription::models::ModelRuntime::Gguf(_)
-        )
+        && crate::transcription::models::definition(selection.model)
+            .runtime
+            .is_gguf()
         && crate::transcription::models::speech_detector_installed();
     if asks_detector {
         crate::transcription::gguf_session::chunk_hearing(samples)

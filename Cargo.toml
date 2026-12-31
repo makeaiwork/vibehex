@@ -15,7 +15,7 @@ repository = "https://github.com/anomalyco/hex"
 # defeat `exclude`.
 [workspace]
 members = ["crates/console", "crates/router"]
-exclude = ["crates/capture", "crates/capture-core"]
+exclude = ["crates/capture", "crates/capture-core", "crates/tinyasr"]
 
 [[test]]
 name = "keyboard_layout"
@@ -38,6 +38,11 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# VibeHex: its int4 kernels are about 50 times slower unoptimized.
+[profile.dev.package.tinyasr]
+debug = false
+opt-level = 3
 
 # Shipped executables carry no symbol table (about 11 MB on Linux). Panic
 # backtraces lose function names; debug builds keep them.
@@ -113,6 +118,8 @@ ureq = { version = "3.4.2", default-features = false, features = ["native-tls"] 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 capture-core = { path = "crates/capture-core" }
+# VibeHex: Telegram's TinyASR, vendored (crates/tinyasr/README.md).
+tinyasr = { path = "crates/tinyasr" }
 arboard = { version = "3.6.1", default-features = false }
 # Labs › Clean up on your own server: API keys in the login keychain.
 keyring = { version = "3.6", features = ["apple-native"] }

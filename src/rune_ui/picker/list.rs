@@ -217,7 +217,7 @@ fn model_row(ui: &Ui, p: Paint, entry: &Entry) -> El {
     // The name and why you'd pick it read as one block; the facts and
     // notes under it sit a step apart.
     let mut head = col().key("head").gap(2.0).child(title);
-    let blurb = facts::blurb(def);
+    let blurb = facts::blurb(def, super::language(ui));
     if !blurb.is_empty() {
         // The description shares the name's size, so the row has two sizes.
         head = head.child(
@@ -374,6 +374,20 @@ mod tests {
 
     fn ids(models: &[&Entry]) -> Vec<TranscriptionModelId> {
         models.iter().map(|entry| entry.def.id).collect()
+    }
+
+    #[test]
+    fn only_russian_says_tinyasr_is_tuned_for_it_terms() {
+        let tuned = "Tuned for Russian with IT terms. A small download";
+        for language in ["ru", AUTO_LANGUAGE, "en", "uk", "es", "ja"] {
+            let entries = entries(language);
+            let tiny = entries
+                .iter()
+                .find(|entry| entry.def.id == TranscriptionModelId::TinyAsr)
+                .unwrap();
+            let line = facts::blurb(&tiny.def, language);
+            assert_eq!(line == tuned, language == "ru", "{language}: {line}");
+        }
     }
 
     #[test]

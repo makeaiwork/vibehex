@@ -4096,24 +4096,11 @@ fn the_model_step_offers_the_chosen_language_and_starts_only_the_row_pressed() {
     let names: Vec<&str> = listed
         .iter()
         .map(String::as_str)
-        .filter(|text| {
-            [
-                "GigaAM v4",
-                "Whisper large-v3-turbo",
-                "Parakeet v3",
-                "Orukeet",
-            ]
-            .contains(text)
-        })
+        .filter(|text| ["GigaAM v4", "TinyASR", "Parakeet v3", "Orukeet"].contains(text))
         .collect();
     assert_eq!(
         names,
-        [
-            "GigaAM v4",
-            "Whisper large-v3-turbo",
-            "Parakeet v3",
-            "Orukeet"
-        ],
+        ["GigaAM v4", "TinyASR", "Parakeet v3", "Orukeet"],
         "{listed:?}"
     );
     // Orukeet's row says what the model is, with no badge and no claim of
@@ -4150,7 +4137,7 @@ fn the_model_step_offers_the_chosen_language_and_starts_only_the_row_pressed() {
     tap(&mut rt, "continue");
     assert_eq!(
         chosen(&rt),
-        [(TranscriptionModelId::WhisperLargeV3Turbo, "ru".to_owned())]
+        [(TranscriptionModelId::TinyAsr, "ru".to_owned())]
     );
     // English has no fourth row.
     let rt = runtime("onboarding", false, PANE_SIZE);
@@ -4318,12 +4305,7 @@ fn all_models_opens_the_picker_for_the_chosen_language_and_its_pick_is_only_sele
     assert!(listed.contains(&nemotron.name.to_string()), "{listed:?}");
     assert!(listed.contains(&nemotron.size_label()), "{listed:?}");
     // Russian's four offers stay above it.
-    for name in [
-        "GigaAM v4",
-        "Whisper large-v3-turbo",
-        "Parakeet v3",
-        "Orukeet",
-    ] {
+    for name in ["GigaAM v4", "TinyASR", "Parakeet v3", "Orukeet"] {
         assert!(listed.contains(&name.to_owned()), "{name}: {listed:?}");
     }
     // Download on the step starts it, for the language chosen there.
@@ -5023,12 +5005,23 @@ fn whats_new_opens_controls_without_changing_them() {
     let before = serde_json::to_value(&rt.state.settings).unwrap();
     tap(&mut rt, "nav-whats-new");
     assert_eq!(rt.state.pane, Pane::WhatsNew);
-    let lab = rt
-        .elements()
-        .into_iter()
-        .filter_map(|element| element.key)
-        .find_map(|key| key.strip_prefix("open-lab-").map(str::to_owned))
-        .expect("a release brought a lab this build offers");
+    let labs_shown = |rt: &Runtime<Ui>| {
+        rt.elements()
+            .into_iter()
+            .filter_map(|element| element.key)
+            .find_map(|key| key.strip_prefix("open-lab-").map(str::to_owned))
+    };
+    // The newest notes may bring no lab: the older ones are folded.
+    for note in crate::assistant::releases::notes().iter().skip(1) {
+        if labs_shown(&rt).is_some() {
+            break;
+        }
+        tap(
+            &mut rt,
+            &format!("release-{}/highlights/header-row", note.version),
+        );
+    }
+    let lab = labs_shown(&rt).expect("a release brought a lab this build offers");
     tap(&mut rt, &format!("open-lab-{lab}"));
     assert!(rt.state.labs_open);
     assert!(

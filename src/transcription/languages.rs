@@ -115,6 +115,9 @@ pub(crate) const OTHER_LANGUAGES: &[(&str, &str)] = &[
     ("jw", "Javanese"),
     ("su", "Sundanese"),
     ("ky", "Kyrgyz"),
+    // VibeHex: TinyASR's; Whisper has neither.
+    ("ku", "Kurdish"),
+    ("or", "Odia"),
 ];
 
 /// Whether Settings lists `code` for every model that supports it.

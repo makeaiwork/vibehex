@@ -34,6 +34,10 @@ fn is_source_ext(path: &str) -> bool {
 }
 
 fn is_skipped(path: &str) -> bool {
+    // VibeHex: TinyASR's engine, vendored as it is (`scripts/code-shape.py`).
+    if path.starts_with("crates/tinyasr/") {
+        return true;
+    }
     if path.ends_with(".d.ts") || path.ends_with("_generated.rs") {
         return true;
     }

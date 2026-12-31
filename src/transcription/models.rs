@@ -50,6 +50,7 @@ pub enum TranscriptionModelId {
     GigaAmV3,
     GigaAmV4,
     GigaAmMultilingualV2,
+    TinyAsr, // VibeHex (`transcription::tinyasr`)
     NbWhisperMedium,
     KbWhisperMedium,
     GraniteSpeech5,
@@ -94,6 +95,7 @@ impl TranscriptionModelId {
             Self::GigaAmV3 => "gigaam_v3",
             Self::GigaAmV4 => "gigaam_v4",
             Self::GigaAmMultilingualV2 => "gigaam_multilingual_v2",
+            Self::TinyAsr => "tinyasr",
             Self::NbWhisperMedium => "nb_whisper_medium",
             Self::KbWhisperMedium => "kb_whisper_medium",
             Self::GraniteSpeech5 => "granite_speech_5",
@@ -140,6 +142,7 @@ impl FromStr for TranscriptionModelId {
             "gigaam_v3" => Ok(Self::GigaAmV3),
             "gigaam_v4" => Ok(Self::GigaAmV4),
             "gigaam_multilingual_v2" => Ok(Self::GigaAmMultilingualV2),
+            "tinyasr" => Ok(Self::TinyAsr),
             "nb_whisper_medium" => Ok(Self::NbWhisperMedium),
             "kb_whisper_medium" => Ok(Self::KbWhisperMedium),
             "granite_speech_5" => Ok(Self::GraniteSpeech5),
@@ -240,6 +243,12 @@ pub fn definition(id: TranscriptionModelId) -> ModelRef {
     )
 }
 
+/// VibeHex: [`definition`] of the selected model with the file its language
+/// needs, which only TinyASR has several of.
+pub fn definition_for(selection: &TranscriptionSelection) -> ModelRef {
+    super::tinyasr::for_language(definition(selection.model), &selection.language)
+}
+
 /// The hint `model` runs with in `language`: `None` for Auto, or for a model
 /// that hears the language itself.
 pub fn language_hint(model: TranscriptionModelId, language: &str) -> Option<String> {
@@ -265,7 +274,7 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
     use Recommendation::{Fastest, MostAccurate, Recommended, Vocabulary};
     use TranscriptionModelId::{
         CohereTranscribe2, GigaAmV4, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
-        ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, WhisperLargeV3Turbo,
+        ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, TinyAsr, WhisperLargeV3Turbo,
     };
     let choices: &[(TranscriptionModelId, Recommendation)] = match language {
         AUTO_LANGUAGE => &[(WhisperLargeV3Turbo, Recommended), (Qwen3Asr06B, Fastest)],
@@ -302,7 +311,13 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
         // VibeHex: FLEURS Russian test through this app (`model_benchmarks`):
         // 3.52% wrong words against GigaAM v3's 4.49% (Hex's pick until
         // 2026-12-23) and Parakeet v3's 5.43%, in the smallest download.
-        "ru" => &[(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)],
+        // TinyASR's fine-tune (`tinyasr::RU_IT`) took Whisper turbo's place on
+        // 2026-12-31, the owner's pick. On 329 clips of people reading Russian
+        // with English words GigaAM v4 got 9.8% wrong, TinyASR 17.4%, Orukeet
+        // 23.8%, Parakeet v3 24.0%. On 24 phrases with 84 tech terms TinyASR
+        // spelled 54 in Latin, 76 with them in the vocabulary, the others at
+        // most 11. It is 33 MB against Whisper's 886.
+        "ru" => &[(GigaAmV4, Recommended), (TinyAsr, Vocabulary)],
         // FLEURS Norwegian test: 6.68% WER against Whisper turbo's 8.94%, at
         // 0.89 times its speed and 60% of its download (Hex's run).
         "no" => &[
@@ -368,6 +383,8 @@ pub(crate) fn picker_models(language: &str) -> Vec<(ModelRef, Option<Recommendat
                 .chain(imported)
                 .map(|model| (model, None)),
         )
+        // VibeHex: TinyASR's file, and so its size, follows the language.
+        .map(|(model, badge)| (super::tinyasr::for_language(model, language), badge))
         .collect()
 }
 
@@ -442,7 +459,8 @@ pub(crate) fn validate_where(
             language_name(&selection.language)
         );
     }
-    Ok(model)
+    // VibeHex: TinyASR with the file of this language.
+    Ok(super::tinyasr::for_language(model, &selection.language))
 }
 
 pub fn models_dir() -> Result<PathBuf> {
@@ -483,7 +501,7 @@ pub fn max_audio_chunk_samples(architecture: &str, max_audio_ms: i64) -> Option<
 }
 
 pub fn model_path(model: &ModelDefinition) -> Result<PathBuf> {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         bail!("{} is managed by macOS and has no model path", model.name);
     };
     let managed = models_dir()?.join(artifact.local_name());
@@ -510,9 +528,12 @@ fn in_place(path: &Path) -> bool {
 }
 
 pub fn is_installed(model: &ModelDefinition, language: &str) -> bool {
-    #[cfg(not(target_os = "macos"))]
-    let _ = language;
+    // VibeHex: the file is this language's, whichever entry was handed in.
+    let model = super::tinyasr::pack_definition(model, language).unwrap_or(model);
     match &model.runtime {
+        ModelRuntime::TinyAsr(artifact) => model_path(model)
+            .and_then(|path| Ok(fs::metadata(path)?.len() == artifact.bytes))
+            .unwrap_or(false),
         ModelRuntime::Gguf(artifact) => model_path(model)
             .and_then(|path| Ok(fs::metadata(path)?.len() == artifact.bytes))
             .unwrap_or(false),
@@ -581,6 +602,13 @@ pub fn remove_installed(model: &ModelDefinition) -> Result<()> {
     }
     if !model.runtime.is_gguf() {
         bail!("{} is managed by macOS and cannot be deleted", model.name);
+    }
+    // VibeHex: one row in the picker, so Delete takes every language's file.
+    if model.id == TranscriptionModelId::TinyAsr {
+        for pack in super::tinyasr::every_pack() {
+            remove_installed_at(&model_path(pack)?)?;
+        }
+        return Ok(());
     }
     let path = model_path(model)?;
     // A found file is only forgotten.
@@ -709,7 +737,7 @@ fn lock_downloads(directory: &Path, canceled: &AtomicBool, waiting: impl Fn()) -
 }
 
 fn verification_receipt_matches(path: &Path, model: &ModelDefinition) -> bool {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         return false;
     };
     artifact_receipt_matches(path, artifact)
@@ -751,7 +779,7 @@ pub fn download_with_stage_progress(
     downloaded_bytes: &AtomicU64,
     stage: &AtomicU8,
 ) -> Result<PathBuf> {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         bail!("{} is installed and managed by macOS", model.name);
     };
     // An import has nothing to download: Hex checks its own copy. A catalog
@@ -996,7 +1024,7 @@ pub(crate) fn sha256_hex(path: &Path, canceled: Option<&AtomicBool>) -> Result<S
 }
 
 pub(crate) fn write_verification_receipt(path: &Path, model: &ModelDefinition) -> Result<()> {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         bail!("{} has no artifact verification receipt", model.name);
     };
     write_artifact_receipt(path, artifact)
@@ -1030,7 +1058,7 @@ fn verify_file_with_cancel(
     model: &ModelDefinition,
     canceled: &AtomicBool,
 ) -> Result<()> {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         bail!("{} has no artifact to verify", model.name);
     };
     verify_artifact(path, artifact, &model.name, canceled)
@@ -1276,15 +1304,12 @@ mod tests {
     #[test]
     fn russian_recommends_gigaam_v4_without_a_hint() {
         use Recommendation::{Recommended, Vocabulary};
-        use TranscriptionModelId::{GigaAmV4, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV4, TinyAsr};
         let russian: Vec<_> = choices_for_runtime("ru")
             .into_iter()
             .map(|choice| (choice.model.id, choice.recommendation))
             .collect();
-        assert_eq!(
-            russian,
-            [(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
-        );
+        assert_eq!(russian, [(GigaAmV4, Recommended), (TinyAsr, Vocabulary)]);
         let gigaam = definition(GigaAmV4);
         assert_eq!(gigaam.language_choices(), [AUTO_LANGUAGE, "en", "ru"]);
         assert_eq!(gigaam.runtime_language_hint("ru"), None);
@@ -1433,7 +1458,7 @@ mod tests {
             .iter()
             .filter_map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => Some(artifact.as_ref()),
-                ModelRuntime::AppleSpeech | ModelRuntime::Cloud => None,
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud | ModelRuntime::TinyAsr(_) => None,
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
@@ -1472,7 +1497,7 @@ mod tests {
             .iter()
             .filter_map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => Some(artifact.as_ref()),
-                ModelRuntime::AppleSpeech | ModelRuntime::Cloud => None,
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud | ModelRuntime::TinyAsr(_) => None,
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
@@ -1500,7 +1525,7 @@ mod tests {
             .filter(|model| model.streams)
             .map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => artifact.variant.to_string(),
-                ModelRuntime::AppleSpeech | ModelRuntime::Cloud => {
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud | ModelRuntime::TinyAsr(_) => {
                     panic!("a streaming model has a GGUF artifact")
                 }
             })
@@ -2018,6 +2043,7 @@ mod tests {
                 UnderdogBark3Clean,
                 ParakeetUltra,
                 Nemotron35Asr,
+                TinyAsr, // VibeHex
             ]
         );
     }
@@ -2181,7 +2207,9 @@ mod tests {
             &directory,
             match &model.runtime {
                 ModelRuntime::Gguf(artifact) => artifact,
-                ModelRuntime::AppleSpeech | ModelRuntime::Cloud => unreachable!(),
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud | ModelRuntime::TinyAsr(_) => {
+                    unreachable!()
+                }
             },
             &model.name,
             &AtomicBool::new(false),

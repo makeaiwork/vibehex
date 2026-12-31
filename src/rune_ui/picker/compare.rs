@@ -239,7 +239,7 @@ pub(super) fn body(ui: &Ui, p: Paint, entries: &[Entry], language: &str, panel_w
                 )
                 .child(name)
                 .child(
-                    text(facts::blurb(&entry.def))
+                    text(facts::blurb(&entry.def, language))
                         .key("blurb")
                         .font(p.k.ty.caption())
                         .color(p.muted())
@@ -360,6 +360,7 @@ fn stacked(
     pad: f32,
 ) -> El {
     let c = &p.k.c;
+    let language = super::language(ui);
     let mut stack = col().key("compare").px(pad).pt(8.0).gap(12.0);
     for (index, entry) in shown.iter().enumerate() {
         let recommended = entry.recommendation == Some(Recommendation::Recommended);
@@ -382,7 +383,7 @@ fn stacked(
                     .wrap(),
             )
             .child(
-                text(facts::blurb(&entry.def))
+                text(facts::blurb(&entry.def, language))
                     .key("blurb")
                     .font(p.k.ty.caption())
                     .color(p.muted())

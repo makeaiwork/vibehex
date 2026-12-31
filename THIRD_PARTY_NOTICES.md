@@ -343,6 +343,30 @@ and does not ship the weights.
 
 License: https://opensource.org/license/mit
 
+## TinyASR
+
+Telegram's TinyASR by dkaraush (https://github.com/dkaraush/tinyasr), the
+engine and the models. The Apache License 2.0; its text is in
+`crates/tinyasr/LICENSE`. VibeHex contains:
+
+- the engine's source, commit c2e03f26442ab2e4b9e14c3919a85eede2f86d84, in
+  `crates/tinyasr`, with the changes its README lists, among them the engine
+  patch of https://github.com/alesha-pro/tinyasr-server (Copyright 2026
+  alesha-pro, the Apache License 2.0);
+- `tinylid`, its spoken language detector, in `resources/tinyasr/tinylid.bin.gz`;
+- Silero VAD (https://github.com/snakers4/silero-vad), the MIT License,
+  Copyright (c) 2020-present Silero Team, in
+  `resources/tinyasr/silero_vad.onnx.gz`.
+
+VibeHex downloads the speech models, `models/<languages>.tzf.gz`, from
+https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+and, for Russian, TinyASR-RU-IT, alesha-pro's fine-tune of Telegram's model (the
+Apache License 2.0), `en-ru-uk.tzf.gz`, from
+https://huggingface.co/alesha-pro/TinyASR-RU-IT/tree/c3d8df9b27118436ae9df41742723c4b245c2f48
+and does not ship those weights.
+
+License: https://www.apache.org/licenses/LICENSE-2.0
+
 ## NB-Whisper Medium and KB-Whisper Medium
 
 The National Library of Norway's NB-Whisper Medium

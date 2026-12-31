@@ -290,6 +290,7 @@ export type ModelId =
   | "gigaam_v3"
   | "gigaam_v4"
   | "gigaam_multilingual_v2"
+  | "tinyasr"
   | "nb_whisper_medium"
   | "kb_whisper_medium"
   | "granite_speech_5"
