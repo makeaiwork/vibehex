@@ -1,0 +1,19 @@
+# TinyASR's engine, vendored: see README.md.
+[package]
+name = "tinyasr"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Lightweight multilingual speech recognition with quantized INT4 Zipformer models"
+repository = "https://github.com/dkaraush/tinyasr"
+publish = false
+
+[lib]
+doctest = false
+test = false
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
