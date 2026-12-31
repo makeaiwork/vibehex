@@ -21,3 +21,5 @@ highlights:
 - New: For Russian and Auto, TinyASR uses TinyASR-RU-IT, tuned for English terms inside
   Russian. Auto picks among Russian, English and Ukrainian.
 - New: TinyASR reads your vocabulary. In Russian it makes more mistakes than GigaAM v4.
+- Changed: Setup and the model list suggest TinyASR for Russian in place of Whisper, which
+  stays under all models. Your own choice stays.

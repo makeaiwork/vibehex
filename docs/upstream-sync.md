@@ -193,6 +193,12 @@ sync because they need the engine at 0.6.0)
 - The same author's engine patch is in our copy. Without it Telegram's file answered 10 to 13 of 48
   one or two word clips with nothing; with it none, and nothing was made up on 40 clips of silence
   and noise. The dots the engine puts where a clip stops become a full stop (`settle_end`).
+- Russian's second suggestion is TinyASR instead of Whisper large-v3-turbo (the owner,
+  2026-12-31): keep it in `choices_for_runtime` at the next sync, as GigaAM v4. The same recordings
+  through the app, wrong words on Russian with English words (329 clips): GigaAM v4 9.8%, TinyASR
+  17.4%, Orukeet 23.8%, Parakeet v3 24.0%. Of the 84 tech terms, spelled right without and with the
+  vocabulary: TinyASR 54 and 76, Parakeet v3 11 and 11, Orukeet 10 and 10, GigaAM v4 4; they write
+  most of them in Cyrillic. Whisper was not run.
 - Tried and dropped: a second pass in English where the Russian one is unsure. At the setting that
   gained the most it got 44 of those 84 right against 37, with 35 wrong replacements, and would
   have changed 32 of 48 plain Russian clips.

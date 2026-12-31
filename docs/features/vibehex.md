@@ -1063,8 +1063,8 @@ Launch VibeHex, setup incomplete         // setup.tour
 │   │   each with the picker's badge (Recommended, Fewest wrong words,
 │   │   Reads your vocabulary, Fastest), the picker's one line on it, and
 │   │   the download's size. English -> Parakeet Unified English, Cohere
-│   │   Transcribe, Whisper large-v3-turbo; Russian -> GigaAM v4, Whisper
-│   │   large-v3-turbo, Parakeet v3; Auto -> only models that detect it
+│   │   Transcribe, Whisper large-v3-turbo; Russian -> GigaAM v4, TinyASR,
+│   │   Parakeet v3; Auto -> only models that detect it
 │   ├── Russian also offers Orukeet, fourth and with no badge (`ALSO_OFFERED`
 │   │   in `model_choice.rs`): Russian's recommendation takes no vocabulary,
 │   │   and Orukeet is what this fork's owner dictates Russian with English

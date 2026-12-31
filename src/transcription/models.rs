@@ -274,7 +274,7 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
     use Recommendation::{Fastest, MostAccurate, Recommended, Vocabulary};
     use TranscriptionModelId::{
         CohereTranscribe2, GigaAmV4, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
-        ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, WhisperLargeV3Turbo,
+        ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, TinyAsr, WhisperLargeV3Turbo,
     };
     let choices: &[(TranscriptionModelId, Recommendation)] = match language {
         AUTO_LANGUAGE => &[(WhisperLargeV3Turbo, Recommended), (Qwen3Asr06B, Fastest)],
@@ -311,7 +311,13 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
         // VibeHex: FLEURS Russian test through this app (`model_benchmarks`):
         // 3.52% wrong words against GigaAM v3's 4.49% (Hex's pick until
         // 2026-12-23) and Parakeet v3's 5.43%, in the smallest download.
-        "ru" => &[(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)],
+        // TinyASR's fine-tune (`tinyasr::RU_IT`) took Whisper turbo's place on
+        // 2026-12-31, the owner's pick. On 329 clips of people reading Russian
+        // with English words GigaAM v4 got 9.8% wrong, TinyASR 17.4%, Orukeet
+        // 23.8%, Parakeet v3 24.0%. On 24 phrases with 84 tech terms TinyASR
+        // spelled 54 in Latin, 76 with them in the vocabulary, the others at
+        // most 11. It is 33 MB against Whisper's 886.
+        "ru" => &[(GigaAmV4, Recommended), (TinyAsr, Vocabulary)],
         // FLEURS Norwegian test: 6.68% WER against Whisper turbo's 8.94%, at
         // 0.89 times its speed and 60% of its download (Hex's run).
         "no" => &[
@@ -1298,15 +1304,12 @@ mod tests {
     #[test]
     fn russian_recommends_gigaam_v4_without_a_hint() {
         use Recommendation::{Recommended, Vocabulary};
-        use TranscriptionModelId::{GigaAmV4, WhisperLargeV3Turbo};
+        use TranscriptionModelId::{GigaAmV4, TinyAsr};
         let russian: Vec<_> = choices_for_runtime("ru")
             .into_iter()
             .map(|choice| (choice.model.id, choice.recommendation))
             .collect();
-        assert_eq!(
-            russian,
-            [(GigaAmV4, Recommended), (WhisperLargeV3Turbo, Vocabulary)]
-        );
+        assert_eq!(russian, [(GigaAmV4, Recommended), (TinyAsr, Vocabulary)]);
         let gigaam = definition(GigaAmV4);
         assert_eq!(gigaam.language_choices(), [AUTO_LANGUAGE, "en", "ru"]);
         assert_eq!(gigaam.runtime_language_hint("ru"), None);

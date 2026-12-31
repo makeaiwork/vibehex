@@ -97,15 +97,13 @@ Parakeet Ultra, Granite, and GigaAM v4 always hear the language from the audio, 
   for plain Russian speech; it knows English too. On a public Russian test it
   got 3.5% of words wrong, GigaAM v3 (Russian only) 4.5%. GigaAM Multilingual
   v2 is a little better still (3.2%), bigger and slower. All three ignore your
-  Vocabulary. If names must come out right, use Whisper large-v3-turbo.
-- **Smallest download:** TinyASR, 33 MB for Russian, 6.1% of words wrong on that test. It writes
-  many English terms inside Russian right, more with them in your Vocabulary.
+  Vocabulary. If names must come out right, use TinyASR or Whisper large-v3-turbo.
+- **Smallest download:** TinyASR, 33 MB for Russian, 6.1% of words wrong on that test.
 - **Kazakh, Kyrgyz, Uzbek, Tatar, Bashkir and their neighbours:** GigaAM Multilingual v2.
-- **Russian with English tech terms (coding, vibe coding):** Orukeet or
-  Parakeet v3 (Orukeet is its fine-tune; in Russian they score about the
-  same). Both know Russian and English, hear which from the audio, and take
-  your Vocabulary as they transcribe. GigaAM only for
-  plain Russian speech.
+- **Russian with English tech terms (coding, vibe coding):** TinyASR writes the most terms in
+  Latin letters, more with them in your Vocabulary. Orukeet or
+  Parakeet v3 (Orukeet is its fine-tune) also take your Vocabulary and hear Russian or English
+  from the audio. GigaAM only for plain Russian speech: it writes terms in Cyrillic.
 - **English:** Parakeet Unified English. Cohere Transcribe makes the fewest wrong words but is a big download.
 - **Norwegian:** NB-Whisper Medium (Recommended for Norwegian), with Whisper large-v3-turbo as the second choice.
 - **Many languages, or mixed:** Whisper large-v3-turbo or Qwen3-ASR 0.6B with Auto; both wait about 2 s
