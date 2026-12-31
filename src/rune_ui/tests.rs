@@ -5023,12 +5023,23 @@ fn whats_new_opens_controls_without_changing_them() {
     let before = serde_json::to_value(&rt.state.settings).unwrap();
     tap(&mut rt, "nav-whats-new");
     assert_eq!(rt.state.pane, Pane::WhatsNew);
-    let lab = rt
-        .elements()
-        .into_iter()
-        .filter_map(|element| element.key)
-        .find_map(|key| key.strip_prefix("open-lab-").map(str::to_owned))
-        .expect("a release brought a lab this build offers");
+    let labs_shown = |rt: &Runtime<Ui>| {
+        rt.elements()
+            .into_iter()
+            .filter_map(|element| element.key)
+            .find_map(|key| key.strip_prefix("open-lab-").map(str::to_owned))
+    };
+    // The newest notes may bring no lab: the older ones are folded.
+    for note in crate::assistant::releases::notes().iter().skip(1) {
+        if labs_shown(&rt).is_some() {
+            break;
+        }
+        tap(
+            &mut rt,
+            &format!("release-{}/highlights/header-row", note.version),
+        );
+    }
+    let lab = labs_shown(&rt).expect("a release brought a lab this build offers");
     tap(&mut rt, &format!("open-lab-{lab}"));
     assert!(rt.state.labs_open);
     assert!(

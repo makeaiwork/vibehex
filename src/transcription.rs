@@ -43,6 +43,7 @@ pub(crate) mod speech_detector;
 pub(crate) mod stream;
 pub(crate) mod stream_tuning;
 pub(crate) mod subtitle_credits;
+pub(crate) mod tinyasr; // VibeHex: Telegram's TinyASR
 pub(crate) mod transcript;
 
 #[cfg(target_os = "macos")]
@@ -90,6 +91,8 @@ pub enum Transcriber {
     AppleSpeech(AppleSpeech),
     /// VibeHex: OpenAI's gpt-transcribe (`cloud`).
     Cloud(Box<cloud::CloudTranscriber>),
+    /// VibeHex: Telegram's TinyASR (`tinyasr`).
+    TinyAsr(Box<tinyasr::transcriber::TinyAsr>),
 }
 
 #[cfg(target_os = "macos")]
@@ -114,6 +117,9 @@ impl Transcriber {
             ModelRuntime::Cloud => cloud::CloudTranscriber::load(selection)
                 .map(Box::new)
                 .map(Self::Cloud),
+            ModelRuntime::TinyAsr(_) => tinyasr::transcriber::TinyAsr::load(selection)
+                .map(Box::new)
+                .map(Self::TinyAsr),
         }
     }
 
@@ -122,6 +128,7 @@ impl Transcriber {
             Self::Gguf(model) => model.matches_selection(selection),
             Self::AppleSpeech(model) => model.matches_selection(selection),
             Self::Cloud(model) => model.matches_selection(selection),
+            Self::TinyAsr(model) => model.selection() == selection,
         }
     }
 
@@ -130,7 +137,8 @@ impl Transcriber {
     pub fn prewarm(&mut self) -> Result<()> {
         match self {
             Self::Gguf(model) => model.prewarm(),
-            Self::AppleSpeech(_) | Self::Cloud(_) => Ok(()),
+            // VibeHex: TinyASR runs on the CPU, with nothing to bring back.
+            Self::AppleSpeech(_) | Self::Cloud(_) | Self::TinyAsr(_) => Ok(()),
         }
     }
 
@@ -151,6 +159,7 @@ impl Transcriber {
             }
             Self::AppleSpeech(model) => model.transcribe(&samples).map(|result| result.text.into()),
             Self::Cloud(model) => model.transcribe(samples).map(Into::into),
+            Self::TinyAsr(model) => model.transcribe_with_language(&samples),
         }
     }
 
@@ -164,6 +173,7 @@ impl Transcriber {
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
             Self::Cloud(model) => model.transcribe_segments(samples),
+            Self::TinyAsr(model) => model.transcribe(&samples),
         }
     }
 
@@ -181,6 +191,7 @@ impl Transcriber {
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
             Self::Cloud(model) => model.transcribe_segments_in(samples, language),
+            Self::TinyAsr(model) => model.transcribe_in(&samples, language),
         }
     }
 
@@ -195,6 +206,7 @@ impl Transcriber {
             // Apple Speech segments the whole clip itself.
             Self::AppleSpeech(model) => model.transcribe(&samples),
             Self::Cloud(model) => model.transcribe_segments(samples),
+            Self::TinyAsr(model) => model.transcribe(&samples),
         }
     }
 
@@ -205,6 +217,7 @@ impl Transcriber {
             Self::Gguf(model) => model.timestamps(),
             Self::AppleSpeech(_) => crate::transcription::transcript::TimestampLevel::Segment,
             Self::Cloud(_) => crate::transcription::transcript::TimestampLevel::None,
+            Self::TinyAsr(_) => crate::transcription::transcript::TimestampLevel::Word,
         }
     }
 
@@ -213,7 +226,7 @@ impl Transcriber {
     pub(crate) fn take_fell_back(&mut self) -> Option<cloud::FellBack> {
         match self {
             Self::Cloud(model) => model.take_fell_back(),
-            Self::Gguf(_) | Self::AppleSpeech(_) => None,
+            Self::Gguf(_) | Self::AppleSpeech(_) | Self::TinyAsr(_) => None,
         }
     }
 }
@@ -264,14 +277,17 @@ impl WarmTranscriber {
             Some(Transcriber::AppleSpeech(_)) => Some(TranscriptionModelId::AppleSpeech),
             // VibeHex
             Some(Transcriber::Cloud(_)) => Some(TranscriptionModelId::OpenAiTranscribe),
+            Some(Transcriber::TinyAsr(_)) => Some(TranscriptionModelId::TinyAsr),
             None => None,
         }
     }
 
-    /// The selection of the warm model when it is a GGUF model.
+    /// The selection of the warm model when its weights are Hex's: a GGUF
+    /// model, or TinyASR (VibeHex).
     pub(crate) fn gguf_selection(&self) -> Option<&TranscriptionSelection> {
         match &self.active {
             Some(Transcriber::Gguf(model)) => model.selection(),
+            Some(Transcriber::TinyAsr(model)) => Some(model.selection()),
             _ => None,
         }
     }

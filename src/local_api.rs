@@ -1112,6 +1112,8 @@ fn handle_request(request: HttpRequest, context: &HttpContext) -> RequestAction 
             let Ok(selection) = installation_selection(&model, &request.path) else {
                 return RequestAction::Respond(HttpResponse::code(400, "unsupported-model"));
             };
+            // VibeHex: TinyASR's file for this language.
+            let model = crate::transcription::models::definition_for(&selection);
             if context
                 .model_preparing
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)

@@ -36,4 +36,5 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Lets VibeHex turn down apps macOS can't, such as on a monitor", "Permette a VibeHex di abbassare le app che macOS non può abbassare, per esempio su un monitor"),
     ("Russian and English, with punctuation. A small download", "Russo e inglese, con punteggiatura. Un download leggero"),
     ("Russian, English and 19 more, Kazakh and Uzbek among them", "Russo, inglese e altre 19 lingue, tra cui kazako e uzbeco"),
+    ("Over 70 languages in small downloads, and it reads your vocabulary", "Oltre 70 lingue in download piccoli, e legge il tuo vocabolario"),
 ];

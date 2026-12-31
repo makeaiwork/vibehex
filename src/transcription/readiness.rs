@@ -24,6 +24,8 @@ pub struct ModelReadiness {
 
 /// Evaluates `model`'s readiness for `language`.
 pub fn readiness(model: &ModelDefinition, language: &str) -> ModelReadiness {
+    // VibeHex: TinyASR's file for this language.
+    let model = super::tinyasr::pack_definition(model, language).unwrap_or(model);
     let installed = is_installed(model, language);
     let verified = if model.runtime.is_gguf() {
         is_verified(model)
@@ -68,7 +70,7 @@ pub fn vocabulary_use_for_architecture(architecture: &str) -> VocabularyUse {
 pub fn reports_language_for_architecture(architecture: &str) -> bool {
     matches!(
         architecture,
-        "whisper" | "qwen3_asr" | "cohere_v2" | "sensevoice"
+        "whisper" | "qwen3_asr" | "cohere_v2" | "sensevoice" | "tinyasr"
     )
 }
 
@@ -127,6 +129,7 @@ pub fn catalog_models(language: &str) -> Vec<CatalogModelInfo> {
     all_models()
         .into_iter()
         .filter(|model| model.available())
+        .map(|model| super::tinyasr::for_language(model, language)) // VibeHex
         .map(|model| {
             let status = readiness(&model, language);
             let managed = !model.runtime.is_gguf();

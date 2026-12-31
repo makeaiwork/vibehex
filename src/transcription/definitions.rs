@@ -110,6 +110,9 @@ pub enum VocabularyUse {
 pub enum ModelRuntime {
     /// A GGUF file: the catalog's pinned artifact, or an import's own.
     Gguf(Cow<'static, GgufArtifact>),
+    /// VibeHex: TinyASR's file for a group of languages, which its own engine
+    /// runs (`transcription::tinyasr`).
+    TinyAsr(&'static GgufArtifact),
     AppleSpeech,
     /// VibeHex: a service that transcribes uploaded audio
     /// (`transcription::cloud`); ready once its API key is saved.
@@ -127,8 +130,19 @@ impl From<transcribe_cpp::AllowedLanguages> for AutoLanguages {
 }
 
 impl ModelRuntime {
+    /// Whether Hex downloads, checks, and deletes the model as a file: every
+    /// GGUF, and TinyASR's packs (VibeHex), which are not GGUF inside.
     pub fn is_gguf(&self) -> bool {
-        matches!(self, Self::Gguf(_))
+        self.artifact().is_some()
+    }
+
+    /// VibeHex: the file behind [`Self::is_gguf`].
+    pub fn artifact(&self) -> Option<&GgufArtifact> {
+        match self {
+            Self::Gguf(artifact) => Some(artifact.as_ref()),
+            Self::TinyAsr(artifact) => Some(artifact),
+            Self::AppleSpeech | Self::Cloud => None,
+        }
     }
 }
 
@@ -192,6 +206,8 @@ impl ModelDefinition {
             }
             (ModelRuntime::Gguf(_), TranscriptionModelId::ParakeetUltra) => parakeet_ultra,
             (ModelRuntime::Gguf(_), _) => true,
+            // VibeHex: only macOS's transcriber runs it.
+            (ModelRuntime::TinyAsr(_), _) => cfg!(target_os = "macos"),
         }
     }
 
@@ -292,7 +308,8 @@ impl ModelDefinition {
             return AutoLanguages::None;
         }
         match self.architecture() {
-            Some("whisper" | "qwen3_asr" | "cohere_v2") => AutoLanguages::Pick,
+            // VibeHex: TinyASR's own detector picks (`transcription::tinyasr`).
+            Some("whisper" | "qwen3_asr" | "cohere_v2" | "tinyasr") => AutoLanguages::Pick,
             Some("parakeet" | "granite_speech5_ctc") => AutoLanguages::Script,
             _ => AutoLanguages::None,
         }
@@ -303,6 +320,8 @@ impl ModelDefinition {
     pub fn auto_language_choices(&self) -> Vec<&'static str> {
         match self.auto_languages() {
             AutoLanguages::None => Vec::new(),
+            // VibeHex: its Auto hears only the languages of one file.
+            _ if self.id == TranscriptionModelId::TinyAsr => super::tinyasr::AUTO.to_vec(),
             _ => self
                 .language_choices()
                 .into_iter()
@@ -319,6 +338,7 @@ impl ModelDefinition {
                 format!("{:.1} GB", artifact.bytes as f64 / 1_000_000_000.0)
             }
             ModelRuntime::Gguf(artifact) => format!("{} MB", artifact.bytes / 1_000_000),
+            ModelRuntime::TinyAsr(artifact) => format!("{} MB", artifact.bytes / 1_000_000),
         }
     }
 
@@ -331,6 +351,7 @@ impl ModelDefinition {
                 super::readiness::vocabulary_use_for_architecture(artifact.architecture)
             }
             ModelRuntime::AppleSpeech => VocabularyUse::None,
+            ModelRuntime::TinyAsr(_) => VocabularyUse::Bias, // VibeHex
             // VibeHex: the terms go with the audio as keyword hints.
             ModelRuntime::Cloud => VocabularyUse::Prompt,
         }
@@ -347,6 +368,7 @@ impl ModelDefinition {
                 crate::dictation::vocabulary::terms_read(entries, artifact.architecture)
             }
             ModelRuntime::Cloud => super::cloud::request::keywords_read(entries),
+            ModelRuntime::TinyAsr(_) => crate::dictation::vocabulary::tinyasr_terms_read(entries),
             _ => 0,
         }
     }
@@ -376,6 +398,7 @@ impl ModelDefinition {
             ModelRuntime::Gguf(artifact) if artifact.architecture != "unknown" => {
                 Some(artifact.architecture)
             }
+            ModelRuntime::TinyAsr(artifact) => Some(artifact.architecture), // VibeHex
             _ => None,
         }
     }
@@ -392,10 +415,7 @@ impl ModelDefinition {
     }
 
     pub fn download_bytes(&self) -> Option<u64> {
-        match &self.runtime {
-            ModelRuntime::Gguf(artifact) => Some(artifact.bytes),
-            ModelRuntime::AppleSpeech | ModelRuntime::Cloud => None,
-        }
+        self.runtime.artifact().map(|artifact| artifact.bytes)
     }
 }
 
@@ -695,6 +715,22 @@ pub const MODELS: &[ModelDefinition] = &[
         runtime: gguf(&GIGAAM_MULTILINGUAL_V2_E2E_RNNT_ARTIFACT),
         languages: languages(GIGAAM_MULTILINGUAL_LANGUAGES),
         // It conditions on the language, or on its `auto` row (`has_auto_slot`).
+        accepts_language_hint: true,
+        supports_language_detection: true,
+    },
+    // VibeHex: Telegram's TinyASR. This entry names the Russian file; `tinyasr::for_language` puts another language's in.
+    ModelDefinition {
+        id: TranscriptionModelId::TinyAsr,
+        name: text("TinyASR"),
+        // 725 s of FLEURS Russian on an M4 Pro's CPU, 4 threads, 2026-12-30.
+        realtime: "~139x",
+        // FLEURS Russian test (`model_benchmarks::TINYASR_RECORD`).
+        word_error_rate: Some(6.1),
+        streams: false,
+        runtime: ModelRuntime::TinyAsr(&super::tinyasr::PACKS[0].artifact),
+        languages: languages(super::tinyasr::LANGUAGES),
+        // It runs in the chosen language; on Auto its own detector picks one
+        // of `tinyasr::AUTO` before the run.
         accepts_language_hint: true,
         supports_language_detection: true,
     },

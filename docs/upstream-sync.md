@@ -174,6 +174,29 @@ sync because they need the engine at 0.6.0)
   version, one button. Hex has a button with the first three changes under it; keep the card at the
   next sync.
 
+**TinyASR** (branch `feat/tinyasr`, 2026-12-30, asked for by the owner)
+
+- In the model list, not Labs, for the same reason as GigaAM v4. Not recommended for any language.
+  The engine is vendored (`crates/tinyasr/README.md` says why and how to update). One catalog row;
+  the file follows the language (`src/transcription/tinyasr.rs`). Auto picks among English,
+  Russian, and Ukrainian with its own detector. No live text, though the engine can do it.
+- FLEURS Russian test, 775 clips: 5.89% wrong words (the engine alone, beam 4, a similar scorer
+  to the GigaAM run above, not the same run); 139 times real time on an M4 Pro with 4 threads.
+- The vocabulary found 93 of 109 hard names against 9 without it. On 24 Russian phrases with 84
+  English words (a synthetic voice) it got 67 right against 38. The engine read 64 phrases; now
+  1,000, which cost nothing in wrong words and a third more time.
+- Russian and Auto use alesha-pro's fine-tune TinyASR-RU-IT (the owner, 2026-12-31); English and
+  Ukrainian keep Telegram's file. Telegram's against it, wrong words: people reading Russian with
+  English words (CS-FLEURS, 337 clips) 23.7% and 17.4%, FLEURS Russian 5.9% and 6.1%, Ukrainian
+  6.8% and 6.3%, English 7.6% and 9.0% (141 clips). The same 84 English words, by a scorer that also
+  splits hyphens: 40 and 54, with the vocabulary 69 and 76.
+- The same author's engine patch is in our copy. Without it Telegram's file answered 10 to 13 of 48
+  one or two word clips with nothing; with it none, and nothing was made up on 40 clips of silence
+  and noise. The dots the engine puts where a clip stops become a full stop (`settle_end`).
+- Tried and dropped: a second pass in English where the Russian one is unsure. At the setting that
+  gained the most it got 44 of those 84 right against 37, with 35 wrong replacements, and would
+  have changed 32 of 48 plain Russian clips.
+
 ### 2026-11-30: upstream 14aa26be (767 commits, Hex 3.5.0 to 3.5.2)
 
 - Base: 5f01839e (sync of 2026-11-16). Fork at baed9705 (3.4.0-vibe.8). Branch `sync/upstream-2026-11-30`.

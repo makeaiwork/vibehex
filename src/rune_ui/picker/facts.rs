@@ -205,7 +205,7 @@ pub(in crate::rune_ui) fn size_text(def: &ModelDefinition) -> String {
         ModelRuntime::Cloud => {
             tr_fill("{} a minute", crate::transcription::cloud::PRICE_PER_MINUTE)
         }
-        ModelRuntime::Gguf(_) => def.size_label(),
+        ModelRuntime::Gguf(_) | ModelRuntime::TinyAsr(_) => def.size_label(),
     }
 }
 
@@ -240,6 +240,7 @@ pub(in crate::rune_ui) fn blurb(def: &ModelDefinition) -> &'static str {
         M::GigaAmV3 => tr("Russian, with punctuation. A small download"),
         M::GigaAmV4 => tr("Russian and English, with punctuation. A small download"),
         M::GigaAmMultilingualV2 => tr("Russian, English and 19 more, Kazakh and Uzbek among them"),
+        M::TinyAsr => tr("Over 70 languages in small downloads, and it reads your vocabulary"),
         M::NbWhisperMedium => tr("Whisper, tuned for Norwegian by its National Library"),
         M::KbWhisperMedium => tr("Whisper, tuned for Swedish by its National Library"),
         M::GraniteSpeech5 => tr("IBM's model for seven languages, with punctuation"),

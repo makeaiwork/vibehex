@@ -444,7 +444,7 @@ fn use_model(
 ) -> Result<ControlReply, ControlError> {
     let settings = load()?;
     let (selection, languages) = super::model_request(&settings, model, language)?;
-    let definition = crate::transcription::models::definition(selection.model);
+    let definition = crate::transcription::models::definition_for(&selection);
     let status = crate::transcription::readiness::readiness(&definition, &selection.language);
     if !status.installed && !install {
         return Err(not_installed(&definition, &selection));

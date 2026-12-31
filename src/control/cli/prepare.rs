@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::progress;
 use crate::control::ControlReply;
 use crate::local_api::Endpoint;
-use crate::transcription::models::{TranscriptionSelection, definition};
+use crate::transcription::models::{TranscriptionSelection, definition_for};
 
 /// The stream sends a keep-alive every 5 s; quieter than this is a stall.
 const IDLE: Duration = Duration::from_secs(60);
@@ -21,7 +21,7 @@ pub(super) fn consent(selection: &TranscriptionSelection, json: bool) -> bool {
     if json || !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
         return false;
     }
-    let model = definition(selection.model);
+    let model = definition_for(selection);
     progress::clear();
     let mut stderr = std::io::stderr();
     let _ = write!(
@@ -54,7 +54,7 @@ pub(super) fn prepare(
     endpoint: &Endpoint,
     selection: &TranscriptionSelection,
 ) -> Result<(), ControlReply> {
-    let model = definition(selection.model);
+    let model = definition_for(selection);
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("language", &selection.language)
         .finish();

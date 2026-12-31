@@ -219,6 +219,18 @@ const GIGAAM_MULTILINGUAL_V2_RECORD: BenchmarkRecord = BenchmarkRecord {
     ..GIGAAM_V4_RECORD
 };
 
+/// VibeHex: its own run of the Russian file (`tinyasr::RU_IT`) through
+/// TinyASR's engine on an M4 Pro (2026-12-31), scored as GigaAM's runs above.
+/// Telegram's file got 5.89% there, and 5.1% in Telegram's own benchmark
+/// (<https://dkaraush.github.io/tinyasr/benchmark.html>).
+const TINYASR_RECORD: BenchmarkRecord = BenchmarkRecord {
+    value: 6.08,
+    source: Some("VibeHex's run of TinyASR's engine"),
+    source_revision: None,
+    hardware: Some("M4 Pro (CPU)"),
+    ..GIGAAM_V3_RECORD
+};
+
 /// Hex's run of the same harness over the full FLEURS Norwegian (Bokmål)
 /// test split on apollo, with the `no` hint (#1150). On the same run Whisper
 /// large-v3-turbo scored 8.94%, NB-Whisper's distilled turbo beta 8.65%,
@@ -301,6 +313,7 @@ pub fn benchmark(model: &ModelDefinition) -> Option<BenchmarkRecord> {
         TranscriptionModelId::GigaAmV3 => Some(GIGAAM_V3_RECORD),
         TranscriptionModelId::GigaAmV4 => Some(GIGAAM_V4_RECORD),
         TranscriptionModelId::GigaAmMultilingualV2 => Some(GIGAAM_MULTILINGUAL_V2_RECORD),
+        TranscriptionModelId::TinyAsr => Some(TINYASR_RECORD),
         TranscriptionModelId::NbWhisperMedium => Some(NB_WHISPER_MEDIUM_RECORD),
         TranscriptionModelId::KbWhisperMedium => Some(KB_WHISPER_MEDIUM_RECORD),
         TranscriptionModelId::CohereTranscribe2 => Some(COHERE_TRANSCRIBE_2_RECORD),
